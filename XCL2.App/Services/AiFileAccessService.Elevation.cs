@@ -37,13 +37,22 @@ public static partial class AiFileAccessService
                 throw;
             }
         }
+        // The approval dialog can remain open while the user changes endpoints or revokes
+        // permissions. Do not return the earlier command's output to that changed scope.
+        if (!approval.IsStillPermitted(ConfigService.Active?.Config.AiAssistant, workMode, out var afterConsentDenial))
+        {
+            interaction.Session.Clear();
+            var revoked = afterConsentDenial ?? Loc.T("Str_AiPermission_OutputHidden", "输出已隐藏，未发送给变更后的 AI 接口。");
+            FinishActivity(activity, AiActivityStatus.Denied, revoked, report);
+            return revoked;
+        }
         if (choice == AiElevationDecision.Deny)
         {
             var refused = "系统：普通权限尝试失败；用户不允许管理员权限重试，未再次执行命令。\n" + previous;
             FinishActivity(activity, AiActivityStatus.Denied, refused, report);
             return refused;
         }
-        if (choice == AiElevationDecision.AllowSession) interaction.Session.Allow(approval.PermissionFingerprint);
+        if (choice == AiElevationDecision.AllowSession) interaction.Session.Allow(approval);
         activity.Details = "等待 Windows UAC 确认；原命令尚未以管理员权限启动。";
         PublishActivity(activity, report);
         string? changedPermission = null;
@@ -62,7 +71,16 @@ public static partial class AiFileAccessService
                 PublishActivity(activity, report);
             },
             isStillAllowed: () => approval.IsStillPermitted(ConfigService.Active?.Config.AiAssistant, workMode, out _), ct);
-        if (result.UacDenied) interaction.Session.Clear();
+        // A result may arrive between the runner's last permission poll and process exit.
+        // Recheck before exposing any captured output, including denied/cancelled retries.
+        if (!approval.IsStillPermitted(ConfigService.Active?.Config.AiAssistant, workMode, out var finalDenial))
+        {
+            result.PermissionRevoked = true;
+            changedPermission ??= finalDenial;
+        }
+        if (result.PermissionRevoked || changedPermission != null)
+            result.Output = Loc.T("Str_AiPermission_OutputHidden", "输出已隐藏，未发送给变更后的 AI 接口。");
+        if (result.UacDenied || result.PermissionRevoked || changedPermission != null) interaction.Session.Clear();
         var success = result.ExitCode == 0 && !result.Cancelled && !result.TimedOut && !result.PermissionRevoked && changedPermission == null;
         var stopped = result.StopConfirmed ? "主进程已结束（终止时已请求结束进程树；脱离的独立进程不能保证）" : "无法确认管理员进程已结束，请检查系统进程";
         var reason = changedPermission ?? (result.CommandNotStarted && result.AwaitingUac ? "本次 UAC 等待已取消或超时，原命令未以管理员权限启动；Windows 确认窗口可能仍需手动关闭。"

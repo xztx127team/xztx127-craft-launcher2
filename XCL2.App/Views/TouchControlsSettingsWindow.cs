@@ -27,7 +27,7 @@ public sealed class TouchControlsSettingsWindow : Window, IGlobalWindowTreatment
 
     public TouchControlsSettingsWindow()
     {
-        Title = "触屏按键与布局设置";
+        Title = XCL2.App.Services.Loc.T("Str_Legacy_d85cd568784e6c8c", "触屏按键与布局设置");
         Width = Math.Min(1220, SystemParameters.WorkArea.Width);
         Height = Math.Min(720, SystemParameters.WorkArea.Height);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -57,14 +57,14 @@ public sealed class TouchControlsSettingsWindow : Window, IGlobalWindowTreatment
         var root = new DockPanel { Margin = new Thickness(16) };
         root.SetResourceReference(Panel.BackgroundProperty, "TouchEditorSurfaceBrush");
         Content = root;
-        var hint = new TextBlock { Text = "双击单元格编辑。坐标/宽高使用 DIP；右/下锚点从右/下边缘计量，底部居中 X 为中心偏移。\n默认 E 键仅在游戏中显示；背包可用 ESC 关闭。绑定与游戏设置保持一致，保存后立即生效。",
+        var hint = new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_7befc70d9a46c46b", "双击单元格编辑。坐标/宽高使用 DIP；右/下锚点从右/下边缘计量，底部居中 X 为中心偏移。\n默认 E 键仅在游戏中显示；背包可用 ESC 关闭。绑定与游戏设置保持一致，保存后立即生效。"),
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TouchEditorSecondaryTextBrush");
         _status.SetResourceReference(TextBlock.ForegroundProperty, "TouchEditorSecondaryTextBrush");
         DockPanel.SetDock(hint, Dock.Top); root.Children.Add(hint);
         _touchpadCheck = new CheckBox
         {
-            Content = "显示触摸板（默认隐藏；开启后右侧会出现一块相对位移区，滑动=移动指针/转视角，轻点=左键）",
+            Content = XCL2.App.Services.Loc.T("Str_Legacy_f3a21c894551ab40", "显示触摸板（默认隐藏；开启后右侧会出现一块相对位移区，滑动=移动指针/转视角，轻点=左键）"),
             IsChecked = TouchControlSettingsService.TouchpadEnabled, Margin = new Thickness(0, 0, 0, 10)
         };
         _touchpadCheck.SetResourceReference(Control.ForegroundProperty, "TouchEditorTextBrush");
@@ -85,17 +85,17 @@ public sealed class TouchControlsSettingsWindow : Window, IGlobalWindowTreatment
             };
             actions.Children.Add(button);
         }
-        Button("添加组件", () => { if (!Commit()) return; var row = new TouchControlDefinition(); _rows.Add(row); _grid.SelectedItem = row; _grid.ScrollIntoView(row); });
-        Button("删除选中", () => { if (Commit() && _grid.SelectedItem is TouchControlDefinition row) _rows.Remove(row); });
-        Button("录入选中行按键", () =>
+        Button(XCL2.App.Services.Loc.T("Str_Legacy_e48c2335bf8480e6", "添加组件"), () => { if (!Commit()) return; var row = new TouchControlDefinition(); _rows.Add(row); _grid.SelectedItem = row; _grid.ScrollIntoView(row); });
+        Button(XCL2.App.Services.Loc.T("Str_Legacy_19254964175116ea", "删除选中"), () => { if (Commit() && _grid.SelectedItem is TouchControlDefinition row) _rows.Remove(row); });
+        Button(XCL2.App.Services.Loc.T("Str_Legacy_47aba0cec1cecc69", "录入选中行按键"), () =>
         {
-            if (!Commit() || _grid.SelectedItem is not TouchControlDefinition) { _status.Text = "请先选择一行。"; return; }
-            _recordingRow = (TouchControlDefinition)_grid.SelectedItem; _status.Text = "请按键（支持 Ctrl/Shift/Alt 组合；ESC 也可录入）。";
+            if (!Commit() || _grid.SelectedItem is not TouchControlDefinition) { _status.Text = XCL2.App.Services.Loc.T("Str_Legacy_9a027d115d5d5865", "请先选择一行。"); return; }
+            _recordingRow = (TouchControlDefinition)_grid.SelectedItem; _status.Text = XCL2.App.Services.Loc.T("Str_Legacy_570b731aa47898c9", "请按键（支持 Ctrl/Shift/Alt 组合；ESC 也可录入）。");
         });
-        Button("恢复默认", () => { _grid.CancelEdit(); _grid.CancelEdit(DataGridEditingUnit.Row); _rows.Clear();
-            foreach (var row in TouchControlSettingsService.CreateDefaults()) _rows.Add(row); _touchpadCheck.IsChecked = false; _status.Text = "已载入默认按键（触摸板默认隐藏），保存后生效。"; });
-        Button("保存", Save, primary: true);
-        Button("取消", () => Close());
+        Button(XCL2.App.Services.Loc.T("Str_Legacy_fb851bcb006d3d66", "恢复默认"), () => { _grid.CancelEdit(); _grid.CancelEdit(DataGridEditingUnit.Row); _rows.Clear();
+            foreach (var row in TouchControlSettingsService.CreateDefaults()) _rows.Add(row); _touchpadCheck.IsChecked = false; _status.Text = XCL2.App.Services.Loc.T("Str_Legacy_5fc095beb6f2bc95", "已载入默认按键（触摸板默认隐藏），保存后生效。"); });
+        Button(XCL2.App.Services.Loc.T("Str_Common_Save", "保存"), Save, primary: true);
+        Button(XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), () => Close());
         _grid.ItemsSource = _rows;
         root.Children.Add(_grid);
         var checkStyle = (Style)_grid.FindResource("TouchGridCheckBox");
@@ -104,20 +104,20 @@ public sealed class TouchControlsSettingsWindow : Window, IGlobalWindowTreatment
         checkDisplayStyle.Setters.Add(new Setter(UIElement.FocusableProperty, false));
         _grid.Columns.Add(new DataGridCheckBoxColumn
         {
-            Header = "启用", Width = 64,
+            Header = XCL2.App.Services.Loc.T("Str_Ui_Enable", "启用"), Width = 64,
             ElementStyle = checkDisplayStyle, EditingElementStyle = checkStyle,
             Binding = new Binding(nameof(TouchControlDefinition.Enabled)) { Mode = BindingMode.TwoWay }
         });
-        TextColumn("名称", nameof(TouchControlDefinition.Label), 110);
-        TextColumn("绑定", nameof(TouchControlDefinition.Binding), 120);
-        EnumColumn("模式", nameof(TouchControlDefinition.Mode), new[] { "点按", "按住", "切换保持", "功能命令" }, Enum.GetValues<TouchControlMode>());
-        EnumColumn("菜单动作", nameof(TouchControlDefinition.MenuAction), new[] { "无", "切换", "打开", "关闭" }, Enum.GetValues<TouchMenuAction>());
-        EnumColumn("显示范围", nameof(TouchControlDefinition.Visibility), new[] { "始终", "游戏中", "菜单中" }, Enum.GetValues<TouchControlVisibility>());
-        EnumColumn("锚点", nameof(TouchControlDefinition.Anchor), new[] { "左上", "右上", "左下", "右下", "底部居中" }, Enum.GetValues<TouchControlAnchor>());
+        TextColumn(XCL2.App.Services.Loc.T("Str_Ui_Name", "名称"), nameof(TouchControlDefinition.Label), 110);
+        TextColumn(XCL2.App.Services.Loc.T("Str_Legacy_2d0add44964aa5bf", "绑定"), nameof(TouchControlDefinition.Binding), 120);
+        EnumColumn(XCL2.App.Services.Loc.T("Str_Legacy_3630b8a779aae9e4", "模式"), nameof(TouchControlDefinition.Mode), new[] { XCL2.App.Services.Loc.T("Str_Legacy_f8b951dc1ff0ef2c", "点按"), XCL2.App.Services.Loc.T("Str_Legacy_a09e0cb6acd8b9bd", "按住"), XCL2.App.Services.Loc.T("Str_Legacy_d44b7d419314c214", "切换保持"), XCL2.App.Services.Loc.T("Str_Legacy_71f3ff03e7e6e8d0", "功能命令") }, Enum.GetValues<TouchControlMode>());
+        EnumColumn(XCL2.App.Services.Loc.T("Str_Legacy_b55ed5f940187e88", "菜单动作"), nameof(TouchControlDefinition.MenuAction), new[] { XCL2.App.Services.Loc.T("Str_Legacy_c29ec93e94873c86", "无"), XCL2.App.Services.Loc.T("Str_Legacy_365cd786da65b84d", "切换"), XCL2.App.Services.Loc.T("Str_Legacy_d291c91b5ccd3853", "打开"), XCL2.App.Services.Loc.T("Str_Common_Close", "关闭") }, Enum.GetValues<TouchMenuAction>());
+        EnumColumn(XCL2.App.Services.Loc.T("Str_Legacy_c4b21b202fbbf18a", "显示范围"), nameof(TouchControlDefinition.Visibility), new[] { XCL2.App.Services.Loc.T("Str_Legacy_a74d64f8df4dbe8a", "始终"), XCL2.App.Services.Loc.T("Str_Legacy_10ef5b142bae7680", "游戏中"), XCL2.App.Services.Loc.T("Str_Legacy_0d692cc7678c32e2", "菜单中") }, Enum.GetValues<TouchControlVisibility>());
+        EnumColumn(XCL2.App.Services.Loc.T("Str_Legacy_75f19988a73ba856", "锚点"), nameof(TouchControlDefinition.Anchor), new[] { XCL2.App.Services.Loc.T("Str_Legacy_37f12930682febe5", "左上"), XCL2.App.Services.Loc.T("Str_Legacy_7334b04701a44082", "右上"), XCL2.App.Services.Loc.T("Str_Legacy_ff2627207b1acff4", "左下"), XCL2.App.Services.Loc.T("Str_Legacy_77cfa3d47e045131", "右下"), XCL2.App.Services.Loc.T("Str_Legacy_d234a55b4e7e0839", "底部居中") }, Enum.GetValues<TouchControlAnchor>());
         TextColumn("X", nameof(TouchControlDefinition.X), 70); TextColumn("Y", nameof(TouchControlDefinition.Y), 70);
-        TextColumn("宽", nameof(TouchControlDefinition.Width), 65); TextColumn("高", nameof(TouchControlDefinition.Height), 65);
-        TextColumn("层级", nameof(TouchControlDefinition.ZIndex), 65);
-        _status.Text = "鼠标：MOUSE_L / MOUSE_R / MOUSE_M；滚轮：WHEEL_UP / WHEEL_DOWN。键盘按钮可一键打开系统屏幕键盘。";
+        TextColumn(XCL2.App.Services.Loc.T("Str_Legacy_2d49b5298e78034a", "宽"), nameof(TouchControlDefinition.Width), 65); TextColumn(XCL2.App.Services.Loc.T("Str_Legacy_b8da76a1d5139a3b", "高"), nameof(TouchControlDefinition.Height), 65);
+        TextColumn(XCL2.App.Services.Loc.T("Str_Legacy_15d2b8c67dfc824b", "层级"), nameof(TouchControlDefinition.ZIndex), 65);
+        _status.Text = XCL2.App.Services.Loc.T("Str_Legacy_383a603a9bdb20a4", "鼠标：MOUSE_L / MOUSE_R / MOUSE_M；滚轮：WHEEL_UP / WHEEL_DOWN。键盘按钮可一键打开系统屏幕键盘。");
         PreviewKeyDown += RecordKey;
     }
 
@@ -224,7 +224,7 @@ public sealed class TouchControlsSettingsWindow : Window, IGlobalWindowTreatment
     private bool Commit()
     {
         if (_grid.CommitEdit(DataGridEditingUnit.Cell, true) && _grid.CommitEdit(DataGridEditingUnit.Row, true)) return true;
-        _status.Text = "请先修正当前单元格的数值。"; return false;
+        _status.Text = XCL2.App.Services.Loc.T("Str_Legacy_33c54f6b74c932fa", "请先修正当前单元格的数值。"); return false;
     }
     private void RecordKey(object sender, KeyEventArgs e)
     {
@@ -244,15 +244,14 @@ public sealed class TouchControlsSettingsWindow : Window, IGlobalWindowTreatment
         row.Binding = string.Join("+", parts);
         if (row.Mode == TouchControlMode.Command) row.Mode = TouchControlMode.Tap;
         _recordingRow = null;
-        _status.Text = $"已录入：{row.Binding}";
+        _status.Text = XCL2.App.Services.Loc.F("Str_Legacy_60d2b160613767e0", "已录入：{0}", (row.Binding));
     }
     private void Save()
     {
         if (!Commit()) return;
         try
         {
-            TouchControlSettingsService.SaveTouchpadEnabled(_touchpadCheck.IsChecked == true, notify: false);
-            TouchControlSettingsService.Save(_rows);
+            TouchControlSettingsService.SaveLayout(_rows, _touchpadCheck.IsChecked == true);
             DialogResult = true;
         }
         catch (Exception ex) { _status.SetResourceReference(TextBlock.ForegroundProperty, "TouchEditorErrorBrush"); _status.Text = ex.Message; }

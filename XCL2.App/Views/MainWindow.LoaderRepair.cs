@@ -7,50 +7,22 @@ namespace XCL2.App.Views;
 
 public partial class MainWindow
 {
-    private async Task<bool> RepairLegacyLoaderBeforeLaunchAsync(GameFolder folder, string versionId,
+    // Detect only. A customized/flattened loader must never trigger an unrequested repair before the user chooses.
+    private async Task<string?> GetLegacyLoaderIntegrityIssueAsync(GameFolder folder, string versionId,
         CancellationToken cancellationToken, string? architecture)
     {
-        bool needsRepair;
         try
         {
-            needsRepair = await Task.Run(() =>
+            var needsRepair = await Task.Run(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var inheritance = VersionInheritanceResolver.Load(folder.Path, versionId,
-                    FolderService.ResolveVersionJson, architecture);
-                return inheritance.Layers.Any(layer =>
-                    ClientLoaderInstallService.NeedsStandaloneProfileRepair(folder.Path, layer.VersionId));
+                var inheritance = VersionInheritanceResolver.Load(folder.Path, versionId, FolderService.ResolveVersionJson, architecture);
+                return inheritance.Layers.Any(layer => ClientLoaderInstallService.NeedsStandaloneProfileRepair(folder.Path, layer.VersionId));
             }, cancellationToken);
+            return needsRepair ? XCL2.App.Services.Loc.T("Str_Legacy_fec0278842424b3b", "加载器元数据可能省略原版依赖；自定义实例也可能有意采用该结构，未据此判定缺失或要求补全。") : null;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception error) when (error is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
-        {
-            // The normal integrity flow handles missing or invalid metadata.
-            return true;
-        }
-        if (!needsRepair) return true;
-
-        try
-        {
-            await DownloadQueueService.Instance.RunAndWaitAsync($"补全加载器实例 {versionId}", async (item, ct) =>
-            {
-                var error = await RepairInstanceWithoutLaunchAsync(folder, versionId, item.CreateProgress(), ct, architecture);
-                if (error != null) throw new InvalidOperationException(error);
-                return true;
-            }, cancellationToken, targetVersionId: versionId, targetFolderPath: folder.Path);
-            return true;
-        }
-        catch (OperationCanceledException)
-        {
-            ToastService.ShowInfo("已取消补全，本次不启动游戏。");
-            return false;
-        }
-        catch (Exception error)
-        {
-            ErrorPresenter.ShowFriendlyError(
-                "旧加载器实例缺少原版依赖，自动补全尚未完成。请检查网络后重新启动，或在版本列表中补全文件。",
-                $"[加载器完整依赖补全失败] {error}", "补全失败");
-            return false;
-        }
+        { return XCL2.App.Services.Loc.F("Str_Legacy_1a6fa338437810ab", "加载器元数据检查未完成：{0}", (error.Message)); }
     }
 }

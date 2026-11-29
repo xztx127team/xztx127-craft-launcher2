@@ -35,7 +35,7 @@ public partial class BedrockMarketplacePage : UserControl
     {
         _onBack = onBack;
         InitializeComponent();
-        EntryContextText.Text = $"从基岩版{entryContext}进入 · 社区资源";
+        EntryContextText.Text = XCL2.App.Services.Loc.F("Str_Legacy_850e4c727d5a400a", "从基岩版{0}进入 · 社区资源", (entryContext));
         CommandBindings.Add(new CommandBinding(NavigationCommands.BrowseBack,
             (_, e) => { e.Handled = true; ReturnToBedrock(); },
             (_, e) => { e.CanExecute = !_disposed; e.Handled = true; }));
@@ -199,10 +199,9 @@ public partial class BedrockMarketplacePage : UserControl
         FileList.ItemsSource = filtered;
         FileList.SelectedItem = selectedUrl == null ? null
             : filtered.FirstOrDefault(file => file.DownloadUrl == selectedUrl);
-        FileFilterStatusText.Text = !_hasSelectedProject ? "选择资源后，可筛选已加载的文件"
-            : _loadingFiles ? "正在加载文件…"
-            : $"已加载文件：显示 {filtered.Count} / {_loadedFiles.Count} 个" +
-                (GameVersionFilter.Text.Trim().Length > 0 ? " · 仅匹配作者已标注的游戏版本" : "");
+        FileFilterStatusText.Text = !_hasSelectedProject ? XCL2.App.Services.Loc.T("Str_Legacy_8f3a0063a467633b", "选择资源后，可筛选已加载的文件")
+            : _loadingFiles ? XCL2.App.Services.Loc.T("Str_Legacy_974a09df9351b146", "正在加载文件…")
+            : XCL2.App.Services.Loc.F("Str_Legacy_75d8a723f1f2c08f", "已加载文件：显示 {0} / {1} 个{2}", (filtered.Count), (_loadedFiles.Count), ((GameVersionFilter.Text.Trim().Length > 0 ? " · 仅匹配作者已标注的游戏版本" : "")));
         FileEmptyState.Visibility = _hasSelectedProject && !_loadingFiles && filtered.Count == 0
             ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -243,8 +242,8 @@ public partial class BedrockMarketplacePage : UserControl
         ProjectList.ItemsSource = null;
         ProjectEmptyState.Visibility = Visibility.Collapsed;
         ResetProjectDetails();
-        SearchStatusText.Text = string.IsNullOrWhiteSpace(query) ? "正在加载基岩版资源…" : $"正在搜索“{query}”…";
-        PageText.Text = $"第 {page} 页";
+        SearchStatusText.Text = string.IsNullOrWhiteSpace(query) ? XCL2.App.Services.Loc.T("Str_Legacy_43eeac4b4da56cac", "正在加载基岩版资源…") : XCL2.App.Services.Loc.F("Str_Legacy_850464d63d9b7646", "正在搜索“{0}”…", (query));
+        PageText.Text = XCL2.App.Services.Loc.F("Str_Legacy_c57ebd3df2d6db8e", "第 {0} 页", (page));
         RefreshLoadingState();
 
         try
@@ -257,18 +256,18 @@ public partial class BedrockMarketplacePage : UserControl
             ProjectList.ItemsSource = result.Projects;
             ProjectEmptyState.Visibility = result.Projects.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             SearchStatusText.Text = result.Projects.Count == 0
-                ? "没有找到符合搜索与筛选条件的基岩版资源。"
-                : $"本页 {result.Projects.Count} 项 · 筛选结果共 {result.TotalCount} 项";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_6063676f21c147fa", "没有找到符合搜索与筛选条件的基岩版资源。")
+                : XCL2.App.Services.Loc.F("Str_Legacy_c03b16b3121afc60", "本页 {0} 项 · 筛选结果共 {1} 项", (result.Projects.Count), (result.TotalCount));
             PageText.Text = $"{_page} / {_totalPages}";
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            if (!_disposed && generation == _searchGeneration) SearchStatusText.Text = "已取消加载，可重新搜索。";
+            if (!_disposed && generation == _searchGeneration) SearchStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_035859f42298d8bc", "已取消加载，可重新搜索。");
         }
         catch (Exception ex)
         {
             if (_disposed || generation != _searchGeneration) return;
-            SearchStatusText.Text = "加载失败：" + ex.Message + " 可点击搜索重试。";
+            SearchStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_7f519020b65ede67", "加载失败：{0} 可点击搜索重试。", (ex.Message));
             LauncherLogService.AppendLine("[基岩版市场] 查询失败：" + ex.Message);
         }
         finally
@@ -290,8 +289,8 @@ public partial class BedrockMarketplacePage : UserControl
         _publicationPages = Array.Empty<BedrockMarketPublicationPage>();
         ProjectHeaderPanel.DataContext = null;
         ApplyFileFilters();
-        ProjectNameText.Text = "选择一个资源";
-        ProjectSummaryText.Text = "选择左侧项目后，可查看可下载的版本和文件。";
+        ProjectNameText.Text = XCL2.App.Services.Loc.T("Str_Legacy_37bc9a7351966b88", "选择一个资源");
+        ProjectSummaryText.Text = XCL2.App.Services.Loc.T("Str_Legacy_d8775624793b444f", "选择左侧项目后，可查看可下载的版本和文件。");
         FileNoticeText.Text = "";
         FileSizeText.Text = "";
         DownloadStatusText.Text = "";
@@ -318,7 +317,7 @@ public partial class BedrockMarketplacePage : UserControl
             if (page == null)
             {
                 unavailable = true;
-                ToastService.ShowInfo("此资源未提供可识别的发布页面，可在资源详情中打开百科页面查看其他来源。");
+                ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_7ef8b012af0f79fa", "此资源未提供可识别的发布页面，可在资源详情中打开百科页面查看其他来源。"));
                 return;
             }
             ExternalLinkService.Open(page.Url);
@@ -326,7 +325,7 @@ public partial class BedrockMarketplacePage : UserControl
         catch (OperationCanceledException) when (_disposed) { }
         catch (Exception ex)
         {
-            if (!_disposed && generation == _searchGeneration) ToastService.ShowWarning("无法读取发布页面：" + ex.Message);
+            if (!_disposed && generation == _searchGeneration) ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_813ad41b9a3c2155", "无法读取发布页面：{0}", (ex.Message)));
         }
         finally
         {
@@ -342,13 +341,13 @@ public partial class BedrockMarketplacePage : UserControl
         var url = release.Length > 0 ? release : page?.Url;
         OpenPublicationPageButton.Tag = url;
         OpenPublicationPageButton.IsEnabled = ExternalLinkService.TryGetWebUri(url, out _);
-        OpenPublicationPageButton.Content = "打开发布页面";
-        OpenPublicationPageButton.ToolTip = release.Length > 0 ? "在浏览器中打开所选版本的发布网页：" + release
-            : page == null ? "此资源尚未提供可识别的发布网页。" : "在浏览器中打开 " + page.Source + " 项目网页：" + page.Url;
+        OpenPublicationPageButton.Content = XCL2.App.Services.Loc.T("Str_Legacy_368ea7578af71384", "打开发布页面");
+        OpenPublicationPageButton.ToolTip = release.Length > 0 ? XCL2.App.Services.Loc.F("Str_Legacy_51357501c82ae33d", "在浏览器中打开所选版本的发布网页：{0}", (release))
+            : page == null ? XCL2.App.Services.Loc.T("Str_Legacy_5d44c5ce805b1255", "此资源尚未提供可识别的发布网页。") : XCL2.App.Services.Loc.F("Str_Legacy_62620a76b1d7e2da", "在浏览器中打开 {0} 项目网页：{1}", (page.Source), (page.Url));
         PublicationPageStatusText.Text = !_hasSelectedProject ? ""
-            : release.Length > 0 ? "所选版本的发布页 · " + file!.Source
-            : page != null ? page.Source + " 项目发布页"
-            : _loadingFiles ? "正在查找发布页面…" : "未提供可识别的发布页面，可查看百科中的其他来源。";
+            : release.Length > 0 ? XCL2.App.Services.Loc.F("Str_Legacy_efaae689a250f72e", "所选版本的发布页 · {0}", (file!.Source))
+            : page != null ? XCL2.App.Services.Loc.F("Str_Legacy_4888eb0ed9bb0593", "{0} 项目发布页", (page.Source))
+            : _loadingFiles ? XCL2.App.Services.Loc.T("Str_Legacy_0347a50e20900d37", "正在查找发布页面…") : XCL2.App.Services.Loc.T("Str_Legacy_38ffa5b2a1e17960", "未提供可识别的发布页面，可查看百科中的其他来源。");
     }
 
     private void OpenPublicationPage_Click(object sender, RoutedEventArgs e)
@@ -391,7 +390,7 @@ public partial class BedrockMarketplacePage : UserControl
         ProjectNameText.Text = project.Name;
         ProjectSummaryText.Text = string.IsNullOrWhiteSpace(project.Summary)
             ? project.EnglishName : project.Summary;
-        FileNoticeText.Text = "正在查找可下载的版本与文件…";
+        FileNoticeText.Text = XCL2.App.Services.Loc.T("Str_Legacy_5f7e7e3bc51b7c7d", "正在查找可下载的版本与文件…");
         FileSizeText.Text = "";
         DownloadStatusText.Text = "";
         DownloadButton.IsEnabled = false;
@@ -412,22 +411,22 @@ public partial class BedrockMarketplacePage : UserControl
             ct.ThrowIfCancellationRequested();
             _loadedFiles = result.Files;
             FileNoticeText.Text = !string.IsNullOrWhiteSpace(result.Notice) ? result.Notice
-                : result.Files.Count == 0 ? "该项目暂时没有可直接下载的公开包文件。"
-                : $"找到 {result.Files.Count} 个文件，选择需要的版本。";
+                : result.Files.Count == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_07e12e8fe92788b7", "该项目暂时没有可直接下载的公开包文件。")
+                : XCL2.App.Services.Loc.F("Str_Legacy_a3161d1a533d2aed", "找到 {0} 个文件，选择需要的版本。", (result.Files.Count));
             RetryFilesButton.Visibility = Visibility.Visible;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             if (!_disposed && generation == _filesGeneration)
             {
-                FileNoticeText.Text = "已取消文件加载。";
+                FileNoticeText.Text = XCL2.App.Services.Loc.T("Str_Legacy_99fae06c2f10e774", "已取消文件加载。");
                 RetryFilesButton.Visibility = Visibility.Visible;
             }
         }
         catch (Exception ex)
         {
             if (_disposed || generation != _filesGeneration) return;
-            FileNoticeText.Text = "文件加载失败：" + ex.Message;
+            FileNoticeText.Text = XCL2.App.Services.Loc.F("Str_Legacy_6bf65f5af3bf4786", "文件加载失败：{0}", (ex.Message));
             RetryFilesButton.Visibility = Visibility.Visible;
             LauncherLogService.AppendLine("[基岩版市场] 文件查询失败：" + ex.Message);
         }
@@ -465,8 +464,8 @@ public partial class BedrockMarketplacePage : UserControl
 
     private static string FormatSize(long bytes) => bytes switch
     {
-        <= 0 => "大小未知",
-        < 1024 => $"{bytes} 字节",
+        <= 0 => XCL2.App.Services.Loc.T("Str_Legacy_d24c560b06c24c3f", "大小未知"),
+        < 1024 => XCL2.App.Services.Loc.F("Str_Legacy_72c3513afb3bd858", "{0} 字节", (bytes)),
         < 1024 * 1024 => $"{bytes / 1024d:0.#} KiB",
         < 1024L * 1024 * 1024 => $"{bytes / (1024d * 1024):0.#} MiB",
         _ => $"{bytes / (1024d * 1024 * 1024):0.#} GiB"
@@ -477,13 +476,13 @@ public partial class BedrockMarketplacePage : UserControl
         if (_disposed || FileList.SelectedItem is not BedrockMarketFile selected) return;
         var dialog = new XCL2.App.Services.CompatibleFolderDialog
         {
-            Title = $"选择“{selected.Name}”的保存位置",
+            Title = XCL2.App.Services.Loc.F("Str_Legacy_11688edca5a9280e", "选择“{0}”的保存位置", (selected.Name)),
             InitialDirectory = _lastSaveDirectory != null && Directory.Exists(_lastSaveDirectory)
                 ? _lastSaveDirectory : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
         };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true)
         {
-            DownloadStatusText.Text = "已取消选择保存位置。";
+            DownloadStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_c487368fd558227a", "已取消选择保存位置。");
             return;
         }
 
@@ -492,17 +491,17 @@ public partial class BedrockMarketplacePage : UserControl
         try
         {
             // 捕获文件和目录快照；下载器由任务拥有，页面返回/释放不影响队列。
-            DownloadQueueService.Instance.StartNew($"下载 {selected.Name}", async (item, ct) =>
+            DownloadQueueService.Instance.StartNew(XCL2.App.Services.Loc.F("Str_Plugin_ModDownloadName", "下载 {0}", (selected.Name)), async (item, ct) =>
             {
                 using var downloader = new BedrockMarketplaceDownloadService();
                 var path = await downloader.DownloadAsync(selected, destination, item.CreateProgress(), ct);
-                item.CompletionText = "已保存：" + path;
-            }, originPage: "基岩版市场");
-            DownloadStatusText.Text = $"已加入下载列表，保存到：{destination}";
+                item.CompletionText = XCL2.App.Services.Loc.F("Str_Legacy_0dca1ead0fa000dc", "已保存：{0}", (path));
+            }, originPage: XCL2.App.Services.Loc.T("Str_Legacy_2112b4957d5d72cd", "基岩版市场"));
+            DownloadStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_31784e93850debe2", "已加入下载列表，保存到：{0}", (destination));
         }
         catch (Exception ex)
         {
-            DownloadStatusText.Text = "无法开始下载：" + ex.Message;
+            DownloadStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_bdba71ec3e5c0a73", "无法开始下载：{0}", (ex.Message));
         }
     }
 }

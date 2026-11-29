@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
@@ -375,8 +375,14 @@ public class AiAssistantConfig
     public Dictionary<string, AiModelRequestProfile> ModelRequestProfiles { get; set; } = new();
     public string DiagnosticModelKey { get; set; } = "";
     public bool DisableSettingsSearchHint { get; set; }
+    public bool SendWithCtrlEnter { get; set; }
 
     public bool Enabled { get; set; } = true;
+    public bool PseudoAiMode { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool EffectivePseudoAiMode => TokenSaverMode && PseudoAiMode;
+    public bool FloatingBetaOptIn { get; set; }
+    public bool FloatingBetaAcknowledged { get; set; }
     public AiWorkMode WorkMode { get; set; } = AiWorkMode.Build;
     public string BaseUrl { get; set; } = "https://openrouter.ai/api/v1";
     public string ApiKey { get; set; } = "";
@@ -446,6 +452,8 @@ public class AiAssistantConfig
         MaxToolActionsPerTurn = Math.Max(0, MaxToolActionsPerTurn);
         ToolActionLimitVersion = 1;
     }
+    /// <summary>Per-tool opt-out and documentation preference. Missing entries use the mixed default.</summary>
+    public Dictionary<string, AiToolPreference> ToolPreferences { get; set; } = new(StringComparer.Ordinal);
     public int MaxSubAgentsPerTurn { get; set; } = 2;
     /// <summary>允许 Shell；普通模式逐次确认，完全绝对访问生效后免确认。最高权限开启后默认启用。</summary>
     public bool AllowShellCommands { get; set; } = false;
@@ -467,23 +475,11 @@ public class AiAssistantConfig
     public long ActivityRetentionSeconds { get; set; }
     public int CompressionTokenThreshold { get; set; } = 18000;
 
-    /// <summary>"省 Token 模式"。只在"用自己的 API key"或"自动路由"下能打开——自定义 key 是因为
-    /// 用户自己承担调用成本，省 token 直接省钱；自动路由是因为它本来就会按问题复杂度换模型，
-    /// 跟"少花 token"该目标同一个方向，开着也不冲突。手动指定模型/普通/专家档这几个固定档位
-    /// 模式跟"省不省 token"没什么关系，不提供该开关（设置页会把勾选框禁用掉）。
-    /// 效果两块：1) 上下文压缩更激进（阈值更低、摘要更短、保留的原始消息更少）；
-    /// 2) 遇到 AiQuickAnswers 里能直接答的极简单问题（"MC 官网是什么"这类）不请求 API，
-    /// 本地直接回答。
-    /// 默认开启：不少模型供应商（尤其是免费/内置那些）对每日请求数做了限制，默认少发点请求
-    /// 更不容易被限流打断正常使用；条件不满足时 EffectiveTokenSaverMode 会自动不生效，
-    /// 不需要用户先手动关掉再手动开。</summary>
+    /// <summary>所有供应商、路由和工作模式均可开启。短问答优先本地匹配；
+    /// 未命中时正常请求所选模型，并缩短需要发送的历史上下文。</summary>
     public bool TokenSaverMode { get; set; } = true;
-
-    public bool TokenSaverModeAllowed => UseCustomApiKey || RoutingMode == AiRoutingMode.Auto;
-
-    /// <summary>实际生效的省 Token 模式：开关开着，但如果当前不满足条件（比如从自动切回指定模型），
-    /// 也不生效——不需要额外弹提示，只是安静地不生效，等条件满足了自动又生效。</summary>
-    public bool EffectiveTokenSaverMode => TokenSaverMode && TokenSaverModeAllowed;
+    public bool TokenSaverModeAllowed => true;
+    public bool EffectiveTokenSaverMode => TokenSaverMode;
 
     /// <summary>用户已同意的《AI 助手使用条款》版本号。小于 AiTermsDialog.CurrentVersion 时，
     /// 打开 AI 助手页面要先弹条款让用户同意，同意后写回该字段。条款内容以后如果有实质性修改，
@@ -569,6 +565,8 @@ public class AiChatMessage
 
 public class AiChatSession
 {
+    /// <summary>Mode before the first UI switch since the last user turn. Consumed once on the next input.</summary>
+    public AiWorkMode? PendingModeSwitchFrom { get; set; }
     public string? TaskId { get; set; }
     /// <summary>关闭后按普通对话处理，不自动创建或更新任务；旧会话默认保留任务行为。</summary>
     public bool TaskTrackingEnabled { get; set; } = true;

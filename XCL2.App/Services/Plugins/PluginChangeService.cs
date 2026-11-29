@@ -7,11 +7,13 @@ namespace XCL2.App.Services.Plugins;
 
 public sealed class PluginChangeService(PluginContext context)
 {
-    private ChangeJournal Journal => new(Path.Combine(context.DataDirectory, ".xcl2", "changes"));
+    private ChangeJournal Journal => new(Path.Combine(context.BrokerDirectory, ".xcl2", "changes"));
     private string Target(string projectId, string path)
     {
         context.Permissions.Demand(PluginPermissionNames.ProjectsWrite);
-        return ProjectFiles.Resolve(context.Projects.Root(projectId), path);
+        var root = context.Projects.Root(projectId);
+        PluginExecutionPolicy.DemandProjectWrite(context.BrokerDirectory, root);
+        return ProjectFiles.Resolve(root, path);
     }
     private FileChange Require(string projectId, string changeId)
     {
@@ -21,12 +23,14 @@ public sealed class PluginChangeService(PluginContext context)
     [WorkbenchEndpoint("workbench.changes.prepareWrite")]
     public FileChange PrepareWrite(string projectId, string path, string content, string? expectedHash = null)
     {
+        if (context.Remote is { } remote) return remote.Request<FileChange>("workbench.changes.prepareWrite", new { projectId, path, content, expectedHash });
         var target = Target(projectId, path); var before = File.Exists(target) ? ProjectFiles.ReadBytes(target) : null;
         return Journal.Prepare(target, ProjectFiles.EncodeLike(content, before), expectedHash);
     }
     [WorkbenchEndpoint("workbench.changes.preparePatch")]
     public FileChange PreparePatch(string projectId, string path, string sha256, string oldText, string newText)
     {
+        if (context.Remote is { } remote) return remote.Request<FileChange>("workbench.changes.preparePatch", new { projectId, path, sha256, oldText, newText });
         if (string.IsNullOrWhiteSpace(sha256)) throw new ArgumentException("需要 sha256 校验值。");
         var target = Target(projectId, path); var bytes = ProjectFiles.ReadBytes(target);
         var content = ProjectFiles.Patch(ProjectFiles.Decode(bytes).Text, oldText, newText);
@@ -34,24 +38,29 @@ public sealed class PluginChangeService(PluginContext context)
     }
     [WorkbenchEndpoint("workbench.changes.prepareDelete")]
     public FileChange PrepareDelete(string projectId, string path, string sha256)
-    { if (string.IsNullOrWhiteSpace(sha256)) throw new ArgumentException("需要 sha256 校验值。"); return Journal.Prepare(Target(projectId, path), null, sha256); }
+    {
+        if (context.Remote is { } remote) return remote.Request<FileChange>("workbench.changes.prepareDelete", new { projectId, path, sha256 }); if (string.IsNullOrWhiteSpace(sha256)) throw new ArgumentException("需要 sha256 校验值。"); return Journal.Prepare(Target(projectId, path), null, sha256); }
     [WorkbenchEndpoint("workbench.changes.list")]
     public IReadOnlyList<FileChange> List(string projectId)
     {
+        if (context.Remote is { } remote) return remote.Request<IReadOnlyList<FileChange>>("workbench.changes.list", new { projectId });
         var root = context.Projects.Root(projectId); context.Permissions.Demand(PluginPermissionNames.ProjectsWrite);
         return Journal.List().Where(c => { try { ProjectFiles.Resolve(root, c.Path); return true; } catch { return false; } }).ToArray();
     }
     [WorkbenchEndpoint("workbench.changes.get")]
-    public FileChange Get(string projectId, string changeId) => Require(projectId, changeId);
+    public FileChange Get(string projectId, string changeId) => context.Remote is { } remote ? remote.Request<FileChange>("workbench.changes.get", new { projectId, changeId }) : Require(projectId, changeId);
     [WorkbenchEndpoint("workbench.changes.before")]
     public byte[]? GetBefore(string projectId, string changeId)
-    { _ = Require(projectId, changeId); var bytes = Journal.Before(changeId); return bytes?.Length > 65536 ? throw new IOException("备份超过 64 KiB，请使用差异预览。") : bytes; }
+    {
+        if (context.Remote is { } remote) return remote.Request<byte[]?>("workbench.changes.before", new { projectId, changeId }); _ = Require(projectId, changeId); var bytes = Journal.Before(changeId); return bytes?.Length > 65536 ? throw new IOException("备份超过 64 KiB，请使用差异预览。") : bytes; }
     [WorkbenchEndpoint("workbench.changes.after")]
     public byte[]? GetAfter(string projectId, string changeId)
-    { _ = Require(projectId, changeId); var bytes = Journal.After(changeId); return bytes?.Length > 65536 ? throw new IOException("备份超过 64 KiB，请使用差异预览。") : bytes; }
+    {
+        if (context.Remote is { } remote) return remote.Request<byte[]?>("workbench.changes.after", new { projectId, changeId }); _ = Require(projectId, changeId); var bytes = Journal.After(changeId); return bytes?.Length > 65536 ? throw new IOException("备份超过 64 KiB，请使用差异预览。") : bytes; }
     [WorkbenchEndpoint("workbench.changes.diff")]
     public AiFileDiff GetDiff(string projectId, string changeId)
     {
+        if (context.Remote is { } remote) return remote.Request<AiFileDiff>("workbench.changes.diff", new { projectId, changeId });
         var change = Require(projectId, changeId);
         string? Decode(byte[]? data) { if (data == null) return ""; try { return ProjectFiles.Decode(data).Text; } catch { return null; } }
         var before = Decode(Journal.Before(changeId)); var after = Decode(Journal.After(changeId));
@@ -62,6 +71,7 @@ public sealed class PluginChangeService(PluginContext context)
     [WorkbenchEndpoint("workbench.changes.apply")]
     public async Task<FileChange> ApplyAsync(string projectId, string changeId, CancellationToken ct = default)
     {
+        if (context.Remote is { } remote) return await remote.RequestAsync<FileChange>("workbench.changes.apply", new { projectId, changeId }, ct).ConfigureAwait(false);
         using var scope = new PluginOperationScope(context, ct, PluginPermissionNames.ProjectsRead, PluginPermissionNames.ProjectsWrite);
         var change = Require(projectId, changeId); var diff = GetDiff(projectId, changeId);
         var approved = await context.Host.OnUiAsync(() => { scope.Check(); return AiWorkbenchDialogs.Review(System.Windows.Application.Current.MainWindow, change, diff); }, scope.Token).ConfigureAwait(false);
@@ -71,6 +81,7 @@ public sealed class PluginChangeService(PluginContext context)
     [WorkbenchEndpoint("workbench.changes.rollback")]
     public async Task<FileChange> RollbackAsync(string projectId, string changeId, CancellationToken ct = default)
     {
+        if (context.Remote is { } remote) return await remote.RequestAsync<FileChange>("workbench.changes.rollback", new { projectId, changeId }, ct).ConfigureAwait(false);
         using var scope = new PluginOperationScope(context, ct, PluginPermissionNames.ProjectsRead, PluginPermissionNames.ProjectsWrite);
         var change = Require(projectId, changeId);
         var approved = await context.Host.OnUiAsync(() => { scope.Check(); return MessageBoxDialog.ShowConfirm("插件申请恢复修改前内容：\n" + change.Path + "\n如有后续修改将停止。", "插件回滚"); }, scope.Token).ConfigureAwait(false);

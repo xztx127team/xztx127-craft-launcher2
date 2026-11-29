@@ -134,14 +134,14 @@ public partial class ServerManagerPage : UserControl
         var cfg = _owner.ConfigService.Config;
         cfg.FavoriteServerIds ??= new(); cfg.RecentServerIds ??= new();
         var menu = new ContextMenu { PlacementTarget = anchor };
-        foreach (var (key, text) in new[] { ("all", "所有服务器"), ("favorites", "已收藏"), ("recent", "最近启动") })
+        foreach (var (key, text) in new[] { ("all", XCL2.App.Services.Loc.T("Str_Legacy_f055c1b0b474364f", "所有服务器")), ("favorites", XCL2.App.Services.Loc.T("Str_Legacy_67fa299efdb3f437", "已收藏")), ("recent", XCL2.App.Services.Loc.T("Str_Legacy_8e59c3ba297f8b70", "最近启动")) })
         {
             var item = new MenuItem { Header = text, IsCheckable = true, IsChecked = _serverListFilter == key };
             item.Click += (_, _) => { _serverListFilter = key; RefreshInstanceList(); };
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
-        var history = new MenuItem { Header = "记录最近启动的服务器", IsCheckable = true, IsChecked = cfg.EnableRecentServerHistory };
+        var history = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_d155e4c17f822517", "记录最近启动的服务器"), IsCheckable = true, IsChecked = cfg.EnableRecentServerHistory };
         history.Click += (_, _) =>
         {
             cfg.EnableRecentServerHistory = history.IsChecked;
@@ -149,10 +149,10 @@ public partial class ServerManagerPage : UserControl
             _owner.ConfigService.Save(); RefreshInstanceList();
         };
         menu.Items.Add(history);
-        var clear = new MenuItem { Header = "清空服务器启动记录", IsEnabled = cfg.RecentServerIds.Count > 0 };
+        var clear = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_7a3f1c8bc0c36f99", "清空服务器启动记录"), IsEnabled = cfg.RecentServerIds.Count > 0 };
         clear.Click += (_, _) => { cfg.RecentServerIds.Clear(); _owner.ConfigService.Save(); RefreshInstanceList(); }; menu.Items.Add(clear);
         menu.Items.Add(new Separator());
-        var guide = new MenuItem { Header = "如何联机 / 端口转发教程…" }; guide.Click += OpenNetworkGuide_Click; menu.Items.Add(guide);
+        var guide = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_fbd6fd5d7b071aba", "如何联机 / 端口转发教程…") }; guide.Click += OpenNetworkGuide_Click; menu.Items.Add(guide);
         menu.IsOpen = true;
     }
 
@@ -217,15 +217,15 @@ public partial class ServerManagerPage : UserControl
             ? Visibility.Collapsed : Visibility.Visible;
         BuildVersionLabel.Text = coreType switch
         {
-            ServerCoreType.Paper => "Build 号",
-            ServerCoreType.Fabric => "Loader 版本",
-            ServerCoreType.Forge => "安装器版本",
-            ServerCoreType.NeoForge => "版本号",
-            ServerCoreType.Purpur => "Build 号",
-            ServerCoreType.Folia => "Build 号",
-            ServerCoreType.Velocity => "Build 号",
-            ServerCoreType.Waterfall => "Build 号",
-            _ => "构建版本"
+            ServerCoreType.Paper => XCL2.App.Services.Loc.T("Str_Legacy_a45880aa395ab1d3", "Build 号"),
+            ServerCoreType.Fabric => XCL2.App.Services.Loc.T("Str_Legacy_84d546a7fd0bb822", "Loader 版本"),
+            ServerCoreType.Forge => XCL2.App.Services.Loc.T("Str_Legacy_5ac1349a188e4260", "安装器版本"),
+            ServerCoreType.NeoForge => XCL2.App.Services.Loc.T("Str_Legacy_74977cb3ea095cfd", "版本号"),
+            ServerCoreType.Purpur => XCL2.App.Services.Loc.T("Str_Legacy_a45880aa395ab1d3", "Build 号"),
+            ServerCoreType.Folia => XCL2.App.Services.Loc.T("Str_Legacy_a45880aa395ab1d3", "Build 号"),
+            ServerCoreType.Velocity => XCL2.App.Services.Loc.T("Str_Legacy_a45880aa395ab1d3", "Build 号"),
+            ServerCoreType.Waterfall => XCL2.App.Services.Loc.T("Str_Legacy_a45880aa395ab1d3", "Build 号"),
+            _ => XCL2.App.Services.Loc.T("Str_Ui_Build", "构建版本")
         };
 
         await LoadMcVersionsAsync();
@@ -267,7 +267,7 @@ public partial class ServerManagerPage : UserControl
         catch (Exception ex)
         {
             if (request != _mcVersionRequest) return;
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[获取版本列表失败] {ex}", "获取版本列表失败");
+            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_31bc3bf2c0773f8d", "[获取版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Versions", "获取版本列表失败"));
         }
         finally
         {
@@ -323,13 +323,13 @@ public partial class ServerManagerPage : UserControl
         catch (Exception ex)
         {
             if (request != _buildVersionRequest) return;
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Build_List_This_Is_Us", "获取构建版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[获取构建版本列表失败] {ex}", "获取构建版本列表失败");
+            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Build_List_This_Is_Us", "获取构建版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_4ddf6bfa23548f0d", "[获取构建版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Builds", "获取构建版本列表失败"));
         }
     }
 
     private void BrowseTargetDir_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = "选择服务端安装位置" };
+        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_967fa7bf8bfcda7a", "选择服务端安装位置") };
         if (System.IO.Directory.Exists(TargetDirBox.Text)) dialog.InitialDirectory = TargetDirBox.Text;
         if (dialog.ShowDialog() == true)
             TargetDirBox.Text = dialog.FolderName;
@@ -353,8 +353,8 @@ public partial class ServerManagerPage : UserControl
             System.IO.Directory.EnumerateFileSystemEntries(TargetDirBox.Text).Any())
         {
             var confirm = MessageBoxDialog.ShowConfirm(
-                $"目标目录「{TargetDirBox.Text}」不是空目录，服务端文件会下载到该目录下。确定继续吗？",
-                "确认");
+                XCL2.App.Services.Loc.F("Str_Legacy_2995d174966cbacc", "目标目录「{0}」不是空目录，服务端文件会下载到该目录下。确定继续吗？", (TargetDirBox.Text)),
+                XCL2.App.Services.Loc.T("Str_Status_Confirm", "确认"));
             if (!confirm) return;
         }
 
@@ -380,7 +380,7 @@ public partial class ServerManagerPage : UserControl
         if (DownloadQueueService.Instance.Items.Any(i => i.Name == queueName &&
                 (i.IsRunning || i.IsCleaningUp || i.Status is DownloadQueueItemStatus.Paused or DownloadQueueItemStatus.Waiting)))
         {
-            MessageBoxDialog.ShowInfo("该核心已经在下载列表中了，请等它完成。");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_ef0289d00c528af1", "该核心已经在下载列表中了，请等它完成。"));
             return;
         }
 
@@ -403,7 +403,7 @@ public partial class ServerManagerPage : UserControl
                     javaPath = _javaService.FindJava(cfgService.Config.JavaPath, result.RequiredJavaMajorVersion, cfgService)
                         ?? _javaService.FindJava(cfgService.Config.JavaPath, cfgService.Config.PreferredJavaMajorVersion, cfgService);
                     if (javaPath == null)
-                        throw new InvalidOperationException("没有找到可用的 Java，无法运行安装器。请先在「设置」页配置或下载 Java 后再试。");
+                        throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_5894565283ff65b8", "没有找到可用的 Java，无法运行安装器。请先在「设置」页配置或下载 Java 后再试。"));
 
                     string resultPath;
                     if (result.RequiresBuild)
@@ -446,9 +446,9 @@ public partial class ServerManagerPage : UserControl
                         _pendingInstallMcVersion = mcVersion;
                         _pendingInstallCoreType = coreType;
                         InstallHintText.Text = result.RequiresBuild
-                            ? "BuildTools 已下载，但自动编译失败。请确认已安装 Git、Java 版本正确且网络可用，然后点击下方按钮重试。"
-                            : "安装器已下载，但自动安装失败。请确认 Java 版本正确且网络可用，然后点击下方按钮重试。";
-                        RunInstallerBtn.Content = result.RequiresBuild ? "重新编译 Spigot" : "重新运行安装器";
+                            ? XCL2.App.Services.Loc.T("Str_Legacy_696b51d4e929f3a1", "BuildTools 已下载，但自动编译失败。请确认已安装 Git、Java 版本正确且网络可用，然后点击下方按钮重试。")
+                            : XCL2.App.Services.Loc.T("Str_Legacy_22ed26054647ea1d", "安装器已下载，但自动安装失败。请确认 Java 版本正确且网络可用，然后点击下方按钮重试。");
+                        RunInstallerBtn.Content = result.RequiresBuild ? XCL2.App.Services.Loc.T("Str_Legacy_6be01c54e1f63e3c", "重新编译 Spigot") : XCL2.App.Services.Loc.T("Str_Legacy_dd2cd6a91e470c08", "重新运行安装器");
                         InstallRequiredPanel.Visibility = Visibility.Visible;
                     });
                     throw;
@@ -473,7 +473,7 @@ public partial class ServerManagerPage : UserControl
                 else
                 {
                     _owner.EnsureVisibleForDialog();
-                    MessageBoxDialog.ShowSuccess($"服务端核心已安装完成：\n{req.TargetDir}\n\n（未能自动添加到服务器列表，可以在「创建服务器」里手动指向该目录。）");
+                    MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_33756e1cd412af98", "服务端核心已安装完成：\n{0}\n\n（未能自动添加到服务器列表，可以在「创建服务器」里手动指向该目录。）", (req.TargetDir)));
                 }
             });
         }, supportsPause: false);
@@ -497,7 +497,7 @@ public partial class ServerManagerPage : UserControl
         if (javaPath == null)
         {
             MessageBoxDialog.ShowWarning(
-                "没有找到可用的 Java，无法运行安装器。请先在「设置」页配置或下载 Java 后再试。",
+                XCL2.App.Services.Loc.T("Str_Legacy_5894565283ff65b8", "没有找到可用的 Java，无法运行安装器。请先在「设置」页配置或下载 Java 后再试。"),
                 Loc.T("Str_Cs_Java_Missing", "缺少 Java"));
             return;
         }
@@ -508,8 +508,8 @@ public partial class ServerManagerPage : UserControl
             ? Loc.T("Str_Cs_Building_Spigot_With_Buildtools", "正在用 BuildTools 编译 Spigot")
             : Loc.T("Str_Cs_Running_The_Installer", "正在运行安装器");
         ProgressDetailText.Text = result.RequiresBuild
-            ? "正在手动重试编译；首次编译可能需要几分钟。"
-            : "正在手动重试安装；首次安装可能需要下载额外库文件。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_0d56bb3d18e37338", "正在手动重试编译；首次编译可能需要几分钟。")
+            : XCL2.App.Services.Loc.T("Str_Legacy_9348a7dad983917e", "正在手动重试安装；首次安装可能需要下载额外库文件。");
         ProgressBarCtl.IsIndeterminate = true;
         var progress = new Progress<string>(line => ProgressDetailText.Text = line);
 
@@ -519,7 +519,7 @@ public partial class ServerManagerPage : UserControl
             if (result.RequiresBuild)
             {
                 if (string.IsNullOrWhiteSpace(mcVersion))
-                    throw new InvalidOperationException("内部错误：缺少 Spigot 编译所需的 Minecraft 版本号。");
+                    throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_ae931b2401ea2d26", "内部错误：缺少 Spigot 编译所需的 Minecraft 版本号。"));
                 resultPath = await _coreService.RunSpigotBuildToolsAsync(
                     result.DownloadedFilePath, targetDir, javaPath, mcVersion, progress);
             }
@@ -552,7 +552,7 @@ public partial class ServerManagerPage : UserControl
                             !f.Equals(Path.GetFileName(result.DownloadedFilePath), StringComparison.OrdinalIgnoreCase))
                     : null;
                 if (fallbackJar == null)
-                    throw new InvalidOperationException("安装/编译完成，但没有找到可识别的启动文件。请检查服务器目录。");
+                    throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_9d4eefe1fbe449a7", "安装/编译完成，但没有找到可识别的启动文件。请检查服务器目录。"));
                 launchTarget = fallbackJar;
                 launchTargetIsScript = false;
             }
@@ -571,17 +571,17 @@ public partial class ServerManagerPage : UserControl
             if (registered && instance != null)
                 ServerPostInstallPrompt.AskConfigurePort(_owner, instance, "手动重试成功，服务端已安装并添加到「服务器列表」。");
             else
-                MessageBoxDialog.ShowSuccess($"安装/编译完成：\n{targetDir}\n\n生成文件：{resultPath}");
+                MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_f07b05a6223f4712", "安装/编译完成：\n{0}\n\n生成文件：{1}", (targetDir), (resultPath)));
         }
         catch (Exception ex)
         {
             var isBuild = result.RequiresBuild;
             ErrorPresenter.ShowFriendlyError(
                 isBuild
-                    ? "编译失败，可能是网络连接问题、缺少 Git，或该 Minecraft 版本 BuildTools 不再支持，请检查后重试。"
-                    : "安装失败，可能是网络连接问题、Java 不匹配、下载源暂时不可用，或安装文件已损坏，请检查后重试。",
-                $"[{(isBuild ? Loc.T("Str_Cs_Build", "编译") : Loc.T("Str_Common_Install", "安装"))}失败] {ex}",
-                isBuild ? "编译失败" : "安装失败");
+                    ? XCL2.App.Services.Loc.T("Str_Legacy_452a32bc3fa75f22", "编译失败，可能是网络连接问题、缺少 Git，或该 Minecraft 版本 BuildTools 不再支持，请检查后重试。")
+                    : XCL2.App.Services.Loc.T("Str_Legacy_bd2f7482a370532d", "安装失败，可能是网络连接问题、Java 不匹配、下载源暂时不可用，或安装文件已损坏，请检查后重试。"),
+                XCL2.App.Services.Loc.F("Str_Legacy_e7838e02dc143ca8", "[{0}失败] {1}", ((isBuild ? Loc.T("Str_Cs_Build", "编译") : Loc.T("Str_Common_Install", "安装"))), (ex)),
+                isBuild ? XCL2.App.Services.Loc.T("Str_Legacy_204f68d69a16c2bb", "编译失败") : XCL2.App.Services.Loc.T("Str_Cs_Installation_Failed", "安装失败"));
         }
         finally
         {
@@ -765,7 +765,7 @@ public partial class ServerManagerPage : UserControl
         var instances = (_serverListFilter == "favorites" ? allInstances.Where(i => config.FavoriteServerIds.Contains(i.Id))
             : _serverListFilter == "recent" ? allInstances.Where(i => config.EnableRecentServerHistory && config.RecentServerIds.Contains(i.Id))
                 .OrderBy(i => config.RecentServerIds.IndexOf(i.Id)) : allInstances.AsEnumerable()).ToArray();
-        ServerListMenuButton.Content = _serverListFilter == "favorites" ? "已收藏 ▾" : _serverListFilter == "recent" ? "最近启动 ▾" : "筛选与更多 ▾";
+        ServerListMenuButton.Content = _serverListFilter == "favorites" ? XCL2.App.Services.Loc.T("Str_Legacy_76eb9de646f6c889", "已收藏 ▾") : _serverListFilter == "recent" ? XCL2.App.Services.Loc.T("Str_Legacy_76144f72622246d0", "最近启动 ▾") : XCL2.App.Services.Loc.T("Str_Legacy_1c0141c77420b392", "筛选与更多 ▾");
         UiAnimationHelper.Reset(InstanceListPanel);
         InstanceListPanel.Children.Clear();
 
@@ -773,9 +773,9 @@ public partial class ServerManagerPage : UserControl
         {
             InstanceListPanel.Children.Add(new TextBlock
             {
-                Text = allInstances.Length == 0 ? "还没有创建任何服务器，点击右上角「创建服务器」开始。"
-                    : _serverListFilter == "recent" && !config.EnableRecentServerHistory ? "最近启动记录默认关闭。可在「筛选与更多」菜单中开启，或切回所有服务器。"
-                    : "此筛选下没有服务器。可在卡片的更多菜单中收藏，或切回所有服务器。",
+                Text = allInstances.Length == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_3e423d370c019f21", "还没有创建任何服务器，点击右上角「创建服务器」开始。")
+                    : _serverListFilter == "recent" && !config.EnableRecentServerHistory ? XCL2.App.Services.Loc.T("Str_Legacy_8c94d89ffe63b0e9", "最近启动记录默认关闭。可在「筛选与更多」菜单中开启，或切回所有服务器。")
+                    : XCL2.App.Services.Loc.T("Str_Legacy_14984f9573d0c7ee", "此筛选下没有服务器。可在卡片的更多菜单中收藏，或切回所有服务器。"),
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush"),
                 Margin = new Thickness(0, 20, 0, 0),
@@ -787,7 +787,7 @@ public partial class ServerManagerPage : UserControl
             return;
         }
 
-        InstanceListPanel.Children.Add(LoadingPlaceholderFactory.Create("正在读取服务器信息"));
+        InstanceListPanel.Children.Add(LoadingPlaceholderFactory.Create(XCL2.App.Services.Loc.T("Str_Legacy_7135a1abc998278f", "正在读取服务器信息")));
 
         // 文件读取、DNS 和图片解码原来在每张卡片的 UI 构造中同步执行。
         // 后台只读取快照/生成冻结的图像，WPF 控件始终留在 UI 线程创建。
@@ -861,7 +861,7 @@ public partial class ServerManagerPage : UserControl
             InstanceListPanel.Children.Clear();
             InstanceListPanel.Children.Add(new TextBlock
             {
-                Text = "服务器信息加载失败，请重新打开服务器列表。",
+                Text = XCL2.App.Services.Loc.T("Str_Legacy_7cc6f48bedb2b751", "服务器信息加载失败，请重新打开服务器列表。"),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(12)
             });
@@ -922,28 +922,33 @@ public partial class ServerManagerPage : UserControl
             ToolTip = instance.DisplayName, TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = 15, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center
         });
+        var statusText = new TextBlock { Text = isRunning ? XCL2.App.Services.Loc.T("Str_Legacy_db6874422884f714", "运行中") : XCL2.App.Services.Loc.T("Str_Legacy_f2a9a78f242877de", "已停止"), FontSize = 11 };
+        statusText.SetResourceReference(TextBlock.ForegroundProperty, isRunning ? "SuccessTextBrush" : "TextSecondaryBrush");
         var statusBadge = new Border
         {
-            Background = isRunning ? Brushes.SeaGreen : Brushes.Gray,
             CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(8, 0, 0, 0),
-            Child = new TextBlock { Text = isRunning ? "运行中" : "已停止", Foreground = Brushes.White, FontSize = 11 }
+            BorderThickness = new Thickness(1), Child = statusText
         };
+        statusBadge.SetResourceReference(Border.BackgroundProperty, "PanelBrush");
+        statusBadge.SetResourceReference(Border.BorderBrushProperty, isRunning ? "SuccessTextBrush" : "BorderBrush2");
         Grid.SetColumn(statusBadge, 1); titleLine.Children.Add(statusBadge);
         if (instance.IsDefault)
         {
+            var defaultText = new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_748d1d97e378b311", "默认"), FontSize = 11 };
+            defaultText.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextBrush");
             var defaultBadge = new Border
             {
-                Background = (Brush)FindResource("AccentBrush"), CornerRadius = new CornerRadius(4),
+                CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(6, 0, 0, 0),
-                Child = new TextBlock { Text = "默认", Foreground = Brushes.White, FontSize = 11 }
+                Child = defaultText
             };
+            defaultBadge.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
             Grid.SetColumn(defaultBadge, 2); titleLine.Children.Add(defaultBadge);
         }
         infoPanel.Children.Add(titleLine);
         infoPanel.Children.Add(new TextBlock
         {
-            Text = $"{instance.CoreType} · MC {instance.McVersion} · 内存 {instance.MinMemoryMb}~{instance.MaxMemoryMb}MB" +
-                   (instance.CpuLimitPercent != null ? $" · CPU上限 {instance.CpuLimitPercent}%" : ""),
+            Text = XCL2.App.Services.Loc.F("Str_Legacy_cf9afcf4de9acc2e", "{0} · MC {1} · 内存 {2}~{3}MB{4}", (instance.CoreType), (instance.McVersion), (instance.MinMemoryMb), (instance.MaxMemoryMb), ((instance.CpuLimitPercent != null ? $" · CPU上限 {instance.CpuLimitPercent}%" : ""))),
             Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush"),
             FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 4, 0, 0)
@@ -958,7 +963,7 @@ public partial class ServerManagerPage : UserControl
         addressLine.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         addressLine.Children.Add(new TextBlock
         {
-            Text = "连接地址：" + PresentationPreferencesService.FormatServerAddress(connectionText, _owner.ConfigService.Config),
+            Text = XCL2.App.Services.Loc.F("Str_Legacy_e90d87e5f80bf908", "连接地址：{0}", (PresentationPreferencesService.FormatServerAddress(connectionText, _owner.ConfigService.Config))),
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush"),
@@ -966,7 +971,7 @@ public partial class ServerManagerPage : UserControl
         });
         var copyAddrBtn = new Button
         {
-            Content = "复制", Style = (Style)FindResource("SecondaryButton"),
+            Content = XCL2.App.Services.Loc.T("Str_Legacy_363201971d6658d8", "复制"), Style = (Style)FindResource("SecondaryButton"),
             Padding = new Thickness(8, 3, 8, 3), FontSize = 11, MinWidth = 54,
             Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center
         };
@@ -977,28 +982,28 @@ public partial class ServerManagerPage : UserControl
             try
             {
                 Clipboard.SetText(ServerConnectionCopyService.AddressOnly(connectionText));
-                copyAddrBtn.Content = "已复制 ✓"; ToastService.ShowSuccess("连接地址已复制。");
+                copyAddrBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_f338042afed2d49f", "已复制 ✓"); ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_fdbc762be27b7db4", "连接地址已复制。"));
                 await Task.Delay(1800);
-                if (feedback == copyFeedbackVersion) copyAddrBtn.Content = "复制";
+                if (feedback == copyFeedbackVersion) copyAddrBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_363201971d6658d8", "复制");
             }
-            catch { ToastService.ShowWarning("复制失败，请检查连接地址或稍后重试。"); }
+            catch { ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_bd88ae85e4e49251", "复制失败，请检查连接地址或稍后重试。")); }
         };
         var copyMenu = new ContextMenu();
-        var sensitiveCopy = new MenuItem { Header = "复制 RCON 连接信息（含密码）…" };
+        var sensitiveCopy = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_f3ca98ce05110c38", "复制 RCON 连接信息（含密码）…") };
         sensitiveCopy.Click += async (_, _) =>
         {
-            if (await MessageBoxDialog.ShowConfirmAsync("RCON 连接信息含管理密码。复制后，其他能读取剪贴板的程序可能访问这些信息。确认复制？", "复制敏感连接信息", "复制") != true) return;
+            if (await MessageBoxDialog.ShowConfirmAsync(XCL2.App.Services.Loc.T("Str_Legacy_a53af44d60ed9ce3", "RCON 连接信息含管理密码。复制后，其他能读取剪贴板的程序可能访问这些信息。确认复制？"), XCL2.App.Services.Loc.T("Str_Legacy_3c817784bcd03bcd", "复制敏感连接信息"), XCL2.App.Services.Loc.T("Str_Legacy_363201971d6658d8", "复制")) != true) return;
             try
             {
                 var text = await Task.Run(() => ServerConnectionCopyService.BuildRconConnection(instance.Directory, connectionText));
                 Clipboard.SetText(text);
-                ToastService.ShowSuccess("RCON 连接信息已复制，请勿公开分享。");
+                ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_081b55876c9e620f", "RCON 连接信息已复制，请勿公开分享。"));
             }
             catch (Exception ex) { ToastService.ShowWarning(DiagnosticRedactionService.Sanitize(ex.Message, 1000)); }
         };
         copyMenu.Items.Add(sensitiveCopy);
         copyAddrBtn.ContextMenu = copyMenu;
-        copyAddrBtn.ToolTip = "复制游戏连接地址；右键可选择复制 RCON 管理连接信息。";
+        copyAddrBtn.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_20662f02c65ecc9c", "复制游戏连接地址；右键可选择复制 RCON 管理连接信息。");
         Grid.SetColumn(copyAddrBtn, 1);
         addressLine.Children.Add(copyAddrBtn);
         infoPanel.Children.Add(addressLine);
@@ -1010,13 +1015,13 @@ public partial class ServerManagerPage : UserControl
 
         if (isRunning)
         {
-            var consoleBtn = new Button { Content = "控制台", Style = (Style)FindResource("PrimaryButton"), Margin = new Thickness(0, 0, 6, 0) };
+            var consoleBtn = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_90ca28b50033bfae", "控制台"), Style = (Style)FindResource("PrimaryButton"), Margin = new Thickness(0, 0, 6, 0) };
             consoleBtn.Click += (_, _) => OpenConsole(instance);
             btnPanel.Children.Add(consoleBtn);
 
             var stopBtn = new Button
             {
-                Content = "■ 停止", Style = (Style)FindResource("PrimaryButton"),
+                Content = XCL2.App.Services.Loc.T("Str_Legacy_fad5f4bc308ff512", "■ 停止"), Style = (Style)FindResource("PrimaryButton"),
                 Background = System.Windows.Media.Brushes.IndianRed, Margin = new Thickness(0, 0, 6, 0)
             };
             stopBtn.Click += async (_, _) => await StopInstanceAsync(instance);
@@ -1024,13 +1029,13 @@ public partial class ServerManagerPage : UserControl
         }
         else
         {
-            var startBtn = new Button { Content = "▶ 启动", Style = (Style)FindResource("PrimaryButton"), Margin = new Thickness(0, 0, 6, 0) };
+            var startBtn = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_1e80dd36772a5d5b", "▶ 启动"), Style = (Style)FindResource("PrimaryButton"), Margin = new Thickness(0, 0, 6, 0) };
             startBtn.Click += (_, _) => StartInstance(instance);
             btnPanel.Children.Add(startBtn);
 
             var deleteBtn = new Button
             {
-                Content = "删除", Style = (Style)FindResource("PrimaryButton"),
+                Content = XCL2.App.Services.Loc.T("Str_Common_Delete", "删除"), Style = (Style)FindResource("PrimaryButton"),
                 Background = System.Windows.Media.Brushes.Gray, Margin = new Thickness(0, 0, 6, 0)
             };
             deleteBtn.Click += (_, _) => DeleteInstance(instance);
@@ -1072,7 +1077,7 @@ public partial class ServerManagerPage : UserControl
         var menu = new ContextMenu { PlacementTarget = anchor };
         var config = _owner.ConfigService.Config;
         config.FavoriteServerIds ??= new();
-        var favorite = new MenuItem { Header = config.FavoriteServerIds.Contains(instance.Id) ? "取消收藏" : "收藏服务器" };
+        var favorite = new MenuItem { Header = config.FavoriteServerIds.Contains(instance.Id) ? XCL2.App.Services.Loc.T("Str_Ui_Unfavorite", "取消收藏") : XCL2.App.Services.Loc.T("Str_Legacy_fc513456e281d018", "收藏服务器") };
         favorite.Click += (_, _) =>
         {
             if (!config.FavoriteServerIds.Remove(instance.Id)) config.FavoriteServerIds.Add(instance.Id);
@@ -1082,54 +1087,54 @@ public partial class ServerManagerPage : UserControl
 
         // 修复"没有自定义服务器名称功能"：创建向导里虽然可以填初始名称，但创建完之后
         // 没有任何地方能改名字——之前"更多"菜单只有导入/导出/图标/默认/重装这几项，缺重命名。
-        var renameItem = new MenuItem { Header = "重命名..." };
+        var renameItem = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Ui_Rename", "重命名...") };
         renameItem.Click += (_, _) => RenameInstance(instance);
         menu.Items.Add(renameItem);
 
-        var exportItem = new MenuItem { Header = "导出存档..." };
+        var exportItem = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_2293da289b65da85", "导出存档...") };
         exportItem.Click += (_, _) => ExportInstance(instance);
         menu.Items.Add(exportItem);
 
-        var importItem = new MenuItem { Header = "导入存档 (覆盖此实例)..." };
+        var importItem = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_807cfbf0f21d8488", "导入存档 (覆盖此实例)...") };
         importItem.Click += (_, _) => ImportInstance(instance);
         menu.Items.Add(importItem);
 
-        var modpackItem = new MenuItem { Header = "安装整合包到此服务器..." };
+        var modpackItem = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_e7d51014dd665474", "安装整合包到此服务器...") };
         modpackItem.Click += async (_, _) => await InstallModpackToServerAsync(instance);
         menu.Items.Add(modpackItem);
 
         menu.Items.Add(new Separator());
 
-        var iconItem = new MenuItem { Header = "设置自定义图标..." };
+        var iconItem = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_e387b29d7ee14677", "设置自定义图标...") };
         iconItem.Click += (_, _) => SetInstanceIcon(instance);
         menu.Items.Add(iconItem);
 
         if (!string.IsNullOrEmpty(instance.IconPath))
         {
-            var clearIconItem = new MenuItem { Header = "清除自定义图标" };
+            var clearIconItem = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_bd469bf5dbdc2b92", "清除自定义图标") };
             clearIconItem.Click += (_, _) => ClearInstanceIcon(instance);
             menu.Items.Add(clearIconItem);
         }
 
         menu.Items.Add(new Separator());
 
-        var defaultItem = new MenuItem { Header = instance.IsDefault ? "取消默认服务器" : "设为默认服务器" };
+        var defaultItem = new MenuItem { Header = instance.IsDefault ? XCL2.App.Services.Loc.T("Str_Legacy_24824b48482ac67c", "取消默认服务器") : XCL2.App.Services.Loc.T("Str_Legacy_53cc5d53f395a57c", "设为默认服务器") };
         defaultItem.Click += (_, _) => ToggleDefaultInstance(instance);
         menu.Items.Add(defaultItem);
 
         menu.Items.Add(new Separator());
 
-        var propertiesItem = new MenuItem { Header = "服务器设置..." };
+        var propertiesItem = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Ui_Server_Settings", "服务器设置...") };
         propertiesItem.Click += (_, _) => OpenServerProperties(instance);
         menu.Items.Add(propertiesItem);
 
         menu.Items.Add(new Separator());
 
-        var selectJavaItem = new MenuItem { Header = "选择 Java..." };
+        var selectJavaItem = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_adc4bfcb2242c068", "选择 Java...") };
         selectJavaItem.Click += (_, _) => SelectInstanceJava(instance);
         menu.Items.Add(selectJavaItem);
 
-        var reinstallItem = new MenuItem { Header = "重新覆盖安装核心..." };
+        var reinstallItem = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_3b08774f9d09c3f9", "重新覆盖安装核心...") };
         reinstallItem.Click += (_, _) => ReinstallInstanceCore(instance);
         menu.Items.Add(reinstallItem);
 
@@ -1140,7 +1145,7 @@ public partial class ServerManagerPage : UserControl
         // 单独放在最后一组、并且加上警示色文字，跟前面的常规操作明显区分开。
         var clearDataItem = new MenuItem
         {
-            Header = "清除服务器数据（永久删除文件）...",
+            Header = XCL2.App.Services.Loc.T("Str_Legacy_0b4ede43ab776b27", "清除服务器数据（永久删除文件）..."),
             Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush")
         };
         clearDataItem.Click += (_, _) => ClearServerData(instance);
@@ -1163,7 +1168,7 @@ public partial class ServerManagerPage : UserControl
         instance.JavaId = dlg.SelectedJavaId;
         instance.JavaPath = dlg.SelectedJavaPath ?? instance.JavaPath;
         _owner.ServerInstanceService.Update(instance);
-        MessageBoxDialog.ShowSuccess($"「{instance.DisplayName}」的 Java 已更新。", "已保存");
+        MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_91f659959929f26b", "「{0}」的 Java 已更新。", (instance.DisplayName)), XCL2.App.Services.Loc.T("Str_Legacy_a66ea81fff4e76f6", "已保存"));
     }
 
     private void CreateServer_Click(object sender, RoutedEventArgs e)
@@ -1190,14 +1195,14 @@ public partial class ServerManagerPage : UserControl
             }
             _owner.ServerInstanceService.Update(instance);
             if (process.ServerPort != previousPort)
-                ToastService.ShowWarning($"端口 {previousPort} 已占用或与其他服务器冲突，本次使用 {process.ServerPort}。");
+                ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_ea7b58fb2149e10f", "端口 {0} 已占用或与其他服务器冲突，本次使用 {1}。", (previousPort), (process.ServerPort)));
             RefreshInstanceList();
             OpenConsole(instance);
             MaybeShowNetworkGuide();
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"启动失败：\n{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_5ddfc39e7cc4a1e4", "启动失败：\n{0}", (ex.Message)));
         }
     }
 
@@ -1242,8 +1247,8 @@ public partial class ServerManagerPage : UserControl
     private async Task StopInstanceAsync(ServerInstance instance)
     {
         var confirm = MessageBoxDialog.ShowConfirm(
-            $"确定要停止服务器「{instance.DisplayName}」吗？会先尝试正常关服保存世界。",
-            "确认停止");
+            XCL2.App.Services.Loc.F("Str_Legacy_865c6c398be8e8bb", "确定要停止服务器「{0}」吗？会先尝试正常关服保存世界。", (instance.DisplayName)),
+            XCL2.App.Services.Loc.T("Str_Legacy_7a63bbe61402a850", "确认停止"));
         if (!confirm) return;
 
         try
@@ -1252,7 +1257,7 @@ public partial class ServerManagerPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"停止失败：\n{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_165cbea79e74b699", "停止失败：\n{0}", (ex.Message)));
         }
         finally
         {
@@ -1278,9 +1283,7 @@ public partial class ServerManagerPage : UserControl
         }
 
         var confirm = MessageBoxDialog.ShowConfirm(
-            $"确定要删除服务器「{instance.DisplayName}」吗？\n\n" +
-            "这里只会移除启动器里的记录，不会删除磁盘上的服务端文件夹。\n" +
-            "如果需要连同存档/配置一起删除，请使用「更多」菜单里的「清除服务器数据」。",
+            XCL2.App.Services.Loc.F("Str_Legacy_771493401410933c", "确定要删除服务器「{0}」吗？\n\n这里只会移除启动器里的记录，不会删除磁盘上的服务端文件夹。\n如果需要连同存档/配置一起删除，请使用「更多」菜单里的「清除服务器数据」。", (instance.DisplayName)),
             Loc.T("Str_Cs_Confirm_Deletion", "确认删除"));
         if (!confirm) return;
 
@@ -1291,7 +1294,7 @@ public partial class ServerManagerPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"删除失败：\n{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_8ef6d099e713004a", "删除失败：\n{0}", (ex.Message)));
         }
     }
 
@@ -1317,7 +1320,7 @@ public partial class ServerManagerPage : UserControl
         {
             _owner.ServerInstanceService.Remove(instance.Id, deleteFiles: true);
             RefreshInstanceList();
-            MessageBoxDialog.ShowSuccess($"「{instance.DisplayName}」的数据已永久清除。", "已清除");
+            MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_9ff9c92197fd7748", "「{0}」的数据已永久清除。", (instance.DisplayName)), XCL2.App.Services.Loc.T("Str_Legacy_19e60b844e8f9256", "已清除"));
         }
         catch (Exception ex)
         {
@@ -1325,9 +1328,8 @@ public partial class ServerManagerPage : UserControl
             // （常见于文件被其它程序占用），这里如实告知"记录已删、文件没删掉"，
             // 不让用户误以为"点了没反应"又对着同一个目录重复操作。
             ErrorPresenter.ShowFriendlyError(
-                $"启动器记录已移除，但删除磁盘文件失败（可能是文件正被占用）：\n{ex.Message}\n\n" +
-                $"可以手动删除目录：\n{instance.Directory}",
-                $"[清除服务器数据] {ex}", "清除失败");
+                XCL2.App.Services.Loc.F("Str_Legacy_de61334a61c8cdac", "启动器记录已移除，但删除磁盘文件失败（可能是文件正被占用）：\n{0}\n\n可以手动删除目录：\n{1}", (ex.Message), (instance.Directory)),
+                XCL2.App.Services.Loc.F("Str_Legacy_d1b52c312894fda2", "[清除服务器数据] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Legacy_3ce82e0b72a5b4dc", "清除失败"));
             RefreshInstanceList();
         }
     }
@@ -1342,8 +1344,8 @@ public partial class ServerManagerPage : UserControl
     {
         var dlg = new SaveFileDialog
         {
-            Title = "导出服务器存档",
-            Filter = "XCL2 服务器存档 (*.xcl2server)|*.xcl2server",
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_63e56d59044d219d", "导出服务器存档"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_6580eaeee6751662", "XCL2 服务器存档 (*.xcl2server)|*.xcl2server"),
             FileName = $"{instance.DisplayName}.xcl2server"
         };
         if (dlg.ShowDialog() != true) return;
@@ -1355,7 +1357,7 @@ public partial class ServerManagerPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"导出失败：\n{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_ac045907e9669531", "导出失败：\n{0}", (ex.Message)));
         }
     }
 
@@ -1367,12 +1369,11 @@ public partial class ServerManagerPage : UserControl
             return;
         }
 
-        var dlg = new OpenFileDialog { Title = "导入服务器存档", Filter = "XCL2 服务器存档 (*.xcl2server)|*.xcl2server|所有文件 (*.*)|*.*" };
+        var dlg = new OpenFileDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_a2ab687efdb4f224", "导入服务器存档"), Filter = XCL2.App.Services.Loc.T("Str_Legacy_31922cfcdc43b118", "XCL2 服务器存档 (*.xcl2server)|*.xcl2server|所有文件 (*.*)|*.*") };
         if (dlg.ShowDialog() != true) return;
 
         var confirm = MessageBoxDialog.ShowConfirm(
-            $"即将把存档内容合并覆盖到「{instance.DisplayName}」的服务器目录：\n{instance.Directory}\n\n" +
-            "同名文件会被存档内容覆盖，其余现有文件保留。此操作不可撤销，建议先自行备份重要数据。",
+            XCL2.App.Services.Loc.F("Str_Legacy_19bfd9b7f62e85bd", "即将把存档内容合并覆盖到「{0}」的服务器目录：\n{1}\n\n同名文件会被存档内容覆盖，其余现有文件保留。此操作不可撤销，建议先自行备份重要数据。", (instance.DisplayName), (instance.Directory)),
             Loc.T("Str_Cs_Confirm_Import", "确认导入"));
         if (!confirm) return;
 
@@ -1387,7 +1388,7 @@ public partial class ServerManagerPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"导入失败：\n{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_1d57b7e81bf339bb", "导入失败：\n{0}", (ex.Message)));
         }
     }
 
@@ -1395,16 +1396,16 @@ public partial class ServerManagerPage : UserControl
     private async Task InstallModpackToServerAsync(ServerInstance instance, string? suppliedPath = null)
     {
         if (_owner.ServerProcessManager.IsRunning(instance.Id))
-        { MessageBoxDialog.ShowInfo("请先停止服务器，再导入整合包。"); return; }
+        { MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_71064c9e31810499", "请先停止服务器，再导入整合包。")); return; }
         var path = suppliedPath;
         if (string.IsNullOrWhiteSpace(path))
         {
-            var dialog = new OpenFileDialog { Title = "选择 Modrinth、CurseForge 或 XCL2 整合包", Filter = "整合包|*.mrpack;*.zip;*.xclpack|所有文件|*.*" };
+            var dialog = new OpenFileDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_835c7ee0d165bd8d", "选择 Modrinth、CurseForge 或 XCL2 整合包"), Filter = XCL2.App.Services.Loc.T("Str_Legacy_3fd0b3e300755ade", "整合包|*.mrpack;*.zip;*.xclpack|所有文件|*.*") };
             if (dialog.ShowDialog() != true) return;
             path = dialog.FileName;
         }
         if (!_serverModpackImports.Add(instance.Id))
-        { ToastService.ShowInfo("此服务器已有整合包导入任务，请等待完成。"); return; }
+        { ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_dd8aabf3fc3b94f7", "此服务器已有整合包导入任务，请等待完成。")); return; }
         try
         {
             var source = path;
@@ -1412,16 +1413,16 @@ public partial class ServerManagerPage : UserControl
             var isCurseForge = !isMrpack && await Task.Run(() => ModpackService.IsCurseForgePack(source));
             var requirements = await Task.Run(() => new ModpackInstallService(_owner.ConfigService.Config).ReadRequirements(source));
             if ((isMrpack || isCurseForge) && string.IsNullOrWhiteSpace(requirements.McVersion))
-                throw new InvalidDataException("整合包未声明 Minecraft 版本，无法核对服务器环境，未执行导入。");
+                throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_5ee5cab134e840f3", "整合包未声明 Minecraft 版本，无法核对服务器环境，未执行导入。"));
             if (!string.IsNullOrWhiteSpace(requirements.McVersion) && !string.Equals(requirements.McVersion, instance.McVersion, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"整合包需要 Minecraft {requirements.McVersion}，当前服务器是 {instance.McVersion}。请先创建匹配的服务器，未执行导入。");
+                throw new InvalidDataException(XCL2.App.Services.Loc.F("Str_Legacy_cb358f0a0c2053d4", "整合包需要 Minecraft {0}，当前服务器是 {1}。请先创建匹配的服务器，未执行导入。", (requirements.McVersion), (instance.McVersion)));
             if (!string.IsNullOrWhiteSpace(requirements.Loader) && !string.Equals(requirements.Loader, instance.CoreType.ToString(), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"整合包需要 {requirements.Loader}，当前服务器核心为 {instance.CoreType}。请先安装匹配的核心，未执行导入。");
-            var note = isCurseForge ? "CurseForge 清单不标注每个模组的客户端/服务端用途，请确认这是适用于服务器的包。可选文件不会自动下载。\n" : "";
-            if (!MessageBoxDialog.ShowConfirm(note + $"将内容合并到服务器「{instance.DisplayName}」：\n{instance.Directory}\n同名内容会被覆盖。此操作不更换服务器核心或加载器，请先备份重要数据。", "导入服务器整合包")) return;
-            var result = await DownloadQueueService.Instance.RunAndWaitAsync("服务器整合包 " + instance.DisplayName, async (item, ct) =>
+                throw new InvalidDataException(XCL2.App.Services.Loc.F("Str_Legacy_401606903e37eebe", "整合包需要 {0}，当前服务器核心为 {1}。请先安装匹配的核心，未执行导入。", (requirements.Loader), (instance.CoreType)));
+            var note = isCurseForge ? XCL2.App.Services.Loc.T("Str_Legacy_e2d204ef3ee69dfe", "CurseForge 清单不标注每个模组的客户端/服务端用途，请确认这是适用于服务器的包。可选文件不会自动下载。\n") : "";
+            if (!MessageBoxDialog.ShowConfirm(XCL2.App.Services.Loc.F("Str_Legacy_d05c03bd1337ab22", "{0}将内容合并到服务器「{1}」：\n{2}\n同名内容会被覆盖。此操作不更换服务器核心或加载器，请先备份重要数据。", (note), (instance.DisplayName), (instance.Directory)), XCL2.App.Services.Loc.T("Str_Legacy_dab3252c29cf815d", "导入服务器整合包"))) return;
+            var result = await DownloadQueueService.Instance.RunAndWaitAsync(XCL2.App.Services.Loc.F("Str_Legacy_13a71d8258037134", "服务器整合包 {0}", (instance.DisplayName)), async (item, ct) =>
             {
-                if (_owner.ServerProcessManager.IsRunning(instance.Id)) throw new InvalidOperationException("服务器已启动，未执行整合包导入。");
+                if (_owner.ServerProcessManager.IsRunning(instance.Id)) throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_db77ac6675e011cd", "服务器已启动，未执行整合包导入。"));
                 var taskProgress = item.CreateProgress();
                 var progress = new Progress<string>(message => taskProgress.Report(new ProgressInfo(message, 0, 1, "")));
                 var service = new ModpackService();
@@ -1435,11 +1436,11 @@ public partial class ServerManagerPage : UserControl
                 }, ct);
             });
             if (result.FailedFiles.Count > 0)
-                MessageBoxDialog.ShowWarning($"服务器内容部分导入，但 {result.FailedFiles.Count} 个文件未完成，请补齐后启动：\n" + string.Join("\n", result.FailedFiles.Take(10)), "服务器整合包未完整导入");
-            else MessageBoxDialog.ShowSuccess($"整合包内容已导入服务器「{instance.DisplayName}」。服务器核心保持原配置。");
+                MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_1ca2f9c0d4c34a46", "服务器内容部分导入，但 {0} 个文件未完成，请补齐后启动：\n{1}", (result.FailedFiles.Count), (string.Join("\n", result.FailedFiles.Take(10)))), XCL2.App.Services.Loc.T("Str_Legacy_6e6d5d2b3af1cfdc", "服务器整合包未完整导入"));
+            else MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_5747437fac212eee", "整合包内容已导入服务器「{0}」。服务器核心保持原配置。", (instance.DisplayName)));
         }
-        catch (OperationCanceledException) { ToastService.ShowInfo("服务器整合包导入已取消，已完成的内容保留，请核对后再启动。"); }
-        catch (Exception ex) { MessageBoxDialog.ShowError($"服务器整合包导入未完成：{ex.Message}"); }
+        catch (OperationCanceledException) { ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_bdaed9d6dfc6e272", "服务器整合包导入已取消，已完成的内容保留，请核对后再启动。")); }
+        catch (Exception ex) { MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_6abf2721ade99116", "服务器整合包导入未完成：{0}", (ex.Message))); }
         finally { _serverModpackImports.Remove(instance.Id); }
     }
 
@@ -1459,7 +1460,7 @@ public partial class ServerManagerPage : UserControl
         var target = _owner.ServerInstanceService.Instances.FirstOrDefault(i => i.IsDefault) ?? _owner.ServerInstanceService.Instances.FirstOrDefault();
         if (path == null || target == null)
         {
-            MessageBoxDialog.ShowInfo("请先创建或选择一个服务器，再拖入整合包。", "提示");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_59c65be0a72d1446", "请先创建或选择一个服务器，再拖入整合包。"), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
             return;
         }
         await InstallModpackToServerAsync(target, path);
@@ -1469,8 +1470,8 @@ public partial class ServerManagerPage : UserControl
     {
         var dlg = new OpenFileDialog
         {
-            Title = "选择服务器图标",
-            Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp"
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_57ee051326157c60", "选择服务器图标"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_df9ba6344e64c714", "图片文件 (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp")
         };
         if (dlg.ShowDialog() != true) return;
 
@@ -1483,7 +1484,7 @@ public partial class ServerManagerPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"设置图标失败：\n{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_eb3ce79ab3a0578d", "设置图标失败：\n{0}", (ex.Message)));
         }
     }
 
@@ -1501,7 +1502,7 @@ public partial class ServerManagerPage : UserControl
             instance.DisplayName,
             isNameTaken: candidate => candidate != instance.DisplayName &&
                 _owner.ServerInstanceService.Instances.Any(i => i.Id != instance.Id && i.DisplayName == candidate),
-            title: "重命名服务器");
+            title: XCL2.App.Services.Loc.T("Str_Legacy_7505436cc065f5f4", "重命名服务器"));
 
         if (OverlayDialogService.ShowModal(dlg) != true) return;
 
@@ -1531,8 +1532,7 @@ public partial class ServerManagerPage : UserControl
         }
 
         var confirm = MessageBoxDialog.ShowConfirm(
-            $"即将为「{instance.DisplayName}」重新下载并覆盖安装服务端核心文件。\n" +
-            "world 存档等其余文件不会被清空，但核心 jar/启动脚本会被替换。是否继续？",
+            XCL2.App.Services.Loc.F("Str_Legacy_4daa38f44fff54fd", "即将为「{0}」重新下载并覆盖安装服务端核心文件。\nworld 存档等其余文件不会被清空，但核心 jar/启动脚本会被替换。是否继续？", (instance.DisplayName)),
             Loc.T("Str_Cs_Confirm_Reinstall", "确认重新安装"));
         if (!confirm) return;
 
@@ -1589,12 +1589,12 @@ public partial class ServerManagerPage : UserControl
     {
         ServerResourcePanelTitle.Text = _serverResourceType switch
         {
-            ModrinthResourceType.Plugin => "服务端插件下载",
-            ModrinthResourceType.ResourcePack => "服务端资源包下载",
-            ModrinthResourceType.DataPack => "服务端数据包下载",
-            ModrinthResourceType.Shader => "服务端光影包下载",
-            ModrinthResourceType.Mod => "服务端 Mod 下载",
-            _ => "服务端资源下载"
+            ModrinthResourceType.Plugin => XCL2.App.Services.Loc.T("Str_Ui_Server_Plugin_Downloads", "服务端插件下载"),
+            ModrinthResourceType.ResourcePack => XCL2.App.Services.Loc.T("Str_Legacy_fd2393092b0beebf", "服务端资源包下载"),
+            ModrinthResourceType.DataPack => XCL2.App.Services.Loc.T("Str_Legacy_1d0439173cfd1b7b", "服务端数据包下载"),
+            ModrinthResourceType.Shader => XCL2.App.Services.Loc.T("Str_Legacy_47845daff4bb9cdd", "服务端光影包下载"),
+            ModrinthResourceType.Mod => XCL2.App.Services.Loc.T("Str_Legacy_d2157bc707d3a831", "服务端 Mod 下载"),
+            _ => XCL2.App.Services.Loc.T("Str_Legacy_76fff44a4b66090e", "服务端资源下载")
         };
     }
 
@@ -1610,7 +1610,7 @@ public partial class ServerManagerPage : UserControl
         if (instances.Count == 0)
         {
             ServerResourceNoTargetHint.Visibility = Visibility.Collapsed;
-            ServerTargetCombo.ToolTip = "可先浏览资源；下载前请选择或创建目标服务器。";
+            ServerTargetCombo.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_ccf7a37545f0cc1f", "可先浏览资源；下载前请选择或创建目标服务器。");
             // 没有目标时仍可浏览资源；实际安装时再要求选择目标。
             ServerResourceListBox.Visibility = Visibility.Visible;
             SrvResMod.IsEnabled = true;
@@ -1642,8 +1642,8 @@ public partial class ServerManagerPage : UserControl
         SrvResMod.IsEnabled = true;
         var target = ServerTargetCombo.SelectedItem as ServerInstance;
         SrvResMod.ToolTip = target != null && ServerResourceInstallPolicy.GetModLoader(target.CoreType) != null
-            ? "浏览并下载与当前服务端加载器匹配的模组"
-            : "可以浏览模组；安装前请选用 Fabric、Forge、NeoForge 或 Quilt 等模组服务端。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_076dae1023fbcd54", "浏览并下载与当前服务端加载器匹配的模组")
+            : XCL2.App.Services.Loc.T("Str_Legacy_a23fe7fe4b1cdb18", "可以浏览模组；安装前请选用 Fabric、Forge、NeoForge 或 Quilt 等模组服务端。");
     }
 
     private async void ServerResourceSearch_Click(object sender, RoutedEventArgs e) => await RunServerResourceSearchAsync(showEmptyHint: true);
@@ -1741,7 +1741,7 @@ public partial class ServerManagerPage : UserControl
         {
             if (seq != _serverResourceSearchSeq) return;
             if (showEmptyHint)
-                ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Search_Failed_Most_Likely_A_Network_Prob", "搜索失败，可能是网络连接问题，请检查网络后重试。"), $"[搜索失败] {ex}", "搜索失败");
+                ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Search_Failed_Most_Likely_A_Network_Prob", "搜索失败，可能是网络连接问题，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_4769d633e35795fa", "[搜索失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Search_Failed", "搜索失败"));
         }
     }
 
@@ -1876,7 +1876,7 @@ public partial class ServerManagerPage : UserControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[获取版本列表失败] {ex}", "获取版本列表失败");
+            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_31bc3bf2c0773f8d", "[获取版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Versions", "获取版本列表失败"));
         }
         finally
         {
@@ -1887,42 +1887,42 @@ public partial class ServerManagerPage : UserControl
     /// <summary>ModDetailPage 里点"下载"回调，目标目录是 OpenServerResourceDetailAsync 打开
     /// 详情页那一刻就已经确定好的服务器实例（避免用户在详情页停留期间切换了 ServerTargetCombo
     /// 导致下载目录和预期不一致）。</summary>
-    private async Task DownloadServerResourceInlineAsync(UnifiedResourceItem item, InlineVersionEntry entry,
+    private Task DownloadServerResourceInlineAsync(UnifiedResourceItem item, InlineVersionEntry entry,
         ServerInstance? targetInstance, ModrinthResourceType resourceType)
     {
         if (targetInstance == null)
         {
-            MessageBoxDialog.ShowInfo("请返回列表，在上方选择或创建一个目标服务器，再下载资源。", "选择服务器");
-            return;
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_ba3d6b456f86525c", "请返回列表，在上方选择或创建一个目标服务器，再下载资源。"), XCL2.App.Services.Loc.T("Str_Legacy_fd1f1250bc7a12fa", "选择服务器"));
+            return Task.CompletedTask;
         }
         if (resourceType == ModrinthResourceType.Mod)
         {
             var loader = ServerResourceInstallPolicy.GetModLoader(targetInstance.CoreType);
             if (loader == null)
             {
-                MessageBoxDialog.ShowInfo("当前服务器核心不支持安装模组。请返回列表，选择 Fabric、Forge、NeoForge 或 Quilt 等模组服务端，再下载。", "需要模组服务端");
-                return;
+                MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_cf78db3314d20f09", "当前服务器核心不支持安装模组。请返回列表，选择 Fabric、Forge、NeoForge 或 Quilt 等模组服务端，再下载。"), XCL2.App.Services.Loc.T("Str_Legacy_c74c2682332ca40d", "需要模组服务端"));
+                return Task.CompletedTask;
             }
             if (!ServerResourceInstallPolicy.MatchesLoader(entry.Loaders, loader))
             {
-                MessageBoxDialog.ShowWarning("该文件的加载器与目标服务器不匹配，请选择对应的文件。", "加载器不匹配");
-                return;
+                MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_a95a8f1681c80a72", "该文件的加载器与目标服务器不匹配，请选择对应的文件。"), XCL2.App.Services.Loc.T("Str_Legacy_1cc2b690d132bbeb", "加载器不匹配"));
+                return Task.CompletedTask;
             }
         }
         if (item.IsDataPack && string.IsNullOrEmpty(item.SelectedSaveName))
         {
             MessageBoxDialog.ShowInfo(Loc.T("Str_Cs_Enter_Which_World_To_Install_Into_First_", "请先填写要安装到哪个存档（数据包必须放进具体存档才会生效）。"));
-            return;
+            return Task.CompletedTask;
         }
 
         var saveName = item.IsDataPack ? item.SelectedSaveName : null;
         string destination;
         try { destination = ServerResourceInstallPolicy.GetDestination(targetInstance.Directory, resourceType, saveName); }
-        catch (ArgumentException ex) { MessageBoxDialog.ShowWarning(ex.Message, "目标目录无效"); return; }
+        catch (ArgumentException ex) { MessageBoxDialog.ShowWarning(ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_181c25fd481c8f61", "目标目录无效")); return Task.CompletedTask; }
 
         // 同 DownloadCenterPage 里的社区资源下载：接入全局下载队列，不再用独占的模态弹窗，
         // 标题栏下载列表能看到、支持切页面继续操作、开始/完成的气泡提示也统一生效。
-        DownloadQueueService.Instance.StartNew($"下载 {entry.Name}", async (queueItem, ct) =>
+        DownloadQueueService.Instance.StartNew(XCL2.App.Services.Loc.F("Str_Plugin_ModDownloadName", "下载 {0}", (entry.Name)), async (queueItem, ct) =>
         {
             var progress = new Progress<string>(msg => queueItem.StatusText = msg);
             string path;
@@ -1953,8 +1953,9 @@ public partial class ServerManagerPage : UserControl
             await _owner.Dispatcher.InvokeAsync(() =>
             {
                 _owner.EnsureVisibleForDialog();
-                MessageBoxDialog.ShowSuccess($"下载完成：\n{path}");
+                MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_35eb4f13682cd64c", "下载完成：\n{0}", (path)));
             });
         });
+        return Task.CompletedTask;
     }
 }

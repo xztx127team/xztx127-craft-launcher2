@@ -79,7 +79,7 @@ public partial class CreateServerWindow : OverlayDialogControl
             // Overlay 弹窗没有系统标题栏，原来 Window.Title 显示的内容改成弹窗内容
             // 顶部那行大字标题（XAML 里现在叫 HeaderTitleText），效果是一样的——
             // "重新覆盖安装核心 - xxx" 依然会显示给用户看，只是从标题栏搬到了正文顶部。
-            HeaderTitleText.Text = $"重新覆盖安装核心 - {reinstallTarget.DisplayName}";
+            HeaderTitleText.Text = XCL2.App.Services.Loc.F("Str_Legacy_4b072cb26b07580e", "重新覆盖安装核心 - {0}", (reinstallTarget.DisplayName));
             NameBox.Text = reinstallTarget.DisplayName;
             NameBox.IsEnabled = false; 
             TargetDirBox.Text = reinstallTarget.Directory;
@@ -126,15 +126,15 @@ public partial class CreateServerWindow : OverlayDialogControl
             ? Visibility.Collapsed : Visibility.Visible;
         BuildVersionLabel.Text = coreType switch
         {
-            ServerCoreType.Paper => "Build 号",
-            ServerCoreType.Fabric => "Loader 版本",
-            ServerCoreType.Forge => "安装器版本",
-            ServerCoreType.NeoForge => "版本号",
-            ServerCoreType.Purpur => "Build 号",
-            ServerCoreType.Folia => "Build 号",
-            ServerCoreType.Velocity => "Build 号",
-            ServerCoreType.Waterfall => "Build 号",
-            _ => "构建版本"
+            ServerCoreType.Paper => XCL2.App.Services.Loc.T("Str_Legacy_a45880aa395ab1d3", "Build 号"),
+            ServerCoreType.Fabric => XCL2.App.Services.Loc.T("Str_Legacy_84d546a7fd0bb822", "Loader 版本"),
+            ServerCoreType.Forge => XCL2.App.Services.Loc.T("Str_Legacy_5ac1349a188e4260", "安装器版本"),
+            ServerCoreType.NeoForge => XCL2.App.Services.Loc.T("Str_Legacy_74977cb3ea095cfd", "版本号"),
+            ServerCoreType.Purpur => XCL2.App.Services.Loc.T("Str_Legacy_a45880aa395ab1d3", "Build 号"),
+            ServerCoreType.Folia => XCL2.App.Services.Loc.T("Str_Legacy_a45880aa395ab1d3", "Build 号"),
+            ServerCoreType.Velocity => XCL2.App.Services.Loc.T("Str_Legacy_a45880aa395ab1d3", "Build 号"),
+            ServerCoreType.Waterfall => XCL2.App.Services.Loc.T("Str_Legacy_a45880aa395ab1d3", "Build 号"),
+            _ => XCL2.App.Services.Loc.T("Str_Ui_Build", "构建版本")
         };
 
         await LoadMcVersionsAsync();
@@ -172,7 +172,7 @@ public partial class CreateServerWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[获取版本列表失败] {ex}", "获取版本列表失败");
+            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_31bc3bf2c0773f8d", "[获取版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Versions", "获取版本列表失败"));
         }
         finally
         {
@@ -206,7 +206,7 @@ public partial class CreateServerWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Build_List_This_Is_Us", "获取构建版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[获取构建版本列表失败] {ex}", "获取构建版本列表失败");
+            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Build_List_This_Is_Us", "获取构建版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_4ddf6bfa23548f0d", "[获取构建版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Builds", "获取构建版本列表失败"));
         }
     }
 
@@ -228,8 +228,7 @@ public partial class CreateServerWindow : OverlayDialogControl
                  // 精确估算交给下载阶段的 NeoForgeVersionToMcVersion 换算，这里只给一个保守提示。
             : ServerJavaRequirement.EstimateMajorVersionForMcVersion(mcVersion);
 
-        JavaRequirementHintText.Text = $"提示：MC {mcVersion} 预计需要 Java {_estimatedRequiredJava}，" +
-            "创建时会自动检测/下载匹配版本（无需手动填写）。";
+        JavaRequirementHintText.Text = XCL2.App.Services.Loc.F("Str_Legacy_ab6aec4ca6024e1f", "提示：MC {0} 预计需要 Java {1}，创建时会自动检测/下载匹配版本（无需手动填写）。", (mcVersion), (_estimatedRequiredJava));
         JavaRequirementHintText.Visibility = Visibility.Visible;
     }
 
@@ -255,7 +254,7 @@ public partial class CreateServerWindow : OverlayDialogControl
 
     private void BrowseTargetDir_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = "选择服务器安装位置" };
+        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_6e1c0be055c83579", "选择服务器安装位置") };
         if (Directory.Exists(TargetDirBox.Text)) dialog.InitialDirectory = TargetDirBox.Text;
 
         // 修复编译错误 CS1503：OpenFolderDialog/OpenFileDialog.ShowDialog(Window? owner)
@@ -324,7 +323,7 @@ public partial class CreateServerWindow : OverlayDialogControl
         return (downloaded, downloadedId);
     }
 
-    private async void Create_Click(object sender, RoutedEventArgs e)
+    private void Create_Click(object sender, RoutedEventArgs e)
     {
         var name = NameBox.Text.Trim();
         if (string.IsNullOrEmpty(name))
@@ -351,14 +350,14 @@ public partial class CreateServerWindow : OverlayDialogControl
         }
         if (!int.TryParse(ServerPortBox.Text.Trim(), out var serverPort) || !ServerPortService.IsValid(serverPort))
         {
-            MessageBoxDialog.ShowInfo("服务器端口必须是 1–65535 之间的整数。", "端口无效");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_ee14e8131ebe6668", "服务器端口必须是 1–65535 之间的整数。"), XCL2.App.Services.Loc.T("Str_Legacy_47e4683273bd0ca0", "端口无效"));
             return;
         }
         if (_reinstallTarget == null && _owner.ServerInstanceService.Instances.Any(i =>
             string.Equals(Path.GetFullPath(i.Directory).TrimEnd(Path.DirectorySeparatorChar),
                 Path.GetFullPath(TargetDirBox.Text).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)))
         {
-            MessageBoxDialog.ShowInfo("该目录已有服务器，请为新服务器选择独立目录。", "安装目录冲突");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_da6ef5c6ee8bb89f", "该目录已有服务器，请为新服务器选择独立目录。"), XCL2.App.Services.Loc.T("Str_Legacy_18679d008ef69a11", "安装目录冲突"));
             return;
         }
         if (!int.TryParse(MinMemoryBox.Text, out var minMem) || minMem <= 0 ||
@@ -391,7 +390,7 @@ public partial class CreateServerWindow : OverlayDialogControl
         }
 
         // Vanilla/Paper/Fabric 必须要有 Java 才能后续启动；Forge/NeoForge 安装阶段同样需要 Java 跑安装器。
-        if (string.IsNullOrWhiteSpace(JavaPathBox.Text) || !File.Exists(JavaPathBox.Text))
+        if (JavaEnvironmentPaths.ResolveExecutable(JavaPathBox.Text) == null)
         {
             MessageBoxDialog.ShowInfo(Loc.T("Str_Cs_Please_Provide_A_Valid_Java_Path_Use_Aut", "请提供一个有效的 Java 路径（点击「自动检测」或手动填写）。"), Loc.T("Str_Status_Tip", "提示"));
             return;
@@ -415,7 +414,7 @@ public partial class CreateServerWindow : OverlayDialogControl
         var owner = _owner;
         var coreService = _coreService;
         var javaService = _javaService;
-        var javaPathText = JavaPathBox.Text;
+        var javaPathText = JavaEnvironmentPaths.ResolveExecutable(JavaPathBox.Text, preferConsole: true) ?? JavaPathBox.Text;
         var selectedJavaId = _selectedJavaId;
         var javaPickedFromList = (JavaListCombo.SelectedItem as JavaListItem)?.Entry != null;
 
@@ -423,7 +422,7 @@ public partial class CreateServerWindow : OverlayDialogControl
         if (DownloadQueueService.Instance.Items.Any(i => i.Name == queueName &&
                 (i.IsRunning || i.IsCleaningUp || i.Status is DownloadQueueItemStatus.Paused or DownloadQueueItemStatus.Waiting)))
         {
-            MessageBoxDialog.ShowInfo("该任务已经在下载列表中了，请等它完成。", Loc.T("Str_Status_Tip", "提示"));
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_338edb36fd28b096", "该任务已经在下载列表中了，请等它完成。"), Loc.T("Str_Status_Tip", "提示"));
             return;
         }
 
@@ -458,8 +457,8 @@ public partial class CreateServerWindow : OverlayDialogControl
                 {
                     // BuildTools 缺 Git 是最常见的失败原因，单独给个友好提示。
                     await owner.Dispatcher.InvokeAsync(() => ErrorPresenter.ShowFriendlyError(
-                        "编译 Spigot 需要本机已安装 Git，请先安装 Git（https://git-scm.com/downloads）后重试。",
-                        $"[Spigot BuildTools] {ex}", "缺少 Git"));
+                        XCL2.App.Services.Loc.T("Str_Legacy_4c934bf4d7fcff71", "编译 Spigot 需要本机已安装 Git，请先安装 Git（https://git-scm.com/downloads）后重试。"),
+                        $"[Spigot BuildTools] {ex}", XCL2.App.Services.Loc.T("Str_Legacy_ef31131682f935d6", "缺少 Git")));
                     throw;
                 }
             }
@@ -484,7 +483,7 @@ public partial class CreateServerWindow : OverlayDialogControl
                         .FirstOrDefault(f => f != null && !f.Contains("installer", StringComparison.OrdinalIgnoreCase));
                     if (fallbackJar == null)
                         throw new InvalidOperationException(
-                            "安装完成，但没有找到可识别的启动文件（run.bat/run.sh 或服务端 jar）。请手动检查安装目录。");
+                            XCL2.App.Services.Loc.T("Str_Legacy_7ba127943616e074", "安装完成，但没有找到可识别的启动文件（run.bat/run.sh 或服务端 jar）。请手动检查安装目录。"));
                     launchTarget = fallbackJar;
                     launchTargetIsScript = false;
                 }
@@ -512,7 +511,7 @@ public partial class CreateServerWindow : OverlayDialogControl
                     owner.ServerInstanceService.Update(reinstallTarget);
 
                     owner.EnsureVisibleForDialog();
-                    MessageBoxDialog.ShowInfo($"服务器「{name}」的核心已重新安装完成！", "成功");
+                    MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_2f2abc0a02ae7984", "服务器「{0}」的核心已重新安装完成！", (name)), XCL2.App.Services.Loc.T("Str_Status_Success", "成功"));
                 });
                 return;
             }

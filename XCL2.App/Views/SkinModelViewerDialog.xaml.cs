@@ -44,7 +44,7 @@ public partial class SkinModelViewerDialog : OverlayDialogControl
         bool isAlex = account.Type == AccountType.Offline && account.SkinType == OfflineSkinType.Alex;
         BitmapSource texture = account.Type == AccountType.Offline && !isAlex
             ? OfflineDefaultSkin.LoadBitmap() : BuildDefaultSkin();
-        var fallbackDescription = isAlex ? "艾利克斯默认模型" : "史蒂夫默认模型";
+        var fallbackDescription = isAlex ? XCL2.App.Services.Loc.T("Str_Legacy_288ded38a085f8d6", "艾利克斯默认模型") : XCL2.App.Services.Loc.T("Str_Legacy_886f7732ef4e559f", "史蒂夫默认模型");
         if (!useOfflineDefault && !string.IsNullOrWhiteSpace(account.CustomSkinPath) && File.Exists(account.CustomSkinPath))
         {
             try
@@ -65,11 +65,11 @@ public partial class SkinModelViewerDialog : OverlayDialogControl
         _fallbackSkinDescription = fallbackDescription;
 
         if (account.Type == AccountType.Microsoft)
-            SkinSourceText.Text = $"当前账户：{account.Username} · 正在读取微软账户当前皮肤；失败时回退到{_fallbackSkinDescription}。";
+            SkinSourceText.Text = XCL2.App.Services.Loc.F("Str_Legacy_b35e3acee39673ba", "当前账户：{0} · 正在读取微软账户当前皮肤；失败时回退到{1}。", (account.Username), (_fallbackSkinDescription));
         else if (account.Type == AccountType.AuthServer)
-            SkinSourceText.Text = $"当前账户：{account.Username} · 正在读取皮肤站当前皮肤；失败时回退到{_fallbackSkinDescription}。";
+            SkinSourceText.Text = XCL2.App.Services.Loc.F("Str_Legacy_aa3ebe0ee6c5a581", "当前账户：{0} · 正在读取皮肤站当前皮肤；失败时回退到{1}。", (account.Username), (_fallbackSkinDescription));
         else
-            SkinSourceText.Text = $"当前账户：{account.Username} · 当前使用{_fallbackSkinDescription}。";
+            SkinSourceText.Text = XCL2.App.Services.Loc.F("Str_Legacy_f9790abb6e758c2e", "当前账户：{0} · 当前使用{1}。", (account.Username), (_fallbackSkinDescription));
 
         var group = new Model3DGroup();
         // 每个部件只使用皮肤图集的一部分 UV。默认 RelativeToBoundingBox 会把
@@ -141,22 +141,21 @@ public partial class SkinModelViewerDialog : OverlayDialogControl
             var bytes = await service.DownloadSkinBytesAsync(info);
             var bitmap = LoadBitmapFromBytes(bytes);
             if (bitmap.PixelWidth < 64 || bitmap.PixelHeight < 64)
-                throw new InvalidDataException($"服务器返回的皮肤尺寸为 {bitmap.PixelWidth}×{bitmap.PixelHeight}，不足 64×64。");
+                throw new InvalidDataException(XCL2.App.Services.Loc.F("Str_Legacy_ebd2dd02c81a9d0b", "服务器返回的皮肤尺寸为 {0}×{1}，不足 64×64。", (bitmap.PixelWidth), (bitmap.PixelHeight)));
 
             var displayTexture = await Task.Run(() => PreparePixelTexture(bitmap));
             await Dispatcher.InvokeAsync(() =>
             {
                 _textureBrush.ImageSource = displayTexture;
                 ModelRenderHost.SetSkin(bitmap, info.IsSlimModel);
-                SkinSourceText.Text = $"当前账户：{account.Username} · 已加载微软账户当前皮肤" +
-                                      (info.IsSlimModel ? "（Alex/纤细手臂）" : "（Steve/经典手臂）") + "。";
+                SkinSourceText.Text = XCL2.App.Services.Loc.F("Str_Legacy_fedd1fbacb8aa76d", "当前账户：{0} · 已加载微软账户当前皮肤{1}。", (account.Username), ((info.IsSlimModel ? "（Alex/纤细手臂）" : "（Steve/经典手臂）")));
             });
         }
         catch (Exception ex)
         {
             await Dispatcher.InvokeAsync(() =>
             {
-                SkinSourceText.Text = $"当前账户：{account.Username} · 在线皮肤读取失败，已回退到{_fallbackSkinDescription}。{ex.Message}";
+                SkinSourceText.Text = XCL2.App.Services.Loc.F("Str_Legacy_c0e2a23f4820df20", "当前账户：{0} · 在线皮肤读取失败，已回退到{1}。{2}", (account.Username), (_fallbackSkinDescription), (ex.Message));
             });
         }
     }
@@ -170,22 +169,21 @@ public partial class SkinModelViewerDialog : OverlayDialogControl
             var bytes = await service.DownloadSkinBytesAsync(info);
             var bitmap = LoadBitmapFromBytes(bytes);
             if (bitmap.PixelWidth < 64 || bitmap.PixelHeight < 64)
-                throw new InvalidDataException($"皮肤站返回的皮肤尺寸为 {bitmap.PixelWidth}×{bitmap.PixelHeight}，不足 64×64。");
+                throw new InvalidDataException(XCL2.App.Services.Loc.F("Str_Legacy_76096f4a7d5cc4f5", "皮肤站返回的皮肤尺寸为 {0}×{1}，不足 64×64。", (bitmap.PixelWidth), (bitmap.PixelHeight)));
 
             var displayTexture = await Task.Run(() => PreparePixelTexture(bitmap));
             await Dispatcher.InvokeAsync(() =>
             {
                 _textureBrush.ImageSource = displayTexture;
                 ModelRenderHost.SetSkin(bitmap, info.IsSlimModel);
-                SkinSourceText.Text = $"当前账户：{account.Username} · 已加载皮肤站当前皮肤" +
-                                      (info.IsSlimModel ? "（Alex/纤细手臂）" : "（Steve/经典手臂）") + "。";
+                SkinSourceText.Text = XCL2.App.Services.Loc.F("Str_Legacy_52bc7eeada14bd19", "当前账户：{0} · 已加载皮肤站当前皮肤{1}。", (account.Username), ((info.IsSlimModel ? "（Alex/纤细手臂）" : "（Steve/经典手臂）")));
             });
         }
         catch (Exception ex)
         {
             await Dispatcher.InvokeAsync(() =>
             {
-                SkinSourceText.Text = $"当前账户：{account.Username} · 皮肤站皮肤读取失败，已回退到{_fallbackSkinDescription}。{ex.Message}";
+                SkinSourceText.Text = XCL2.App.Services.Loc.F("Str_Legacy_f1548d89f6a3ebaa", "当前账户：{0} · 皮肤站皮肤读取失败，已回退到{1}。{2}", (account.Username), (_fallbackSkinDescription), (ex.Message));
             });
         }
     }

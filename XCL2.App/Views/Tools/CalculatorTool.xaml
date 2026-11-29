@@ -16,35 +16,35 @@
         </Border>
 
         <UniformGrid Rows="5" Columns="4" Margin="0,10,0,0">
-            <Button Content="C" Tag="C" ToolTip="清空当前计算" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
-            <Button Content="⌫" Tag="Back" ToolTip="退格：删除最后一位" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
-            <Button Content="%" Tag="%" ToolTip="百分比" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
-            <Button Content="÷" Tag="÷" ToolTip="除法" FontSize="18" Padding="0,12" Margin="0,0,0,6" Click="CalcKey_Click"/>
+            <Button Content="C" Tag="C" ToolTip="{DynamicResource Str_Legacy_3f7c05994efdeda8}" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
+            <Button Content="⌫" Tag="Back" ToolTip="{DynamicResource Str_Legacy_0c4c3ba52520d9e2}" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
+            <Button Content="%" Tag="%" ToolTip="{DynamicResource Str_Legacy_fc1b5af50b655a24}" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
+            <Button Content="÷" Tag="÷" ToolTip="{DynamicResource Str_Legacy_14cbc0fd0219921a}" FontSize="18" Padding="0,12" Margin="0,0,0,6" Click="CalcKey_Click"/>
 
             <Button Content="7" Tag="7" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
             <Button Content="8" Tag="8" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
             <Button Content="9" Tag="9" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
-            <Button Content="×" Tag="×" ToolTip="乘法" FontSize="18" Padding="0,12" Margin="0,0,0,6" Click="CalcKey_Click"/>
+            <Button Content="×" Tag="×" ToolTip="{DynamicResource Str_Legacy_a2424a9f6efdd0de}" FontSize="18" Padding="0,12" Margin="0,0,0,6" Click="CalcKey_Click"/>
 
             <Button Content="4" Tag="4" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
             <Button Content="5" Tag="5" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
             <Button Content="6" Tag="6" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
-            <Button Content="−" Tag="−" ToolTip="减法" FontSize="18" Padding="0,12" Margin="0,0,0,6" Click="CalcKey_Click"/>
+            <Button Content="−" Tag="−" ToolTip="{DynamicResource Str_Legacy_0aa9ad97f4c21c0a}" FontSize="18" Padding="0,12" Margin="0,0,0,6" Click="CalcKey_Click"/>
 
             <Button Content="1" Tag="1" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
             <Button Content="2" Tag="2" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
             <Button Content="3" Tag="3" FontSize="16" Padding="0,12" Margin="0,0,6,6" Click="CalcKey_Click"/>
-            <Button Content="+" Tag="+" ToolTip="加法" FontSize="18" Padding="0,12" Margin="0,0,0,6" Click="CalcKey_Click"/>
+            <Button Content="+" Tag="+" ToolTip="{DynamicResource Str_Legacy_bf705d38dec2a742}" FontSize="18" Padding="0,12" Margin="0,0,0,6" Click="CalcKey_Click"/>
 
-            <Button Content="±" Tag="±" ToolTip="切换正负号" FontSize="16" Padding="0,12" Margin="0,0,6,0" Click="CalcKey_Click"/>
+            <Button Content="±" Tag="±" ToolTip="{DynamicResource Str_Legacy_72bde308c4a74ebd}" FontSize="16" Padding="0,12" Margin="0,0,6,0" Click="CalcKey_Click"/>
             <Button Content="0" Tag="0" FontSize="16" Padding="0,12" Margin="0,0,6,0" Click="CalcKey_Click"/>
-            <Button Content="." Tag="." ToolTip="小数点" FontSize="18" Padding="0,12" Margin="0,0,6,0" Click="CalcKey_Click"/>
-            <Button Content="=" Tag="=" ToolTip="计算结果（也可按 Enter）" FontSize="18" Padding="0,12" Margin="0,0,0,0"
+            <Button Content="." Tag="." ToolTip="{DynamicResource Str_Legacy_09f1cc650ac817fc}" FontSize="18" Padding="0,12" Margin="0,0,6,0" Click="CalcKey_Click"/>
+            <Button Content="=" Tag="=" ToolTip="{DynamicResource Str_Legacy_77ce563aa297478f}" FontSize="18" Padding="0,12" Margin="0,0,0,0"
                     Style="{StaticResource PrimaryButton}" Click="CalcKey_Click"/>
         </UniformGrid>
 
         <TextBlock x:Name="CalcStatusText" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                    Margin="2,10,0,0" TextWrapping="Wrap"
-                   Text="提示：支持鼠标和键盘输入；Enter = 计算，Backspace = 退格，Esc = 清空。"/>
+                   Text="{DynamicResource Str_Legacy_a2b0d6a22b42f6a4}"/>
     </StackPanel>
 </UserControl>

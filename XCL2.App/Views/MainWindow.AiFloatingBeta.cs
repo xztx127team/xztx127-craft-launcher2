@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -14,6 +14,7 @@ public partial class MainWindow
     private bool _floatingBetaInitialized;
     private bool _floatingBetaShuttingDown;
     private bool _openingFloatingAiChat;
+    private bool _retryFloatingQuickSave;
     private object? _normalAiBallContent;
 
     private AiFloatingBetaSettings FloatingBetaSettings
@@ -45,18 +46,26 @@ public partial class MainWindow
         if (AiFloatingButton == null || _floatingBetaShuttingDown) return;
         InitializeAiFloatingBeta();
         var settings = FloatingBetaSettings;
+        settings.Enabled = AiOfflineAnswerPolicy.BetaEnabled(AiAssistantConfig.ShowFloatingButton,
+            AiAssistantConfig.FloatingBetaOptIn, AiAssistantConfig.FloatingBetaAcknowledged);
         var enabled = ConfigService.Config.AiAssistantFloatingButton;
         var desktop = settings.Enabled && settings.Scope == AiFloatingBallScope.Desktop;
         // Beta remains reachable while the ordinary AI page is open; a chat-window X never hides the ball.
         AiFloatingButton.Visibility = enabled && !desktop && (settings.Enabled || forceShow != false)
             ? Visibility.Visible : Visibility.Collapsed;
-        if (settings.Enabled) AiFloatingBallAppearance.Apply(AiFloatingButton, settings, 40);
+        var launcherSize = settings.ButtonSize(desktop: false);
+        if (settings.Enabled || settings.Style != AiFloatingBallStyle.Circle || !string.IsNullOrEmpty(settings.ImagePath)
+            || !string.Equals(settings.Color, "#3B82F6", StringComparison.OrdinalIgnoreCase))
+            AiFloatingBallAppearance.Apply(AiFloatingButton, settings, launcherSize);
         else
         {
+            AiFloatingBallAppearance.StopApplying(AiFloatingButton);
             AiFloatingButton.ClearValue(Control.TemplateProperty);
+            AiFloatingButton.ClearValue(Control.ForegroundProperty);
+            AiFloatingButton.ClearValue(Control.PaddingProperty);
             AiFloatingButton.Content = _normalAiBallContent;
-            AiFloatingButton.Width = AiFloatingButton.Height = 40;
-            AiFloatingButton.ToolTip = "点击打开 AI 菜单；右键可配置悬浮球样式、颜色和 Beta 聊天窗口。";
+            AiFloatingButton.Width = AiFloatingButton.Height = launcherSize;
+            AiFloatingButton.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_ac2b3d7e3e345582", "点击打开 AI 菜单；右键可配置悬浮球样式、颜色和 Beta 聊天窗口。");
         }
         if (!enabled || !desktop)
         {
@@ -67,7 +76,7 @@ public partial class MainWindow
         {
             if (_desktopAiBall == null)
             {
-                _desktopAiBall = new AiFloatingBallWindow(settings, OpenFloatingAiChat, CreateAiBallMenu,
+                _desktopAiBall = new AiFloatingBallWindow(settings, OpenFloatingAiChat, () => CreateAiBallMenu(desktop: true),
                     SaveDesktopAiBallPosition, () => { _desktopAiBall = null; CloseAiFloatingBall(); });
                 _desktopAiBall.Show();
             }
@@ -88,15 +97,15 @@ public partial class MainWindow
         }
     }
 
-    private ContextMenu CreateAiBallMenu()
+    private ContextMenu CreateAiBallMenu(bool desktop = false)
     {
         var menu = new ContextMenu();
-        menu.Opened += (_, _) => PopulateAiBallMenu(menu);
-        PopulateAiBallMenu(menu);
+        menu.Opened += (_, _) => PopulateAiBallMenu(menu, desktop);
+        PopulateAiBallMenu(menu, desktop);
         return menu;
     }
 
-    private void PopulateAiBallMenu(ContextMenu menu)
+    private void PopulateAiBallMenu(ContextMenu menu, bool desktop)
     {
         menu.Items.Clear();
         var settings = FloatingBetaSettings;
@@ -107,17 +116,18 @@ public partial class MainWindow
             menu.Items.Add(item);
             return item;
         }
-        Add(settings.Enabled ? "打开聊天悬浮窗" : "打开 AI 助手", settings.Enabled ? OpenFloatingAiChat : NavigateToAiAssistant,
-            "继续当前对话；窗口关闭后仍可从这里重新打开。");
-        if (_aiSideDrawer?.Current != null) Add("继续查看右侧 AI / 分析报告", RevealAiSideDrawer);
-        Add(settings.Enabled ? "悬浮球设置…" : "开启悬浮聊天…", OpenAiFloatingBetaSettings,
-            "设置悬浮球颜色、样式、图片、显示范围，以及悬浮球和聊天窗口各自的置顶状态。");
+        Add(settings.Enabled ? XCL2.App.Services.Loc.T("Str_Legacy_920ab73b67b0289c", "打开聊天悬浮窗") : XCL2.App.Services.Loc.T("Str_Legacy_e23f0cbf901f1317", "打开 AI 助手"), settings.Enabled ? OpenFloatingAiChat : NavigateToAiAssistant,
+            XCL2.App.Services.Loc.T("Str_Legacy_208825d464a3b78d", "继续当前对话；窗口关闭后仍可从这里重新打开。"));
+        if (_aiSideDrawer?.Current != null) Add(XCL2.App.Services.Loc.T("Str_Legacy_ed5fc01eaf97d12a", "继续查看右侧 AI / 分析报告"), RevealAiSideDrawer);
+        Add(Loc.T("Str_AiSettings_Floating", "AI 悬浮球设置"),
+            () => OpenAiFloatingSettings(desktop && _desktopAiBall is { IsVisible: true } ball ? ball : this),
+            Loc.T("Str_Legacy_c7a5b72c4f432619", "设置悬浮球颜色、样式、图片、显示范围，以及悬浮球和聊天窗口各自的置顶状态。"));
         if (settings.Enabled)
         {
             var current = _floatingAiChat?.Panel.FloatingConfig;
-            var modeMenu = new MenuItem { Header = "工作模式", ToolTip = "选择执行、规划、智能执行或纯聊天；当前会话保持不变。" };
-            foreach (var pair in new[] { (AiWorkMode.Build, "Building · 执行"), (AiWorkMode.Plan, "Plan · 规划"),
-                (AiWorkMode.Agent, "Agent · 智能执行"), (AiWorkMode.Chat, "纯聊天") })
+            var modeMenu = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_1f1c2d5014538f47", "工作模式"), ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_e58d93390464c82b", "选择执行、规划、智能执行或纯聊天；当前会话保持不变。") };
+            foreach (var pair in new[] { (AiWorkMode.Build, XCL2.App.Services.Loc.T("Str_Legacy_0920d2f778aa1428", "Building · 执行")), (AiWorkMode.Plan, XCL2.App.Services.Loc.T("Str_Legacy_9fb5947de7a160bc", "Plan · 规划")),
+                (AiWorkMode.Agent, XCL2.App.Services.Loc.T("Str_Legacy_55020d8cd89d2285", "Agent · 智能执行")), (AiWorkMode.Chat, XCL2.App.Services.Loc.T("Str_Legacy_5ec41a1da13f9885", "纯聊天")) })
             {
                 var mode = pair.Item1;
                 var item = new MenuItem { Header = pair.Item2, IsCheckable = true,
@@ -126,10 +136,10 @@ public partial class MainWindow
                 modeMenu.Items.Add(item);
             }
             menu.Items.Add(modeMenu);
-            var modelMenu = new MenuItem { Header = "模型", IsEnabled = _floatingAiChat?.Panel.CanChangeFloatingModel != false,
-                ToolTip = "展开后输入名称、ID 或供应商搜索；滚轮可上下切换模型。正在生成时不能更换模型。" };
+            var modelMenu = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_a3f49f74a21412d8", "模型"), IsEnabled = _floatingAiChat?.Panel.CanChangeFloatingModel != false,
+                ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_17fb380f049112a8", "展开后输入名称、ID 或供应商搜索；滚轮可上下切换模型。正在生成时不能更换模型。") };
             var route = current?.RoutingMode ?? settings.RoutingMode;
-            foreach (var pair in new[] { (AiRoutingMode.Auto, "自动路由"), (AiRoutingMode.Normal, "普通默认模型"), (AiRoutingMode.Expert, "专家默认模型") })
+            foreach (var pair in new[] { (AiRoutingMode.Auto, XCL2.App.Services.Loc.T("Str_Legacy_9945ecf9b4dbc379", "自动路由")), (AiRoutingMode.Normal, XCL2.App.Services.Loc.T("Str_Legacy_b6fc78fc1c6a39b2", "普通默认模型")), (AiRoutingMode.Expert, XCL2.App.Services.Loc.T("Str_Legacy_a6504421b024794c", "专家默认模型")) })
             {
                 var selectedRoute = pair.Item1;
                 var item = new MenuItem { Header = pair.Item2, IsCheckable = true, IsChecked = route == selectedRoute };
@@ -142,24 +152,22 @@ public partial class MainWindow
                     current?.SelectedModel ?? settings.SelectedModel,
                     key => ChangeFloatingModel(key, AiRoutingMode.SpecificModel), () => menu.IsOpen = false) });
             menu.Items.Add(modelMenu);
-            var ballTopmost = new MenuItem { Header = "悬浮球置顶", IsCheckable = true, IsChecked = settings.BallTopmost,
-                ToolTip = "桌面悬浮球保持在其他普通窗口上方；不改变聊天窗口的置顶状态。" };
+            var ballTopmost = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_f13520f13805121d", "悬浮球置顶"), IsCheckable = true, IsChecked = settings.BallTopmost,
+                ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_0d1553d3efda095f", "桌面悬浮球保持在其他普通窗口上方；不改变聊天窗口的置顶状态。") };
             ballTopmost.Click += (_, _) => SetAiFloatingTopmost(ball: true, enabled: ballTopmost.IsChecked);
             menu.Items.Add(ballTopmost);
-            var chatTopmost = new MenuItem { Header = "聊天窗口置顶", IsCheckable = true, IsChecked = settings.ChatTopmost,
-                ToolTip = "桌面聊天窗口保持在其他普通窗口上方；不改变悬浮球的置顶状态。" };
+            var chatTopmost = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_8d41a8c8047efaa6", "聊天窗口置顶"), IsCheckable = true, IsChecked = settings.ChatTopmost,
+                ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_5881af65e781f762", "桌面聊天窗口保持在其他普通窗口上方；不改变悬浮球的置顶状态。") };
             chatTopmost.Click += (_, _) => SetAiFloatingTopmost(ball: false, enabled: chatTopmost.IsChecked);
             menu.Items.Add(chatTopmost);
-            Add("关闭 Beta，保留普通入口", () =>
+            Add(XCL2.App.Services.Loc.T("Str_Legacy_60a8d5951b0153a4", "关闭 Beta，保留普通入口"), () =>
             {
-                settings.Enabled = false;
-                SaveAiFloatingBeta();
-                HideFloatingAiChat();
-                SynchronizeAiFloatingBeta();
+                if (TryChangeFloatingActivation(new AiFloatingActivation(AiAssistantConfig.ShowFloatingButton, false, false)))
+                    HideFloatingAiChat();
             });
         }
         menu.Items.Add(new Separator());
-        Add("关闭悬浮球", CloseAiFloatingBall, "隐藏悬浮球；可以在 AI 助手设置中重新开启。");
+        Add(XCL2.App.Services.Loc.T("Str_Legacy_23a35650385818e5", "关闭悬浮球"), CloseAiFloatingBall, XCL2.App.Services.Loc.T("Str_Legacy_ab22266a883e821d", "隐藏悬浮球；可以在 AI 助手设置中重新开启。"));
     }
 
     internal void SetAiFloatingTopmost(bool ball, bool enabled)
@@ -177,7 +185,7 @@ public partial class MainWindow
             if (ball) settings.BallTopmost = previous;
             else settings.ChatTopmost = previous;
             ErrorPresenter.LogFallback("保存 AI 悬浮窗置顶设置失败", ex);
-            ToastService.ShowInfo("置顶设置未能保存，请稍后再试。");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_c288cc8065f77ebb", "置顶设置未能保存，请稍后再试。"));
             return;
         }
         // A preference toggle must not restore a minimized chat or reopen a hidden drawer.
@@ -185,39 +193,59 @@ public partial class MainWindow
         _floatingAiChat?.ApplyScope(settings.Scope);
     }
 
-    private void OpenAiFloatingBetaSettings()
+    internal bool OpenAiFloatingSettings(Window owner, AiFloatingActivation? initial = null)
     {
-        if (_floatingBetaShuttingDown) return;
-        Window owner = _floatingAiChat?.IsVisible == true ? _floatingAiChat : this;
-        if (!owner.IsVisible) owner.Show();
-        if (owner.WindowState == WindowState.Minimized) owner.WindowState = WindowState.Normal;
-        var dialog = new AiFloatingBetaSettingsDialog(owner, FloatingBetaSettings, draft =>
+        if (_floatingBetaShuttingDown) return false;
+        var activation = initial ?? new AiFloatingActivation(
+            AiAssistantConfig.ShowFloatingButton, AiAssistantConfig.FloatingBetaOptIn, AiAssistantConfig.FloatingBetaAcknowledged);
+        var dialog = new AiFloatingBetaSettingsDialog(owner, FloatingBetaSettings, activation, (draft, edited) =>
+            CommitFloatingSettings(FloatingBetaSettings.WithAppearance(draft), edited));
+        // Scope and visibility can destroy the window which owns this dialog.
+        if (dialog.ShowDialog() != true) return false;
+        SynchronizeAiFloatingBeta();
+        ToastService.ShowInfo(Loc.T("Str_Legacy_8a60dbc711b3911c", "设置已保存。"));
+        return true;
+    }
+
+    private void CommitFloatingSettings(AiFloatingBetaSettings next, AiFloatingActivation requested)
+    {
+        var previous = FloatingBetaSettings;
+        var assistant = AiAssistantConfig;
+        var oldActivation = new AiFloatingActivation(assistant.ShowFloatingButton, assistant.FloatingBetaOptIn, assistant.FloatingBetaAcknowledged);
+        var oldVisible = ConfigService.Config.AiAssistantFloatingButton;
+        next.Enabled = AiOfflineAnswerPolicy.BetaEnabled(requested.Visible, requested.OptIn, requested.Acknowledged);
+        ConfigService.Config.AiFloatingBeta = next;
+        try
         {
-            var previous = ConfigService.Config.AiFloatingBeta;
-            var previousShow = AiAssistantConfig.ShowFloatingButton;
-            // The appearance dialog does not own live mode/model/session or a dragged ball's position.
-            // Merge those from the latest state if the desktop menu changed them while it was open.
-            var next = FloatingBetaSettings.Copy();
-            next.Enabled = draft.Enabled;
-            next.Style = draft.Style;
-            next.Scope = draft.Scope;
-            next.BallTopmost = draft.BallTopmost;
-            next.ChatTopmost = draft.ChatTopmost;
-            next.Color = draft.Color;
-            next.ImagePath = draft.ImagePath;
-            ConfigService.Config.AiFloatingBeta = next;
-            AiAssistantConfig.ShowFloatingButton = true;
-            try { PersistAiAssistantConfig(); }
-            catch
-            {
-                ConfigService.Config.AiFloatingBeta = previous;
-                AiAssistantConfig.ShowFloatingButton = previousShow;
-                throw;
-            }
+            assistant.ShowFloatingButton = requested.Visible;
+            assistant.FloatingBetaOptIn = requested.OptIn;
+            assistant.FloatingBetaAcknowledged = requested.Acknowledged;
+            ConfigService.Config.AiAssistantFloatingButton = requested.Visible;
+            ConfigService.Save();
+        }
+        catch
+        {
+            ConfigService.Config.AiFloatingBeta = previous;
+            assistant.ShowFloatingButton = oldActivation.Visible;
+            assistant.FloatingBetaOptIn = oldActivation.OptIn;
+            assistant.FloatingBetaAcknowledged = oldActivation.Acknowledged;
+            ConfigService.Config.AiAssistantFloatingButton = oldVisible;
+            throw;
+        }
+    }
+
+    private bool TryChangeFloatingActivation(AiFloatingActivation requested)
+    {
+        try { CommitFloatingSettings(FloatingBetaSettings.Copy(), requested); }
+        catch (Exception ex)
+        {
+            ToastService.ShowWarning(Loc.F("Str_Legacy_80cb9bb2dc5fefdf", "保存悬浮球设置失败：{0}", ex.Message));
+            // The desktop button may already have received a native Close.
             SynchronizeAiFloatingBeta();
-            ToastService.ShowInfo("✓ 悬浮球 Beta 设置已应用");
-        });
-        dialog.ShowDialog();
+            return false;
+        }
+        SynchronizeAiFloatingBeta();
+        return true;
     }
 
     internal AiAssistantConfig CreateFloatingAiConfig()
@@ -233,10 +261,19 @@ public partial class MainWindow
         return local;
     }
 
-    internal void RefreshAiPanelsAfterFloatingSettings()
+    internal void RefreshFloatingAiPreferences()
     {
-        _aiAssistantPanel?.ApplyConfig(AiAssistantConfig);
-        UpdateAiFloatingButtonVisibility();
+        if (_floatingAiChat == null || _floatingBetaShuttingDown) return;
+        var panel = _floatingAiChat.Panel;
+        panel.ApplyLocalAnswerPreferences(AiAssistantConfig.TokenSaverMode, AiAssistantConfig.PseudoAiMode);
+        var previous = panel.FloatingConfig;
+        var local = CreateFloatingAiConfig();
+        local.WorkMode = previous.WorkMode;
+        local.RoutingMode = previous.RoutingMode;
+        local.AutoModelRouting = previous.AutoModelRouting;
+        local.SelectedModel = previous.SelectedModel;
+        local.LastSessionId = previous.LastSessionId;
+        panel.ApplyConfig(local);
     }
 
     private void OpenFloatingAiChat()
@@ -256,7 +293,8 @@ public partial class MainWindow
             if (!EnsureNotRestrictedModeForAi() || !EnsureAiTermsAccepted()) return;
             if (_floatingAiChat == null)
             {
-                _floatingAiChat = new AiFloatingChatWindow(this, CreateFloatingAiConfig(), SaveFloatingQuickConfig, OpenAiFloatingBetaSettings);
+                _floatingAiChat = new AiFloatingChatWindow(this, CreateFloatingAiConfig(), SaveFloatingQuickConfig,
+                    () => OpenAiFloatingSettings(_floatingAiChat is { IsVisible: true } chat ? chat : this));
                 _floatingAiChat.LauncherRevealRequested = PresentFloatingAiChat;
                 _floatingAiChat.LauncherCollapseRequested = HideFloatingAiChat;
                 var work = SystemParameters.WorkArea;
@@ -266,7 +304,7 @@ public partial class MainWindow
             _floatingAiChat.ApplyScope(FloatingBetaSettings.Scope);
             PresentFloatingAiChat();
         }
-        catch (Exception ex) { MessageBoxDialog.ShowError("打开 AI 悬浮聊天失败：" + ex.Message); }
+        catch (Exception ex) { MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_65d61356a905d5e0", "打开 AI 悬浮聊天失败：{0}", (ex.Message))); }
         finally { _openingFloatingAiChat = false; }
     }
 
@@ -279,7 +317,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             FloatingBetaSettings.Scope = previous;
-            ToastService.ShowWarning("未能保存聊天位置：" + ex.Message);
+            ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_3c1ccd43cc663bae", "未能保存聊天位置：{0}", (ex.Message)));
             return;
         }
         _floatingAiChat.Hide();
@@ -292,11 +330,16 @@ public partial class MainWindow
     private void SaveFloatingQuickConfig(AiAssistantConfig local)
     {
         var settings = FloatingBetaSettings;
+        var sessionId = local.LastSessionId ?? "";
+        // A retained conversation is loaded again when it is docked or reopened.
+        // Saving identical values also queues a launcher palette/opacity refresh.
+        if (!_retryFloatingQuickSave && settings.WorkMode == local.WorkMode && settings.RoutingMode == local.RoutingMode
+            && settings.SelectedModel == local.SelectedModel && settings.SessionId == sessionId) return;
         settings.WorkMode = local.WorkMode;
         settings.RoutingMode = local.RoutingMode;
         settings.SelectedModel = local.SelectedModel;
-        settings.SessionId = local.LastSessionId ?? "";
-        SaveAiFloatingBeta();
+        settings.SessionId = sessionId;
+        _retryFloatingQuickSave = !SaveAiFloatingBeta();
     }
 
     private void ChangeFloatingMode(AiWorkMode mode)
@@ -324,17 +367,12 @@ public partial class MainWindow
         SaveAiFloatingBeta();
     }
 
-    private void SaveAiFloatingBeta()
+    private bool SaveAiFloatingBeta()
     {
-        try { ConfigService.Save(); }
-        catch (Exception ex) { ToastService.ShowWarning("保存悬浮球设置失败：" + ex.Message); }
+        try { ConfigService.Save(); return true; }
+        catch (Exception ex) { ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_80cb9bb2dc5fefdf", "保存悬浮球设置失败：{0}", (ex.Message))); return false; }
     }
 
-    private void CloseAiFloatingBall()
-    {
-        AiAssistantConfig.ShowFloatingButton = false;
-        try { PersistAiAssistantConfig(); }
-        catch (Exception ex) { ToastService.ShowWarning("保存悬浮球关闭状态失败：" + ex.Message); }
-        SynchronizeAiFloatingBeta();
-    }
+    private void CloseAiFloatingBall() =>
+        TryChangeFloatingActivation(new AiFloatingActivation(false, AiAssistantConfig.FloatingBetaOptIn, AiAssistantConfig.FloatingBetaAcknowledged));
 }

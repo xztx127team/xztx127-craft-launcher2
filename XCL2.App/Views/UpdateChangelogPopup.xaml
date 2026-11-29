@@ -25,7 +25,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,10">
-            <TextBlock Text="🎉 更新完成" FontSize="18" FontWeight="Bold"
+            <TextBlock Text="{DynamicResource Str_Legacy_94e392b5fc894605}" FontSize="18" FontWeight="Bold"
                        Foreground="{DynamicResource TextPrimaryBrush}"/>
             <TextBlock x:Name="SubtitleText" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextSecondaryBrush}"/>
@@ -33,21 +33,21 @@
 
         <Border Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="14">
             <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="320">
-                <TextBlock x:Name="NotesText" TextWrapping="Wrap" Text="正在获取本次更新日志…"/>
+                <TextBlock x:Name="NotesText" TextWrapping="Wrap" Text="{DynamicResource Str_Legacy_8fc165291887b9d1}"/>
             </ScrollViewer>
         </Border>
 
         <StackPanel Grid.Row="2" Margin="0,14,0,0">
-            <TextBlock Text="想看完整的更新日志？可以去 GitHub Releases 或官网发布页面查看：" FontSize="12"
+            <TextBlock Text="{DynamicResource Str_Legacy_658f4bf5d7c544d6}" FontSize="12"
                        TextWrapping="Wrap" Margin="0,0,0,8"
                        Foreground="{DynamicResource TextSecondaryBrush}"/>
             <WrapPanel Margin="0,0,0,12">
-                <Button Content="在 GitHub 查看完整日志" Padding="12,7" Margin="0,0,8,4" Click="OpenGitHub_Click"/>
-                <Button Content="在官网查看完整日志" Padding="12,7" Margin="0,0,8,4" Click="OpenWebsite_Click"/>
+                <Button Content="{DynamicResource Str_Legacy_3567efaf9dfb963e}" Padding="12,7" Margin="0,0,8,4" Click="OpenGitHub_Click"/>
+                <Button Content="{DynamicResource Str_Legacy_75e710fb11b08534}" Padding="12,7" Margin="0,0,8,4" Click="OpenWebsite_Click"/>
             </WrapPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="以后就不要弹出来打扰我了" Padding="12,7" Margin="0,0,8,0" Click="DontShowAgain_Click"/>
-                <Button Content="朕知道了" Style="{StaticResource PrimaryButton}" Padding="18,7" Click="Ack_Click"/>
+                <Button Content="{DynamicResource Str_Legacy_3d58272c7b06148e}" Padding="12,7" Margin="0,0,8,0" Click="DontShowAgain_Click"/>
+                <Button Content="{DynamicResource Str_Legacy_975ad60f0a78b62f}" Style="{StaticResource PrimaryButton}" Padding="18,7" Click="Ack_Click"/>
             </StackPanel>
         </StackPanel>
     </Grid>

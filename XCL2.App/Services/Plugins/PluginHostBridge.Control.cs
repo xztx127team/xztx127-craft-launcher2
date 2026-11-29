@@ -51,6 +51,7 @@ internal sealed partial class PluginHostBridge
     internal PluginAppearanceSnapshot UpdateSettings(PluginSettingsPatch patch)
     {
         _owner.EnsurePluginSettingsWritable();
+        PluginExecutionPolicy.DemandSafeIsolationSetting(patch.IsolateVersionsByDefault);
         var cfg = _config.Config;
         static void Range(int? value, int min, int max, string name)
         {
@@ -92,7 +93,6 @@ internal sealed partial class PluginHostBridge
         if (patch.BrightnessPercent.HasValue) cfg.BrightnessPercent = patch.BrightnessPercent.Value;
         if (patch.MinMemoryMb.HasValue) cfg.MinMemoryMb = patch.MinMemoryMb.Value;
         if (patch.MaxMemoryMb.HasValue) cfg.MaxMemoryMb = patch.MaxMemoryMb.Value;
-        if (patch.IsolateVersionsByDefault.HasValue) cfg.IsolateVersionsByDefault = patch.IsolateVersionsByDefault.Value;
         if (patch.BuiltInDownloadSource != null) cfg.Source = patch.BuiltInDownloadSource == "official" ? DownloadSource.Official : DownloadSource.BMCLAPI;
         if (patch.CallbackTimeoutSeconds.HasValue) cfg.PluginCallbackTimeoutSeconds = patch.CallbackTimeoutSeconds.Value;
         _config.Save();

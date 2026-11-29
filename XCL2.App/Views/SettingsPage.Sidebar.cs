@@ -35,10 +35,10 @@ public partial class SettingsPage
                 Name = "SidebarLabel_" + key,
                 Text = config.SidebarLabels.TryGetValue(key, out var custom) ? SidebarPreferences.NormalizeLabel(custom) : "",
                 MaxLength = SidebarPreferences.MaximumLabelLength * 2,
-                ToolTip = $"{defaultText}的显示文字；留空使用原名称（最多 {SidebarPreferences.MaximumLabelLength} 个字符）",
+                ToolTip = XCL2.App.Services.Loc.F("Str_Legacy_ae603e71399ed9fe", "{0}的显示文字；留空使用原名称（最多 {1} 个字符）", (defaultText), (SidebarPreferences.MaximumLabelLength)),
                 Padding = new Thickness(8, 5, 8, 5)
             };
-            AutomationProperties.SetName(input, defaultText + "的导航文字");
+            AutomationProperties.SetName(input, XCL2.App.Services.Loc.F("Str_Legacy_53649d61aa273f40", "{0}的导航文字", (defaultText)));
             Grid.SetColumn(input, 1);
             row.Children.Add(label);
             row.Children.Add(input);

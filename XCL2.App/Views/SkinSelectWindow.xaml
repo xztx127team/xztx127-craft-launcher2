@@ -33,7 +33,7 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock x:Name="ErrorText" Foreground="IndianRed" FontSize="12"
+            <TextBlock x:Name="ErrorText" Foreground="{DynamicResource DangerBrush}" FontSize="12"
                        Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
 
             <TextBlock Text="{DynamicResource Str_Ui_Note_Custom_Skins_Need_Customskinloader_}"

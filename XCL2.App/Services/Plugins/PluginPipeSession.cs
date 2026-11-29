@@ -18,7 +18,8 @@ namespace XCL2.App.Services.Plugins;
 /// <summary>协议 1：4 字节小端长度 + UTF-8 JSON；仅当前 Windows 用户与受托管 EXE PID。</summary>
 internal sealed class PluginPipeSession : IDisposable
 {
-    internal string PipeName { get; } = "XCL2.plugin." + Guid.NewGuid().ToString("N");
+    internal const int MaximumFrameBytes = 1024 * 1024;
+    internal string PipeName { get; } = "LOCAL\\XCL2.plugin." + Guid.NewGuid().ToString("N");
     internal string SessionToken { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     private readonly PluginContext _context;
     private readonly NamedPipeServerStream _pipe;
@@ -32,6 +33,9 @@ internal sealed class PluginPipeSession : IDisposable
     private readonly ConcurrentDictionary<string, PluginLoginBroker> _brokers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _activeRequestIds = new(StringComparer.Ordinal);
     private readonly Action _disconnected;
+    private readonly Action<string?>? _initialized;
+    private readonly bool _worker;
+    private int _initializationReported;
     private int _disposed;
     private long _counter;
     internal bool IsDisposed => Volatile.Read(ref _disposed) != 0;
@@ -39,11 +43,11 @@ internal sealed class PluginPipeSession : IDisposable
     { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true, Converters = { new JsonStringEnumConverter() } };
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint processId);
-    internal PluginPipeSession(PluginContext context, Action disconnected)
+    internal PluginPipeSession(PluginContext context, Action disconnected, string? appContainerSid = null,
+        bool worker = false, Action<string?>? initialized = null)
     {
-        _context = context; _disconnected = disconnected;
-        _pipe = new NamedPipeServerStream(PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        _context = context; _disconnected = disconnected; _initialized = initialized; _worker = worker;
+        _pipe = PluginBrokerPipeSecurity.Create(PipeName, appContainerSid);
         _ = RunAsync();
     }
     internal void SetProcess(int pid) { _processId.TrySetResult(pid); }
@@ -51,9 +55,11 @@ internal sealed class PluginPipeSession : IDisposable
     {
         try
         {
+            // Count the sandbox handshake only after the trusted launcher creates
+            // and pins the exact process. There is no ordinary-process fallback.
+            var expectedPid = await _processId.Task.WaitAsync(_stop.Token).ConfigureAwait(false);
             using var connect = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token); connect.CancelAfter(TimeSpan.FromSeconds(30));
             await _pipe.WaitForConnectionAsync(connect.Token).ConfigureAwait(false);
-            var expectedPid = await _processId.Task.WaitAsync(connect.Token).ConfigureAwait(false);
             if (!GetNamedPipeClientProcessId(_pipe.SafePipeHandle, out var actualPid) || actualPid != expectedPid)
                 throw new PluginOperationException("InvalidPeer", "插件通信端点身份不匹配。");
             using var hello = await ReadAsync(connect.Token).ConfigureAwait(false);
@@ -62,6 +68,8 @@ internal sealed class PluginPipeSession : IDisposable
                 first.GetProperty("method").GetString() != "hello" || !Authenticate(first.GetProperty("params").GetProperty("token").GetString()))
                 throw new PluginOperationException("HandshakeRejected", "插件通信握手失败。");
             await WriteAsync(new { protocol = 1, kind = "response", id = first.GetProperty("id").GetString(), result = new { apiVersion = _context.ApiVersion.ToString(), pluginId = _context.PluginId } }, connect.Token).ConfigureAwait(false);
+            if (!_worker) ReportInitialized(null); // Existing EXE protocol regards hello as ready.
+            else _ = WatchInitializationTimeoutAsync();
             while (!_stop.IsCancellationRequested)
             {
                 using var document = await ReadAsync(_stop.Token).ConfigureAwait(false); var message = document.RootElement;
@@ -95,32 +103,64 @@ internal sealed class PluginPipeSession : IDisposable
             if (!IsDisposed) { Dispose(); _disconnected(); }
         }
     }
+    private void ReportInitialized(string? error)
+    {
+        if (Interlocked.Exchange(ref _initializationReported, 1) != 0) return;
+        try { _initialized?.Invoke(error); } catch { }
+    }
+    private async Task WatchInitializationTimeoutAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(60), _stop.Token).ConfigureAwait(false);
+            if (Volatile.Read(ref _initializationReported) == 0)
+            {
+                ReportInitialized("插件在 60 秒内未完成初始化。保持原运行方式，未降级。");
+                Dispose(); _disconnected();
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
     private bool Authenticate(string? token) => token != null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(SessionToken), Encoding.UTF8.GetBytes(token));
     private async Task<JsonDocument> ReadAsync(CancellationToken ct)
     {
         var header = new byte[4]; await _pipe.ReadExactlyAsync(header, ct).ConfigureAwait(false); var length = BinaryPrimitives.ReadInt32LittleEndian(header);
-        if (length is <= 0 or > 1048576) throw new PluginOperationException("FrameTooLarge", "插件通信帧超过 1 MiB。");
+        if (length is <= 0 or > MaximumFrameBytes) throw new PluginOperationException("FrameTooLarge", "插件通信帧超过 1 MiB。");
         var data = new byte[length]; await _pipe.ReadExactlyAsync(data, ct).ConfigureAwait(false);
         return JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 32 });
     }
     private async Task WriteAsync(object message, CancellationToken ct)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(message, Json);
-        if (bytes.Length > 1048576) throw new PluginOperationException("FrameTooLarge", "插件通信帧超过 1 MiB。");
+        if (bytes.Length > MaximumFrameBytes) throw new PluginOperationException("FrameTooLarge", "插件通信帧超过 1 MiB。");
         var header = new byte[4]; BinaryPrimitives.WriteInt32LittleEndian(header, bytes.Length);
         await _writes.WaitAsync(ct).ConfigureAwait(false);
         try { await _pipe.WriteAsync(header, ct).ConfigureAwait(false); await _pipe.WriteAsync(bytes, ct).ConfigureAwait(false); await _pipe.FlushAsync(ct).ConfigureAwait(false); }
         finally { _writes.Release(); }
     }
     private Task ErrorAsync(string id, string code, string message) => WriteAsync(new { protocol = 1, kind = "response", id, error = new { code, message } }, _stop.Token);
+    private async Task WriteReplyAsync(string id, object? result, CancellationToken ct)
+    {
+        // WriteAsync checks the serialized size before writing a header. An
+        // oversized result therefore leaves the pipe usable for this small error.
+        try { await WriteAsync(new { protocol = 1, kind = "response", id, result }, ct).ConfigureAwait(false); }
+        catch (PluginOperationException ex) when (ex.Code == "FrameTooLarge")
+        {
+            await ErrorAsync(id, "ResponseTooLarge", "结果超过插件管道 1 MiB 上限。请减少查询范围、使用分页或分段读取；不要自动重试修改操作。").ConfigureAwait(false);
+        }
+    }
     private async Task HandleAsync(string id, JsonElement message)
     {
         try
         {
-            _context.EnsureActive(); var method = message.GetProperty("method").GetString() ?? "";
+            // The context is fixed by the authenticated process/pipe, never by params.
+            // Every request and response is bound to this exact authorization revision.
+            using var scope = new PluginOperationScope(_context, _stop.Token);
+            var method = message.GetProperty("method").GetString() ?? "";
             var arguments = message.TryGetProperty("params", out var supplied) ? supplied : JsonSerializer.SerializeToElement(new { });
-            var result = await DispatchAsync(method, arguments, _stop.Token).ConfigureAwait(false);
-            await WriteAsync(new { protocol = 1, kind = "response", id, result }, _stop.Token).ConfigureAwait(false);
+            var result = await DispatchAsync(method, arguments, scope.Token).ConfigureAwait(false);
+            scope.Check();
+            await WriteReplyAsync(id, result, scope.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -147,6 +187,15 @@ internal sealed class PluginPipeSession : IDisposable
             return await PluginWorkbenchEndpoints.InvokeAsync(_context, method, args, ct).ConfigureAwait(false);
         switch (method)
         {
+            case "worker.ready":
+                if (!_worker) throw new PluginOperationException("InvalidWorker", "此会话不是 DLL 工作进程。");
+                if (!_context.Metadata.IsLegacy && (String(args, "pluginId") != _context.Metadata.DeclaredId || String(args, "version") != _context.Metadata.Version))
+                    throw new PluginOperationException("IdentityChanged", "工作进程插件身份与已授权清单不一致。");
+                ReportInitialized(null); return true;
+            case "worker.failed":
+                if (!_worker) throw new PluginOperationException("InvalidWorker", "此会话不是 DLL 工作进程。");
+                var failure = String(args, "message");
+                ReportInitialized(_context.Safe(failure.Length > 2000 ? failure[..2000] : failure)); return true;
             case "folders.list": return await _context.Management.GetFoldersAsync(ct).ConfigureAwait(false);
             case "instances.directories": return await _context.Management.GetInstanceDirectoriesAsync(String(args, "instanceId"), ct).ConfigureAwait(false);
             case "instances.setHidden": return await _context.Management.SetInstanceHiddenAsync(String(args, "instanceId"), args.GetProperty("hidden").GetBoolean(), ct).ConfigureAwait(false);
@@ -283,7 +332,7 @@ internal sealed class PluginPipeSession : IDisposable
             case "ui.registerBackground": return new { registrationId = Keep(_context.Ui.RegisterBackground(args.Deserialize<PluginBackgroundDefinition>(Json)!)) };
             case "ui.registerInstanceAction":
                 return new { registrationId = Keep(_context.Ui.RegisterInstanceAction(new(String(args, "id"), String(args, "title"),
-                    async (instance, token) => { await RemoteAsync<bool>(String(args, "callbackId"), instance, token); }))) };
+                    async (instance, token) => { await RemoteAsync<bool>(String(args, "callbackId"), instance, token); }, args.TryGetProperty("order", out var actionOrder) ? actionOrder.GetInt32() : 0))) };
             case "ui.registerSetting":
             case "ui.registerOption":
             {
@@ -307,7 +356,8 @@ internal sealed class PluginPipeSession : IDisposable
                 var content = args.GetProperty("content").Clone(); var pageId = String(args, "id");
                 return new { registrationId = Keep(_context.Ui.RegisterNavigationPage(new(pageId, String(args, "title"), _ => DeclarativeContent(content, PluginPermissionNames.UiNavigation, "PipePageButton"),
                     args.TryGetProperty("showInSimplifiedMode", out var simple) && simple.GetBoolean(),
-                    args.TryGetProperty("languages", out var languages) ? languages.Deserialize<ImmutableArray<string>>(Json) : default))) };
+                    args.TryGetProperty("languages", out var languages) ? languages.Deserialize<ImmutableArray<string>>(Json) : default,
+                    args.TryGetProperty("order", out var pageOrder) ? pageOrder.GetInt32() : 0))) };
             }
             case "providers.register":
             {
@@ -408,7 +458,7 @@ internal sealed class PluginPipeSession : IDisposable
         public async ValueTask InstallAsync(PluginInstallWorkspace workspace, PluginLoaderInstallRequest request, CancellationToken ct)
         {
             var id = Guid.NewGuid().ToString("N"); _session._workspaces[id] = workspace;
-            try { await Call<bool>("install", new { workspaceId = id, request }, ct); }
+            try { await Call<bool>("install", new { workspaceId = id, versionId = workspace.VersionId, request }, ct); }
             finally { _session._workspaces.TryRemove(id, out _); }
         }
         public async ValueTask<PluginLoginTicket?> LoginAsync(PluginLoginBroker broker, CancellationToken ct)

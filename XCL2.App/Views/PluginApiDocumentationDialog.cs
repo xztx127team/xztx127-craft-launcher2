@@ -13,7 +13,7 @@ internal sealed class PluginApiDocumentationDialog : OverlayDialogControl
         var root = new DockPanel();
         var close = new Button
         {
-            Content = "关闭开发文档",
+            Content = XCL2.App.Services.Loc.T("Str_Legacy_949f207d609e3d67", "关闭开发文档"),
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(16, 10, 16, 0),
             Padding = new Thickness(12, 6, 12, 6)

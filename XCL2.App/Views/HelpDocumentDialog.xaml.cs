@@ -22,20 +22,20 @@ public partial class HelpDocumentDialog : OverlayDialogControl
         {
             var dialog = new SaveFileDialog
             {
-                Title = "导出" + EmbeddedDocumentationService.GetTitle(fileName),
+                Title = XCL2.App.Services.Loc.F("Str_Legacy_85e2ce34cbbd3d91", "导出{0}", (EmbeddedDocumentationService.GetTitle(fileName))),
                 FileName = fileName,
                 DefaultExt = ".md",
-                Filter = "Markdown 文档 (*.md)|*.md",
+                Filter = XCL2.App.Services.Loc.T("Str_Legacy_4557061fc666989e", "Markdown 文档 (*.md)|*.md"),
                 AddExtension = true,
                 OverwritePrompt = true
             };
             if (dialog.ShowDialog() != true) return;
             EmbeddedDocumentationService.Export(fileName, dialog.FileName);
-            MessageBoxDialog.ShowInfo("文档已导出到：\n" + dialog.FileName, "帮助文档");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_c3791b7d3f564624", "文档已导出到：\n{0}", (dialog.FileName)), XCL2.App.Services.Loc.T("Str_Legacy_daf241f2bc6f2383", "帮助文档"));
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowWarning("导出文档失败：\n" + ex.Message, "帮助文档");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_60592c5a41fe0df5", "导出文档失败：\n{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Legacy_daf241f2bc6f2383", "帮助文档"));
         }
     }
 

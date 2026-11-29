@@ -4,6 +4,19 @@ public static class DownloadListBatchPolicy
 {
     public static int Normalize(int value) => Math.Clamp(value, 10, 100);
     public static int Initial(int value) => Math.Min(20, Normalize(value));
+
+    // ScrollViewer may use pixels or logical items; a ratio works for both.
+    public static bool ShouldPrefetch(double offset, double scrollableHeight) =>
+        double.IsFinite(offset) && double.IsFinite(scrollableHeight) && offset >= 0 &&
+        scrollableHeight >= 0 && offset >= scrollableHeight * .5;
+
+    // Group bounds are relative to the viewport. A long expanded group prefetches
+    // halfway through its own scrollable range, without requiring its footer to be
+    // visible. Groups wholly outside the viewport must never consume a batch.
+    public static bool ShouldPrefetchGroup(double top, double bottom, double viewportHeight) =>
+        double.IsFinite(top) && double.IsFinite(bottom) && double.IsFinite(viewportHeight) &&
+        viewportHeight > 0 && bottom > top && bottom > 0 && top < viewportHeight &&
+        ShouldPrefetch(Math.Max(0, -top), Math.Max(0, bottom - top - viewportHeight));
 }
 
 public sealed record IncrementalSourcePage<T>(IReadOnlyList<T> Items, int? Total, bool Failed = false);
@@ -28,6 +41,8 @@ public sealed class IncrementalDownloadList<T>
     public bool NeedsReset { get; private set; } = true;
     public bool HasMore => !NeedsReset && _sources.Any(source => !source.Exhausted && !source.Failed);
     public bool HasFailedSources => _sources.Any(source => source.Failed);
+    public string? AvailablePlatform => _sources.Count == 2 && _sources.Count(s => s.Failed) == 1
+        ? (_sources.First(s => !s.Failed).Name == "modrinth" ? "Modrinth" : "CurseForge") : null;
     public int Generation => _generation;
 
     public void Reset(IEnumerable<string> sources)
@@ -52,7 +67,7 @@ public sealed class IncrementalDownloadList<T>
 
     public async Task<IReadOnlyList<T>> LoadAsync(int limit,
         Func<string, int, int, CancellationToken, Task<IncrementalSourcePage<T>>> fetch,
-        Func<T, string> key, CancellationToken cancellationToken)
+        Func<T, string> key, CancellationToken cancellationToken, Action<string, IReadOnlyList<T>>? firstSource = null)
     {
         if (IsLoading || !HasMore) return Array.Empty<T>();
         limit = Math.Clamp(limit, 1, 100);
@@ -77,8 +92,34 @@ public sealed class IncrementalDownloadList<T>
                     Source = source,
                     Limit = remaining / active.Length + (index < remaining % active.Length ? 1 : 0)
                 }).Where(request => request.Limit > 0).ToArray();
-                var responses = await Task.WhenAll(requests.Select(request =>
-                    fetch(request.Source.Name, request.Source.Offset, request.Limit, cancellationToken)));
+                // Search parsing, translation and deserialization can be CPU-heavy before
+                // the first await. Run those stages off the WPF dispatcher; only the
+                // bounded cursor commit resumes on the caller's synchronization context.
+                var tasks = requests.Select(request => Task.Run(async () =>
+                {
+                    try
+                    {
+                        return await fetch(request.Source.Name, request.Source.Offset,
+                            request.Limit, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                    catch (Exception)
+                    {
+                        // A failed provider must not discard another provider's successful
+                        // page or consume this provider's offset. The UI exposes Retry.
+                        return new IncrementalSourcePage<T>(Array.Empty<T>(), null, Failed: true);
+                    }
+                }, cancellationToken)).ToArray();
+                if (round == 0 && tasks.Length > 1 && firstSource != null)
+                {
+                    var completed = await Task.WhenAny(tasks);
+                    var index = Array.IndexOf(tasks, completed);
+                    var page = await completed;
+                    if (!tasks.All(task => task.IsCompleted) && generation == _generation &&
+                        !cancellationToken.IsCancellationRequested && !page.Failed && page.Items.Count <= requests[index].Limit)
+                        firstSource(requests[index].Source.Name, page.Items);
+                }
+                var responses = await Task.WhenAll(tasks);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (generation != _generation) return Array.Empty<T>();
                 for (var index = 0; index < requests.Length; ++index)
@@ -87,9 +128,10 @@ public sealed class IncrementalDownloadList<T>
                     var response = responses[index];
                     if (response.Failed) { cursor.Failed = true; continue; }
                     // Offsets consume raw API records, never the deduplicated UI count.
-                    // Refuse an over-sized response instead of silently skipping records.
+                    // Isolate malformed providers just like network failures; a valid
+                    // page from another provider must remain visible and retryable.
                     if (response.Items.Count > requests[index].Limit)
-                        throw new InvalidOperationException("下载来源返回的数量超过请求上限。");
+                    { cursor.Failed = true; continue; }
                     cursor.Offset += response.Items.Count;
                     consumed += response.Items.Count;
                     cursor.Exhausted = response.Items.Count == 0 ||

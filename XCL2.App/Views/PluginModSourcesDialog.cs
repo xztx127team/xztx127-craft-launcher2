@@ -19,7 +19,6 @@ internal sealed class PluginModSourcesDialog : OverlayDialogControl
     private readonly TextBlock _details = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 8) };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly CancellationTokenSource _stop = new();
-    private string? _instanceId;
     private string? _version;
     private string? _loader;
     private long _selection;
@@ -32,6 +31,8 @@ internal sealed class PluginModSourcesDialog : OverlayDialogControl
         top.Children.Add(_sources); top.Children.Add(_query); top.Children.Add(search); root.Children.Add(top);
         root.Children.Add(_projects); root.Children.Add(_details); root.Children.Add(_files);
         var download = new Button { Content = Loc.T("Str_Plugin_InstallSelectedMod", "安装到当前实例"), Margin = new Thickness(0, 12, 0, 8), HorizontalAlignment = HorizontalAlignment.Right };
+        download.IsEnabled = false;
+        download.ToolTip = Loc.T("Str_Plugin_Risk_CodeExecution", "代码执行（已阻止）") + ": resources.install";
         root.Children.Add(download); root.Children.Add(_status); Content = root;
         var back = new Button { Content = Loc.T("Str_Plugin_BackToBuiltInSources", "返回内置来源"), Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
         root.Children.Add(back);
@@ -54,7 +55,6 @@ internal sealed class PluginModSourcesDialog : OverlayDialogControl
         _projects.ItemsSource = null;
         _files.ItemsSource = null;
         _details.Text = "";
-        _instanceId = null;
         _version = null;
         _loader = null;
     }
@@ -74,7 +74,7 @@ internal sealed class PluginModSourcesDialog : OverlayDialogControl
                 token => ((IPluginModProvider)entry.Provider).SearchAsync(query, token), _stop.Token);
             if (generation != Interlocked.Read(ref _selection)) return;
             if (result.Items.IsDefault || result.Items.Length > 1000) throw new PluginOperationException("InvalidResults", "插件搜索结果无效。");
-            _instanceId = instance?.Id; _version = instance?.MinecraftVersion; _loader = instance?.LoaderId;
+            _version = instance?.MinecraftVersion; _loader = instance?.LoaderId;
             _projects.ItemsSource = result.Items.Where(p => p != null && !string.IsNullOrWhiteSpace(p.Id)).Select(p => p with
                 { Id = host.Safe(p.Id), Title = host.Safe(p.Title), Description = host.Safe(p.Description), Author = host.Safe(p.Author) }).ToArray();
             _status.Text = Loc.F("Str_Plugin_ModResultCount", "返回 {0} 条结果；当前实例：{1}", result.Items.Length, instance?.Name ?? Loc.T("Str_Plugin_NoSelectedInstance", "未选择"));
@@ -115,31 +115,8 @@ internal sealed class PluginModSourcesDialog : OverlayDialogControl
     }
     private void InstallSelected()
     {
-        if (_sources.SelectedItem is not PluginProviderInfo source || _files.SelectedItem is not PluginModFile file || _instanceId == null)
-        { _status.Text = Loc.T("Str_Plugin_SelectModTarget", "请选择文件并先在启动器中选中一个实例。"); return; }
-        var instanceId = _instanceId;
-        DownloadQueueService.Instance.StartNew(Loc.F("Str_Plugin_ModDownloadName", "下载 {0}", file.Name), async (item, ct) =>
-        {
-            var entry = PluginProviderRegistry.Get(source.Id, "mod"); var revision = Interlocked.Read(ref entry.Context.AuthorizationRevision);
-            var host = PluginHostBridge.Current ?? throw new PluginHostUnavailableException();
-            var detail = await host.GetInstanceDetailsAsync(instanceId, ct) ?? throw new PluginResourceNotFoundException();
-            var staging = Path.Combine(entry.Context.DataDirectory, "downloads", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(staging);
-            try
-            {
-                using var service = new GenericFileDownloadService();
-                var downloaded = await service.DownloadAsync(file.Url, staging, file.FileName, null, item.CreateProgress(), ct);
-                if (!string.IsNullOrEmpty(file.Sha1))
-                {
-                    await using var stream = File.OpenRead(downloaded); var digest = Convert.ToHexString(await SHA1.HashDataAsync(stream, ct));
-                    if (!digest.Equals(file.Sha1, StringComparison.OrdinalIgnoreCase)) throw new PluginOperationException("HashMismatch", "Mod 文件校验失败。");
-                }
-                entry.Context.Permissions.Demand(PluginPermissionNames.ModProvider); entry.Context.Permissions.Demand(PluginPermissionNames.Network);
-                if (revision != Interlocked.Read(ref entry.Context.AuthorizationRevision)) throw new PluginOperationException("AuthorizationChanged", "插件授权已变更，请重新安装。");
-                if (!file.FileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)) throw new PluginOperationException("InvalidModFile", "Mod 来源只允许安装 JAR 文件。");
-                foreach (var plan in ModInstallService.PrepareBatch(new[] { downloaded }, Path.Combine(detail.GameDirectory, "mods"))) ModInstallService.Install(plan);
-            }
-            finally { try { Directory.Delete(staging, true); } catch { } }
-        });
-        _status.Text = Loc.T("Str_Plugin_ModQueued", "已加入下载队列。");
+        // Provider metadata is searchable, but installing its JAR would execute
+        // plugin-supplied code later in the user's ordinary game process.
+        _status.Text = PluginExecutionPolicy.HostExecutionDenied("resources.install").SafeMessage;
     }
 }

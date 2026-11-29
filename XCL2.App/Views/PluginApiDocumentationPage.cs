@@ -8,17 +8,19 @@ namespace XCL2.App.Views;
 /// <summary>内置文档页：不同 API 按专题浏览，所有内容随程序打包，可离线查看和导出。</summary>
 internal sealed class PluginApiDocumentationPage : UserControl
 {
+    internal ListBox TopicList { get; } = new() { Margin = new Thickness(0, 0, 16, 0) };
+
     internal PluginApiDocumentationPage()
     {
         var root = new DockPanel { Margin = new Thickness(20) };
         var header = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
-        header.Children.Add(new TextBlock { Text = "API 开发中心 · " + PluginApi.Version.ToString(2), FontSize = 25, FontWeight = FontWeights.Bold });
-        header.Children.Add(new TextBlock { Text = "选择专题查看完整接口与可复制样例。文档已内置，离线也能阅读。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 10) });
+        header.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.F("Str_Legacy_aaea1a5b0d3fcb18", "API 开发中心 · {0}", (PluginApi.Version.ToString(2))), FontSize = 25, FontWeight = FontWeights.Bold });
+        header.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_69e35bc8824b932d", "选择专题查看完整接口与可复制样例。文档已内置，离线也能阅读。"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 10) });
         var toolbar = new WrapPanel();
-        var apiSettings = new Button { Content = "API 开关与等待时间", Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
+        var apiSettings = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_9cfee64afee2e369", "API 开关与等待时间"), Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 8, 0) };
         apiSettings.Click += (_, _) => OverlayDialogService.ShowModal(new PluginApiSettingsDialog());
         toolbar.Children.Add(apiSettings);
-        var export = new Button { Content = "导出当前专题 MD…", Padding = new Thickness(12, 6, 12, 6) };
+        var export = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_f3a294deac1876ff", "导出当前专题 MD…"), Padding = new Thickness(12, 6, 12, 6) };
         toolbar.Children.Add(export); header.Children.Add(toolbar);
         DockPanel.SetDock(header, Dock.Top); root.Children.Add(header);
         var grid = new Grid(); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(205) });
@@ -27,7 +29,7 @@ internal sealed class PluginApiDocumentationPage : UserControl
             EmbeddedDocumentationService.CompositionApiFileName,
             EmbeddedDocumentationService.WorldsApiFileName, EmbeddedDocumentationService.ApiExamplesFileName,
             EmbeddedDocumentationService.PluginExeProtocolFileName, EmbeddedDocumentationService.PluginGuideFileName };
-        var topics = new ListBox { Margin = new Thickness(0, 0, 16, 0) };
+        var topics = TopicList;
         foreach (var file in files) topics.Items.Add(new ListBoxItem
         { Content = new TextBlock { Text = EmbeddedDocumentationService.GetTitle(file), TextWrapping = TextWrapping.Wrap }, Tag = file, Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 4) });
         var viewer = new MarkdownViewer();

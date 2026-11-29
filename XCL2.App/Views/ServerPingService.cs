@@ -98,15 +98,15 @@ public static class ServerPingService
             await WritePacketAsync(stream, new byte[] { 0 }, token).ConfigureAwait(false);
 
             var response = await ReadPacketAsync(stream, token).ConfigureAwait(false);
-            if (response.PacketId != 0) throw new InvalidDataException("服务器返回的状态包类型不正确。");
+            if (response.PacketId != 0) throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_08570d3e79c48097", "服务器返回的状态包类型不正确。"));
             using var payload = new MemoryStream(response.Payload);
             var jsonLength = ReadVarInt(payload);
             if (jsonLength < 0 || jsonLength != payload.Length - payload.Position)
-                throw new InvalidDataException("服务器状态字符串长度不正确。");
+                throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_eb1a16c18ad7601f", "服务器状态字符串长度不正确。"));
             var json = StrictUtf8.GetString(response.Payload, (int)payload.Position, jsonLength);
             using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
             var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) throw new InvalidDataException("服务器未返回有效状态对象。");
+            if (root.ValueKind != JsonValueKind.Object) throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_8d62463e4410fe20", "服务器未返回有效状态对象。"));
             if (root.TryGetProperty("version", out var versionEl) && versionEl.ValueKind == JsonValueKind.Object
                 && versionEl.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String)
                 version = name.GetString() is { } versionText ? versionText[..Math.Min(versionText.Length, 256)] : null;
@@ -132,25 +132,25 @@ public static class ServerPingService
             var pong = await ReadPacketAsync(stream, token).ConfigureAwait(false);
             watch.Stop();
             if (pong.PacketId != 1 || pong.Payload.Length != 8 || BinaryPrimitives.ReadInt64BigEndian(pong.Payload) != nonce)
-                throw new InvalidDataException("服务器 Pong 与本次请求不匹配，不能计算有效延迟。");
+                throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_54963cd01d95a872", "服务器 Pong 与本次请求不匹配，不能计算有效延迟。"));
             return new PingResult(true, motd, version, online, maximum, watch.ElapsedMilliseconds, null)
                 { StatusReceived = true, ServerAddress = endpoint.DisplayAddress, ConnectionLatencyMs = connectMs, LocalLink = link };
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        { return Fail(stage + "超时；请检查地址、端口和服务器状态。"); }
+        { return Fail(XCL2.App.Services.Loc.F("Str_Legacy_f8c2c7fb4178a49c", "{0}超时；请检查地址、端口和服务器状态。", (stage))); }
         catch (OperationCanceledException) { throw; }
         catch (SocketException ex)
         {
             return Fail(ex.SocketErrorCode switch
             {
-                SocketError.ConnectionRefused => "连接被拒绝，服务器可能已关闭或端口不对。",
-                SocketError.HostNotFound => "找不到该地址，请检查域名/IP。",
-                SocketError.TimedOut => "连接超时，请确认服务器在线。",
-                _ => "网络错误：" + ex.Message
+                SocketError.ConnectionRefused => XCL2.App.Services.Loc.T("Str_Legacy_304ffa4b243ff1b2", "连接被拒绝，服务器可能已关闭或端口不对。"),
+                SocketError.HostNotFound => XCL2.App.Services.Loc.T("Str_Legacy_4f16f99776481be6", "找不到该地址，请检查域名/IP。"),
+                SocketError.TimedOut => XCL2.App.Services.Loc.T("Str_Legacy_7f02d369b92827fd", "连接超时，请确认服务器在线。"),
+                _ => XCL2.App.Services.Loc.F("Str_Legacy_477fc092dec3941b", "网络错误：{0}", (ex.Message))
             });
         }
         catch (Exception ex) when (ex is IOException or JsonException or ArgumentException or InvalidOperationException)
-        { return Fail("测速失败：" + ex.Message); }
+        { return Fail(XCL2.App.Services.Loc.F("Str_Legacy_311ebf701c277485", "测速失败：{0}", (ex.Message))); }
     }
 
     private static void ExtractPlainText(JsonElement element, StringBuilder output)
@@ -191,12 +191,12 @@ public static class ServerPingService
         var count = 0;
         do
         {
-            if (count == prefix.Length) throw new InvalidDataException("VarInt 数据格式异常（超长）。");
+            if (count == prefix.Length) throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_0de06784487d5c49", "VarInt 数据格式异常（超长）。"));
             await stream.ReadExactlyAsync(prefix.AsMemory(count, 1), ct).ConfigureAwait(false);
         } while ((prefix[count++] & 0x80) != 0);
         using var sizeStream = new MemoryStream(prefix, 0, count);
         var length = ReadVarInt(sizeStream);
-        if (length is <= 0 or > MaximumPacketBytes) throw new InvalidDataException("服务器数据包长度超出允许范围。");
+        if (length is <= 0 or > MaximumPacketBytes) throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_c67b8d4e3a505b64", "服务器数据包长度超出允许范围。"));
         var buffer = new byte[length];
         await stream.ReadExactlyAsync(buffer, ct).ConfigureAwait(false);
         using var packet = new MemoryStream(buffer);
@@ -209,11 +209,11 @@ public static class ServerPingService
         for (var index = 0; index < 5; index++)
         {
             var value = stream.ReadByte();
-            if (value < 0) throw new EndOfStreamException("服务器数据不完整。");
-            if (index == 4 && (value & 0xF0) != 0) throw new InvalidDataException("VarInt 数据溢出。");
+            if (value < 0) throw new EndOfStreamException(XCL2.App.Services.Loc.T("Str_Legacy_b21dad54ccfe6ef4", "服务器数据不完整。"));
+            if (index == 4 && (value & 0xF0) != 0) throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_d2cacdfab04877f4", "VarInt 数据溢出。"));
             result |= (uint)(value & 0x7F) << (index * 7);
             if ((value & 0x80) == 0) return unchecked((int)result);
         }
-        throw new InvalidDataException("VarInt 数据格式异常（超长）。");
+        throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_0de06784487d5c49", "VarInt 数据格式异常（超长）。"));
     }
 }

@@ -20,7 +20,7 @@ public partial class PluginTemplatePromptDialog : OverlayDialogControl
 
     private void BrowseDir_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = "选择生成插件模板的目录" };
+        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_14b190a1dd5e1923", "选择生成插件模板的目录") };
         if (dialog.ShowDialog() == true)
         {
             TargetDirBox.Text = dialog.FolderName;
@@ -36,19 +36,19 @@ public partial class PluginTemplatePromptDialog : OverlayDialogControl
 
         if (string.IsNullOrWhiteSpace(pluginId) || string.IsNullOrWhiteSpace(displayName))
         {
-            ErrorText.Text = "插件 Id 和显示名称都不能为空。";
+            ErrorText.Text = XCL2.App.Services.Loc.T("Str_Legacy_5effb32f8684fc52", "插件 Id 和显示名称都不能为空。");
             return;
         }
         if (string.IsNullOrWhiteSpace(targetDir))
         {
-            ErrorText.Text = "请先选择一个目标目录。";
+            ErrorText.Text = XCL2.App.Services.Loc.T("Str_Legacy_9c0322f19ec2319e", "请先选择一个目标目录。");
             return;
         }
         try
         {
             if (Directory.Exists(targetDir) && Directory.EnumerateFileSystemEntries(targetDir).Any())
             {
-                ErrorText.Text = "目标目录不是空的，换一个空目录（避免覆盖已有文件）。";
+                ErrorText.Text = XCL2.App.Services.Loc.T("Str_Legacy_615a1890d5a44281", "目标目录不是空的，换一个空目录（避免覆盖已有文件）。");
                 return;
             }
 
@@ -58,7 +58,7 @@ public partial class PluginTemplatePromptDialog : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            ErrorText.Text = $"生成失败：{ex.Message}";
+            ErrorText.Text = XCL2.App.Services.Loc.F("Str_Legacy_625ab29594dcdb40", "生成失败：{0}", (ex.Message));
         }
     }
 

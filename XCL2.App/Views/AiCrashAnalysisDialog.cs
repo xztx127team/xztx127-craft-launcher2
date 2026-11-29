@@ -39,7 +39,7 @@ internal sealed class AiCrashAnalysisDialog : UserControl
         };
         _panel.Attach(service, config);
         _panel.CloseRequested += (_, _) => CollapseRequested?.Invoke();
-        _panel.SettingsRequested += (_, _) => ShowSettings();
+        _panel.SettingsRequested += (_, entryPoint) => ShowSettings(entryPoint);
         Content = _panel;
         DrawerEntry = new AiSideDrawer.Entry(sessionTitle, this, ShowSettings);
         Loaded += Dialog_Loaded;
@@ -58,23 +58,30 @@ internal sealed class AiCrashAnalysisDialog : UserControl
         catch (Exception ex)
         {
             ErrorPresenter.LogFallback("打开崩溃 AI 分析失败", ex);
-            if (!_disposed) ToastService.ShowWarning("准备 AI 分析失败：" + ex.Message);
+            if (!_disposed) ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_fbda2ccdf1033dee", "准备 AI 分析失败：{0}", (ex.Message)));
         }
     }
 
-    internal void ShowSettings()
+    internal void ShowSettings() => ShowSettings(EventArgs.Empty);
+
+    private void ShowSettings(EventArgs entryPoint)
     {
-        var settings = new AiAssistantSettingsPanel(_owner.AiAssistantConfig);
+        var settings = new AiAssistantSettingsPanel(_owner.AiAssistantConfig, entryPoint);
         settings.Saved += (_, config) =>
         {
-            _owner.AiAssistantConfig = config;
-            _owner.AiAssistantService.UpdateConfig(config);
-            _owner.PersistAiAssistantConfig();
+            _owner.SaveAiAssistantConfig(config);
             var local = CloneConfig(config);
             local.LastSessionId = _panel.FloatingConfig.LastSessionId;
             _panel.ApplyConfig(local);
         };
         OverlayDialogService.ShowModal(settings);
+    }
+
+    internal void RefreshLocalPreferences(AiAssistantConfig saved)
+    {
+        if (_disposed) return;
+        // Keep this report's independent session, routing, and read-only execution mode.
+        _panel.ApplyLocalAnswerPreferences(saved.TokenSaverMode, saved.PseudoAiMode);
     }
 
     internal async Task DisposeAsync()

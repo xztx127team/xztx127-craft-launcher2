@@ -33,7 +33,9 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
     private string? _lastExpertId;
     private string? _lastManualId;
 
-    public AiAssistantSettingsPanel(AiAssistantConfig currentConfig)
+    public AiAssistantSettingsPanel(AiAssistantConfig currentConfig) : this(currentConfig, EventArgs.Empty) { }
+
+    internal AiAssistantSettingsPanel(AiAssistantConfig currentConfig, EventArgs entryPoint)
     {
         InitializeComponent();
         _currentConfig = currentConfig;
@@ -42,6 +44,22 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         ExtraDirectoriesList.ItemsSource = _extraDirs;
         PersonaPresetList.ItemsSource = AiPersonas.Presets;
         LoadConfig(currentConfig);
+        if (entryPoint is AiUsageSettingsRequest usage)
+        {
+            var model = AiModelIds.FindInCatalog(currentConfig, usage.ModelKey);
+            AccountingModelCombo.SelectedValue = model?.ModelKey;
+            SettingsCategories.SelectedValue = "Models";
+            void RevealUsage(object sender, RoutedEventArgs e)
+            {
+                Loaded -= RevealUsage;
+                RevealSetting("Models", AccountingModelCombo);
+                if (model == null && !string.IsNullOrWhiteSpace(usage.ModelKey))
+                    ToastService.ShowInfo(Loc.T("Str_Legacy_8af9e1861bcfd40c", "没有匹配的模型"));
+            }
+            Loaded += RevealUsage;
+        }
+        _committedFloating = FloatingActivation(currentConfig);
+        InitializeProviderCatalog();
         _savedDraftFingerprint = CreateDraftFingerprint();
         InitializeAutoSave();
         Unloaded += (_, _) => _modelTestCancellation.Cancel();
@@ -72,9 +90,16 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             foreach (var pair in config.ModelAccounting ?? new Dictionary<string, AiModelAccountingConfig>())
                 if (pair.Value != null && !string.IsNullOrWhiteSpace(pair.Key)) _accounting[pair.Key] = pair.Value.Clone();
             AutoSaveSettingsCheck.IsChecked = config.AutoSaveSettings;
+            AutoSaveStatusText.SetResourceReference(TextBlock.TextProperty, config.AutoSaveSettings
+                ? "Str_Legacy_d7d2e33409acb783" : "Str_Legacy_74e629894d408511");
             ApiProtocolCombo.SelectedValue = config.ApiProtocol.ToString();
             EnabledCheck.IsChecked = config.Enabled;
+            CtrlEnterCheck.IsChecked = config.SendWithCtrlEnter;
             FloatingButtonCheck.IsChecked = config.ShowFloatingButton;
+            FloatingBetaOptInCheck.IsChecked = config.FloatingBetaOptIn;
+            FloatingBetaAcknowledgedCheck.IsChecked = config.FloatingBetaAcknowledged;
+            PseudoAiModeCheck.IsChecked = config.PseudoAiMode;
+            RefreshLocalModeOptions();
             SelectWorkMode(config.WorkMode);
             LoadCommandPermissionSettings(config);
             UseCustomKeyCheck.IsChecked = config.UseCustomApiKey;
@@ -164,11 +189,11 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             .GroupBy(x => x.notice)
             .Select(g => g.First())
             .ToList();
-        if (loadedIssues.Count > 0)
+        if (!config.EffectivePseudoAiMode && loadedIssues.Count > 0)
         {
             var body = string.Join("\n\n", loadedIssues.Select(x =>
                 $"“{AiModelIds.GetDisplayName(config, x.id)}”：{x.notice}"));
-            MessageBoxDialog.ShowWarning($"当前配置里有模型已知存在问题，建议尽快更换：\n\n{body}", "模型暂不可用");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_d7fb9f3037cd7c49", "当前配置里有模型已知存在问题，建议尽快更换：\n\n{0}", (body)), XCL2.App.Services.Loc.T("Str_Legacy_6fc3ed6490b1cd77", "模型暂不可用"));
         }
     }
 
@@ -213,7 +238,11 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         foreach (var control in new FrameworkElement[] { WorkingDirectoryBox, BrowseWorkingDirectoryButton,
             ClearWorkingDirectoryButton, ExtraDirectoriesList, AddExtraDirectoryButton, RemoveExtraDirectoryButton,
             FullAccessCheck, AllowShellCommandsCheck, CommandPermissionsExpander, MaxToolActionsBox, MaxSubAgentsBox,
-            PersonaCombo, PersonaPresetList, CustomSystemPromptBox, EnableWebSearchCheck }) control.IsEnabled = !chat;
+            EnableWebSearchCheck }) control.IsEnabled = !chat;
+        // Pure chat can still choose a tone/persona; only tool and filesystem controls are disabled.
+        PersonaCombo.IsEnabled = true;
+        PersonaPresetList.IsEnabled = true;
+        CustomSystemPromptBox.IsEnabled = true;
         AbsoluteAccessCheck.IsEnabled = !chat && FullAccessCheck.IsChecked == true;
         UnrestrictedAccessCheck.IsEnabled = !chat && FullAccessCheck.IsChecked == true && AbsoluteAccessCheck.IsChecked == true;
         SystemControlAccessCheck.IsEnabled = !chat && FullAccessCheck.IsChecked == true
@@ -265,18 +294,15 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
 
     private void TokenSaverCheck_CheckedChanged(object sender, RoutedEventArgs e)
     {
-        // 只负责响应用户点击；实际是否生效仍以 RefreshTokenSaverAvailability 里算出的
-        // "允许打开" 状态为准（勾选框在不允许时本身就是禁用的，点不到）。
+        RefreshLocalModeOptions();
+        if (!_loading && IsLoaded) PersistTokenSaverPreference();
     }
 
     private void RefreshTokenSaverAvailability()
     {
-        bool allowed = UseCustomKeyCheck.IsChecked == true || MixBuiltInApiCheck.IsChecked == true || GetRoutingMode() == AiRoutingMode.Auto;
-        TokenSaverCheck.IsEnabled = allowed;
-        TokenSaverHintText.Text = allowed
-            ? "上下文压缩更激进，遇到官网/百科/下载地址这类固定问答直接本地回答、不请求 API。"
-            : "只在“使用自定义 API key”或“默认路由模式=自动”时可以开启（跟省 token 该目标同一个方向）；" +
-              "手动指定模型/普通档/专家档下不提供该开关。";
+        TokenSaverCheck.IsEnabled = true;
+        TokenSaverHintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_899ea57e7721c8c9", "任何供应商、路由和工作模式都可开启。短问答优先在本地匹配；未命中才请求所选模型，并压缩较早的上下文。");
+        RefreshLocalModeOptions();
     }
 
     private void UpdateCustomApiUi()
@@ -371,7 +397,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         if (string.IsNullOrWhiteSpace(notice)) return;
 
         var displayName = AiModelIds.GetDisplayName(_currentConfig, modelId);
-        MessageBoxDialog.ShowWarning($"“{displayName}”目前已知有问题：\n\n{notice}", "模型暂不可用");
+        MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_93557e4921951cce", "“{0}”目前已知有问题：\n\n{1}", (displayName), (notice)), XCL2.App.Services.Loc.T("Str_Legacy_6fc3ed6490b1cd77", "模型暂不可用"));
     }
 
     /// <summary>三个模型下拉框里只要有一个选中了带独立条款的模型，或者选中了目前已知有问题
@@ -406,14 +432,14 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
     {
         if (!TryNormalizeModelId(CustomModelIdBox.Text, out var id, out var modelIdError))
         {
-            ShowSettingsWarning(modelIdError, "AI 模型");
+            ShowSettingsWarning(modelIdError, XCL2.App.Services.Loc.T("Str_Legacy_d43bc975dfa7c601", "AI 模型"));
             return false;
         }
 
         var name = CustomModelNameBox.Text.Trim();
         if (name.Length == 0)
         {
-            ShowSettingsWarning("请填写模型显示名称。显示名称只用于界面，真正提交给 API 的是左侧模型 ID。", "AI 模型");
+            ShowSettingsWarning(XCL2.App.Services.Loc.T("Str_Legacy_58ce250ef1a25657", "请填写模型显示名称。显示名称只用于界面，真正提交给 API 的是左侧模型 ID。"), XCL2.App.Services.Loc.T("Str_Legacy_d43bc975dfa7c601", "AI 模型"));
             return false;
         }
 
@@ -427,7 +453,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         {
             if (!TryNormalizeBaseUrl(providerBaseUrlRaw, out var normalizedProviderUrl))
             {
-                ShowSettingsWarning("该模型单独填写的供应商地址无效。请填写 http/https Base URL，或取消独立接口选项以使用所选接口。", "AI 模型");
+                ShowSettingsWarning(XCL2.App.Services.Loc.T("Str_Legacy_0903cb5daf14a925", "该模型单独填写的供应商地址无效。请填写 http/https Base URL，或取消独立接口选项以使用所选接口。"), XCL2.App.Services.Loc.T("Str_Legacy_d43bc975dfa7c601", "AI 模型"));
                 return false;
             }
             providerBaseUrl = normalizedProviderUrl;
@@ -492,28 +518,28 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
 
         if (normalized.Length == 0)
         {
-            error = "请填写模型 ID。模型 ID 是 API 文档里的 model 值，不是显示名称。";
+            error = XCL2.App.Services.Loc.T("Str_Legacy_90fe743a33e5bc9f", "请填写模型 ID。模型 ID 是 API 文档里的 model 值，不是显示名称。");
             return false;
         }
         if (normalized.Length > 200)
         {
-            error = "模型 ID 过长，请检查是否误把整段 URL、JSON 或说明文字粘贴到了模型 ID。";
+            error = XCL2.App.Services.Loc.T("Str_Legacy_cc155735cae40fef", "模型 ID 过长，请检查是否误把整段 URL、JSON 或说明文字粘贴到了模型 ID。");
             return false;
         }
         if (normalized.Any(char.IsWhiteSpace))
         {
-            error = "模型 ID 中不能包含空格或换行。请填写 API 实际要求的 model 值，例如 openai/gpt-4.1-mini；显示名称可以包含空格。";
+            error = XCL2.App.Services.Loc.T("Str_Legacy_39eda6ebfe4e9f35", "模型 ID 中不能包含空格或换行。请填写 API 实际要求的 model 值，例如 openai/gpt-4.1-mini；显示名称可以包含空格。");
             return false;
         }
         if (Uri.TryCreate(normalized, UriKind.Absolute, out var modelUri) &&
             (modelUri.Scheme == Uri.UriSchemeHttp || modelUri.Scheme == Uri.UriSchemeHttps))
         {
-            error = "这里要填模型 ID，不是模型接口 URL。接口地址请填写在上方 Base URL。";
+            error = XCL2.App.Services.Loc.T("Str_Legacy_9f60287024f763b9", "这里要填模型 ID，不是模型接口 URL。接口地址请填写在上方 Base URL。");
             return false;
         }
         if (normalized.IndexOfAny(new[] { '{', '}', '[', ']', '\r', '\n' }) >= 0)
         {
-            error = "模型 ID 看起来像 JSON/数组内容。请只填写 API 的 model 字符串。";
+            error = XCL2.App.Services.Loc.T("Str_Legacy_3e54050c616072f3", "模型 ID 看起来像 JSON/数组内容。请只填写 API 的 model 字符串。");
             return false;
         }
         return true;
@@ -576,14 +602,14 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         var existing = CustomSystemPromptBox.Text?.Trim() ?? "";
         if (existing.Length > 0 && !string.Equals(existing, text, StringComparison.Ordinal))
         {
-            if (!MessageBoxDialog.ShowConfirm("输入框里已经有内容了，填入预设会覆盖它。确定要覆盖吗？", "填入预设"))
+            if (!MessageBoxDialog.ShowConfirm(XCL2.App.Services.Loc.T("Str_Legacy_58be5480abf6e26e", "输入框里已经有内容了，填入预设会覆盖它。确定要覆盖吗？"), XCL2.App.Services.Loc.T("Str_Legacy_ef34ad711333c49e", "填入预设")))
                 return;
         }
 
         CustomSystemPromptBox.Text = text;
         CustomSystemPromptBox.Focus();
         CustomSystemPromptBox.CaretIndex = text.Length;
-        ToastService.ShowSuccess($"已填入“{AiPersonas.Get(presetId).DisplayName}”预设，可以直接修改");
+        ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_574b160cfbd5d63d", "已填入“{0}”预设，可以直接修改", (AiPersonas.Get(presetId).DisplayName)));
     }
 
     /// <summary>从供应商接口自动拉取全部模型并合并进自定义模型表。
@@ -662,7 +688,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         ModelOutputTokensBox.Text = settings.MaxOutputTokens > 0 ? settings.MaxOutputTokens.ToString() : "";
         ModelTokenQuotaBox.Text = settings.TokenQuota?.ToString(culture) ?? "";
         ModelBudgetBox.Text = settings.BudgetUsd?.ToString(culture) ?? "";
-        ModelUsageText.Text = $"本地累计：{settings.UsedRequests:N0} 次请求 · {settings.UsedTokens:N0} token{(settings.UsageIncludesEstimates ? "（含估算）" : "")} · 估算费用 ${settings.SpentUsd:0.######}";
+        ModelUsageText.Text = XCL2.App.Services.Loc.F("Str_Legacy_04adab13505e4d16", "本地累计：{0:N0} 次请求 · {1:N0} token{2} · 估算费用 ${3:0.######}", (settings.UsedRequests), (settings.UsedTokens), ((settings.UsageIncludesEstimates ? "（含估算）" : "")), (settings.SpentUsd));
         var wasRefreshing = _refreshingAccounting;
         _refreshingAccounting = true;
         try
@@ -701,7 +727,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
     {
         var dialog = new XCL2.App.Services.CompatibleFolderDialog
         {
-            Title = "选择 AI 助手工作目录"
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_43e3967ed260ce26", "选择 AI 助手工作目录")
         };
         if (Directory.Exists(WorkingDirectoryBox.Text))
             dialog.InitialDirectory = WorkingDirectoryBox.Text;
@@ -711,7 +737,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
 
     private void AddExtraDirectory_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = "添加 AI 可访问的目录" };
+        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_845d7b0cd583a5d9", "添加 AI 可访问的目录") };
         if (dialog.ShowDialog() != true) return;
         var dir = dialog.FolderName;
         if (string.IsNullOrWhiteSpace(dir)) return;
@@ -733,18 +759,13 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         using var pause = SuspendAutoSave();
 
         var first = MessageBoxDialog.ShowConfirm(
-            "你正在开启【完全访问】。\n\n开启后，AI 助手可以请求读取、列出甚至写入这台电脑上任意位置的文件，" +
-            "包括你的文档、桌面、下载目录等个人文件。\n\n文件内容会发送给 AI 服务（使用自定义 API 时发送到你配置的服务商）。" +
-            "请只在你信任当前所用模型与服务的情况下开启。\n\n是否继续？",
-            "系统提示 1/2：完全访问");
+            XCL2.App.Services.Loc.T("Str_Legacy_e77d057c2dfb50aa", "你正在开启【完全访问】。\n\n开启后，AI 助手可以请求读取、列出甚至写入这台电脑上任意位置的文件，包括你的文档、桌面、下载目录等个人文件。\n\n文件内容会发送给 AI 服务（使用自定义 API 时发送到你配置的服务商）。请只在你信任当前所用模型与服务的情况下开启。\n\n是否继续？"),
+            XCL2.App.Services.Loc.T("Str_Legacy_041883ebbc766a2d", "系统提示 1/2：完全访问"));
         if (!first) { RevertFullAccessCheck(); return; }
 
         var second = MessageBoxDialog.ShowDangerConfirm(
-            "最后确认（2/2）：\n\n· AI 可能误解指令，错误地覆盖或修改文件，且无法撤销；\n" +
-            "· 读取、列出文件不再逐次询问（会记入启动器日志）；每次写入仍会弹窗询问你，请认真看清路径再同意；\n" +
-            "· 系统目录（Windows、Program Files、ProgramData）始终禁止写入；\n" +
-            "· 你可以随时回到这里取消勾选以关闭完全访问。\n\n确定要开启完全访问吗？",
-            "系统提示 2/2：确认开启完全访问", "取消", "确认开启");
+            XCL2.App.Services.Loc.T("Str_Legacy_205a4c634908504b", "最后确认（2/2）：\n\n· AI 可能误解指令，错误地覆盖或修改文件，且无法撤销；\n· 读取、列出文件不再逐次询问（会记入启动器日志）；每次写入仍会弹窗询问你，请认真看清路径再同意；\n· 系统目录（Windows、Program Files、ProgramData）始终禁止写入；\n· 你可以随时回到这里取消勾选以关闭完全访问。\n\n确定要开启完全访问吗？"),
+            XCL2.App.Services.Loc.T("Str_Legacy_396cc0539b87391b", "系统提示 2/2：确认开启完全访问"), XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), XCL2.App.Services.Loc.T("Str_Legacy_0faaf28c4032365e", "确认开启"));
         if (!second) { RevertFullAccessCheck(); return; }
 
         AbsoluteAccessCheck.IsEnabled = true;
@@ -768,17 +789,13 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         using var pause = SuspendAutoSave();
 
         var first = MessageBoxDialog.ShowConfirm(
-            "你正在开启【绝对访问】。\n\n开启后，AI 助手对电脑文件的列出、读取和写入将【不再弹出任何确认】，直接静默执行。\n\n" +
-            "这意味着：AI 一旦误解指令、或被文件里夹带的恶意文字诱导，就可能在你毫不知情的情况下覆盖、改坏你的文件，" +
-            "或把私人文件内容发给 AI 服务。\n\n是否继续？",
-            "系统提示 1/2：绝对访问");
+            XCL2.App.Services.Loc.T("Str_Legacy_c37488e4fd7be08e", "你正在开启【绝对访问】。\n\n开启后，AI 助手对电脑文件的列出、读取和写入将【不再弹出任何确认】，直接静默执行。\n\n这意味着：AI 一旦误解指令、或被文件里夹带的恶意文字诱导，就可能在你毫不知情的情况下覆盖、改坏你的文件，或把私人文件内容发给 AI 服务。\n\n是否继续？"),
+            XCL2.App.Services.Loc.T("Str_Legacy_8d1a5110159b43bc", "系统提示 1/2：绝对访问"));
         if (!first) { RevertAbsoluteAccessCheck(); return; }
 
         var second = MessageBoxDialog.ShowConfirm(
-            "最后确认（2/2）：\n\n· 每一次操作都会记入启动器日志（前缀「[AI 绝对访问]」），事后可以在日志页查看；\n" +
-            "· 系统目录始终禁止写入；启动器自己的配置/账户目录仍会弹窗确认；\n" +
-            "· 重要文件请先自己备份；\n· 可随时取消勾选恢复为逐次确认。\n\n确定要开启绝对访问吗？",
-            "系统提示 2/2：确认开启绝对访问");
+            XCL2.App.Services.Loc.T("Str_Legacy_b98b8e11aead1f3c", "最后确认（2/2）：\n\n· 每一次操作都会记入启动器日志（前缀「[AI 绝对访问]」），事后可以在日志页查看；\n· 系统目录始终禁止写入；启动器自己的配置/账户目录仍会弹窗确认；\n· 重要文件请先自己备份；\n· 可随时取消勾选恢复为逐次确认。\n\n确定要开启绝对访问吗？"),
+            XCL2.App.Services.Loc.T("Str_Legacy_85c2a51034aba6eb", "系统提示 2/2：确认开启绝对访问"));
         if (!second) { RevertAbsoluteAccessCheck(); return; }
 
         UnrestrictedAccessCheck.IsEnabled = true;
@@ -800,19 +817,13 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         using var pause = SuspendAutoSave();
 
         var first = MessageBoxDialog.ShowDangerConfirm(
-            "你正在开启【完全绝对访问】——这是最高风险级别。\n\n若已允许 Shell 命令，也不再逐次弹出 Shell 确认窗口；仍记录执行日志并可停止。\n\n开启后，AI 助手可以不经任何确认，直接读取、修改、覆盖这台电脑上的【所有文件】，" +
-            "包括：\n· 应用安装文件（Program Files、ProgramData 及其他软件的安装目录）；\n· Windows 系统文件（Windows、System32 等）；\n" +
-            "· 启动器自己的配置与账户数据（含 API 密钥、登录令牌）。\n\n" +
-            "AI 一旦误解指令、或被文件里夹带的恶意文字诱导，就可能破坏系统或软件、导致电脑无法启动，或把敏感内容发给 AI 服务，且很可能无法恢复。\n\n是否继续？",
-            "危险操作 1/2：完全绝对访问", "取消", "我了解，继续");
+            XCL2.App.Services.Loc.T("Str_Legacy_ab46a2556b93d0dc", "你正在开启【完全绝对访问】——这是最高风险级别。\n\n若已允许 Shell 命令，也不再逐次弹出 Shell 确认窗口；仍记录执行日志并可停止。\n\n开启后，AI 助手可以不经任何确认，直接读取、修改、覆盖这台电脑上的【所有文件】，包括：\n· 应用安装文件（Program Files、ProgramData 及其他软件的安装目录）；\n· Windows 系统文件（Windows、System32 等）；\n· 启动器自己的配置与账户数据（含 API 密钥、登录令牌）。\n\nAI 一旦误解指令、或被文件里夹带的恶意文字诱导，就可能破坏系统或软件、导致电脑无法启动，或把敏感内容发给 AI 服务，且很可能无法恢复。\n\n是否继续？"),
+            XCL2.App.Services.Loc.T("Str_Legacy_f33f82797aad95f4", "危险操作 1/2：完全绝对访问"), XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), XCL2.App.Services.Loc.T("Str_Legacy_2d5cdb3fdd1bd9c7", "我了解，继续"));
         if (!first) { RevertUnrestrictedAccessCheck(); return; }
 
         var second = MessageBoxDialog.ShowDangerConfirm(
-            "最后确认（2/2）——此操作极度危险：\n\n· 所有路径保护将被取消，AI 的任何读写都不会再有弹窗；\n" +
-            "· 修改或删除系统文件、程序文件可能让 Windows 或软件无法运行，需要重装系统才能恢复；\n" +
-            "· 每一次操作仍会记入启动器日志（前缀「[AI 绝对访问]」），但记录不能撤销已造成的破坏；\n" +
-            "· 请务必先备份重要数据，并只在你完全信任当前模型与服务的情况下使用；\n· 可随时取消勾选恢复保护。\n\n确定要开启完全绝对访问吗？",
-            "危险操作 2/2：确认开启完全绝对访问", "取消", "确认开启");
+            XCL2.App.Services.Loc.T("Str_Legacy_44367363cb4ef3cb", "最后确认（2/2）——此操作极度危险：\n\n· 所有路径保护将被取消，AI 的任何读写都不会再有弹窗；\n· 修改或删除系统文件、程序文件可能让 Windows 或软件无法运行，需要重装系统才能恢复；\n· 每一次操作仍会记入启动器日志（前缀「[AI 绝对访问]」），但记录不能撤销已造成的破坏；\n· 请务必先备份重要数据，并只在你完全信任当前模型与服务的情况下使用；\n· 可随时取消勾选恢复保护。\n\n确定要开启完全绝对访问吗？"),
+            XCL2.App.Services.Loc.T("Str_Legacy_85557814d699fa08", "危险操作 2/2：确认开启完全绝对访问"), XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), XCL2.App.Services.Loc.T("Str_Legacy_0faaf28c4032365e", "确认开启"));
         if (!second) { RevertUnrestrictedAccessCheck(); return; }
 
         SystemControlAccessCheck.IsEnabled = true;
@@ -832,23 +843,18 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         using var pause = SuspendAutoSave();
 
         var first = MessageBoxDialog.ShowDangerConfirm(
-            "你正在开启【彻底完全访问】——这是最高危的级别。\n\n开启后，AI 助手可以：\n· 直接修改 Windows 注册表（包括开机启动项、系统与软件配置）；\n" +
-            "· 通过 PowerShell / cmd 执行任意命令：删除文件与目录、结束进程、修改系统设置、安装或卸载软件、改动网络与防火墙、创建或删除用户等；\n" +
-            "· 以上全部不再有任何弹窗确认。\n\n是否继续？",
-            "危险操作 1/3：彻底完全访问", "取消", "我了解，继续");
+            XCL2.App.Services.Loc.T("Str_Legacy_fa6bf15ae7a02aa0", "你正在开启【彻底完全访问】——这是最高危的级别。\n\n开启后，AI 助手可以：\n· 直接修改 Windows 注册表（包括开机启动项、系统与软件配置）；\n· 通过 PowerShell / cmd 执行任意命令：删除文件与目录、结束进程、修改系统设置、安装或卸载软件、改动网络与防火墙、创建或删除用户等；\n· 以上全部不再有任何弹窗确认。\n\n是否继续？"),
+            XCL2.App.Services.Loc.T("Str_Legacy_e4e03e1a14963217", "危险操作 1/3：彻底完全访问"), XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), XCL2.App.Services.Loc.T("Str_Legacy_2d5cdb3fdd1bd9c7", "我了解，继续"));
         if (!first) { RevertSystemControlAccessCheck(); return; }
 
         var second = MessageBoxDialog.ShowDangerConfirm(
-            "第二次警告（2/3）：\n\n· AI 一旦误解指令，或被网页、文件、日志里夹带的恶意文字诱导，就可能执行破坏性命令；\n" +
-            "· 错误的注册表或系统命令可能让 Windows 无法启动、数据永久丢失，甚至需要重装系统；\n" +
-            "· 启动器无法替你判断某条命令是否安全，也无法撤销已经执行的命令；\n· 如果你不是非常清楚自己在做什么，请不要开启。\n\n仍要继续吗？",
-            "危险操作 2/3：彻底完全访问", "取消", "继续");
+            XCL2.App.Services.Loc.T("Str_Legacy_d675461d242ee94a", "第二次警告（2/3）：\n\n· AI 一旦误解指令，或被网页、文件、日志里夹带的恶意文字诱导，就可能执行破坏性命令；\n· 错误的注册表或系统命令可能让 Windows 无法启动、数据永久丢失，甚至需要重装系统；\n· 启动器无法替你判断某条命令是否安全，也无法撤销已经执行的命令；\n· 如果你不是非常清楚自己在做什么，请不要开启。\n\n仍要继续吗？"),
+            XCL2.App.Services.Loc.T("Str_Legacy_5663d772829fc2c0", "危险操作 2/3：彻底完全访问"), XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), XCL2.App.Services.Loc.T("Str_Legacy_e8cb0362837f8d37", "继续"));
         if (!second) { RevertSystemControlAccessCheck(); return; }
 
         var third = MessageBoxDialog.ShowDangerConfirm(
-            "最后确认（3/3）——此操作极度危险：\n\n· 每一次注册表修改和命令执行都会记入启动器日志（前缀「[AI 彻底完全访问]」），但记录不能撤销已造成的破坏；\n" +
-            "· 请务必先备份重要数据、创建系统还原点；\n· 只在你完全信任当前模型与服务时使用；\n· 可随时取消勾选立即关闭该能力。\n\n确定要开启彻底完全访问吗？",
-            "危险操作 3/3：确认开启彻底完全访问", "取消", "确认开启");
+            XCL2.App.Services.Loc.T("Str_Legacy_003e242b9f200b4c", "最后确认（3/3）——此操作极度危险：\n\n· 每一次注册表修改和命令执行都会记入启动器日志（前缀「[AI 彻底完全访问]」），但记录不能撤销已造成的破坏；\n· 请务必先备份重要数据、创建系统还原点；\n· 只在你完全信任当前模型与服务时使用；\n· 可随时取消勾选立即关闭该能力。\n\n确定要开启彻底完全访问吗？"),
+            XCL2.App.Services.Loc.T("Str_Legacy_5e4831c0528e86c3", "危险操作 3/3：确认开启彻底完全访问"), XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), XCL2.App.Services.Loc.T("Str_Legacy_0faaf28c4032365e", "确认开启"));
         if (!third) { RevertSystemControlAccessCheck(); return; }
 
         // All three highest-access confirmations succeeded. This capability is already
@@ -940,19 +946,20 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         bool custom = UseCustomKeyCheck.IsChecked == true;
 
         CommitPendingKeys();
-        if (custom || MixBuiltInApiCheck.IsChecked == true)
+        bool localOnly = TokenSaverCheck.IsChecked == true && PseudoAiModeCheck.IsChecked == true;
+        if (!localOnly && (custom || MixBuiltInApiCheck.IsChecked == true))
         {
             if (!ValidateApiConfiguration()) return false;
             if (_customModels.Count == 0 && MixBuiltInApiCheck.IsChecked != true)
             {
-                ShowSettingsWarning("请为已启用接口拉取或添加至少一个模型。", "AI 设置");
+                ShowSettingsWarning(XCL2.App.Services.Loc.T("Str_Legacy_cc77e7b4267ae1a3", "请为已启用接口拉取或添加至少一个模型。"), XCL2.App.Services.Loc.T("Str_Legacy_5b434afc9963ffb3", "AI 设置"));
                 return false;
             }
             foreach (var model in _customModels)
             {
                 if (!TryNormalizeModelId(model.Id, out var normalizedId, out var modelIdError))
                 {
-                    ShowSettingsWarning($"模型“{model.DisplayName}”配置有误：{modelIdError}", "AI 设置");
+                    ShowSettingsWarning(XCL2.App.Services.Loc.F("Str_Legacy_d76e6d7f236d6004", "模型“{0}”配置有误：{1}", (model.DisplayName), (modelIdError)), XCL2.App.Services.Loc.T("Str_Legacy_5b434afc9963ffb3", "AI 设置"));
                     return false;
                 }
                 model.Id = normalizedId;
@@ -960,9 +967,9 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         }
 
         var catalog = CurrentCatalog();
-        if (catalog.Count == 0)
+        if (!localOnly && catalog.Count == 0)
         {
-            ShowSettingsWarning("当前没有可用模型。", "AI 设置");
+            ShowSettingsWarning(XCL2.App.Services.Loc.T("Str_Legacy_73f9493d9272d38d", "当前没有可用模型。"), XCL2.App.Services.Loc.T("Str_Legacy_5b434afc9963ffb3", "AI 设置"));
             return false;
         }
 
@@ -970,21 +977,21 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         {
             if (combo.SelectedValue is string id && catalog.Any(m => string.Equals(m.ModelKey, id, StringComparison.OrdinalIgnoreCase)))
                 return id;
-            return catalog.FirstOrDefault(m => m.Id == fallback)?.ModelKey ?? catalog[0].ModelKey;
+            return catalog.FirstOrDefault(m => m.Id == fallback)?.ModelKey ?? catalog.FirstOrDefault()?.ModelKey ?? fallback;
         }
 
         var workingDirectory = WorkingDirectoryBox.Text.Trim();
-        if (GetWorkMode() != AiWorkMode.Chat && workingDirectory.Length > 0)
+        if (!localOnly && GetWorkMode() != AiWorkMode.Chat && workingDirectory.Length > 0)
         {
             try { workingDirectory = Path.GetFullPath(workingDirectory); }
             catch
             {
-                ShowSettingsWarning("工作目录路径无效，请重新选择。", "AI 设置");
+                ShowSettingsWarning(XCL2.App.Services.Loc.T("Str_Legacy_5997790e830c042d", "工作目录路径无效，请重新选择。"), XCL2.App.Services.Loc.T("Str_Legacy_5b434afc9963ffb3", "AI 设置"));
                 return false;
             }
             if (!Directory.Exists(workingDirectory))
             {
-                ShowSettingsWarning("工作目录不存在。请先创建目录，或点击“选择目录”选择一个现有目录。", "AI 设置");
+                ShowSettingsWarning(XCL2.App.Services.Loc.T("Str_Legacy_58510bfbde9ca739", "工作目录不存在。请先创建目录，或点击“选择目录”选择一个现有目录。"), XCL2.App.Services.Loc.T("Str_Legacy_5b434afc9963ffb3", "AI 设置"));
                 return false;
             }
         }
@@ -993,6 +1000,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         var result = new AiAssistantConfig
         {
             AutoSaveSettings = AutoSaveSettingsCheck.IsChecked == true,
+            SendWithCtrlEnter = CtrlEnterCheck.IsChecked == true,
             ApiProtocol = SelectedApiProtocol,
             Enabled = EnabledCheck.IsChecked == true,
             WorkMode = GetWorkMode(),
@@ -1020,6 +1028,9 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             ModelTierOverrides = new Dictionary<string, AiModelTier>(_tierOverrides, StringComparer.OrdinalIgnoreCase),
             CompressionTokenThreshold = threshold >= 2000 ? threshold : 18000,
             ShowFloatingButton = FloatingButtonCheck.IsChecked == true,
+            FloatingBetaOptIn = FloatingBetaOptInCheck.IsChecked == true,
+            FloatingBetaAcknowledged = FloatingBetaAcknowledgedCheck.IsChecked == true,
+            PseudoAiMode = PseudoAiModeCheck.IsChecked == true,
             AllowCrashLogReading = AllowCrashLogCheck.IsChecked == true,
             ClearHistoryOnGuestSessionEnd = ClearGuestHistoryCheck.IsChecked == true,
             PrewarmSystemPromptOnOpen = PrewarmOnOpenCheck.IsChecked == true,
@@ -1041,6 +1052,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             LongWaitHintSeconds = ReadInteger(LongWaitHintSecondsBox.Text, 45, 0, 86400),
             LongWaitDescription = LongWaitDescriptionBox.Text ?? "",
             ModelAccounting = SnapshotAccounting(),
+            ToolPreferences = AiToolPreferences.Copy(ConfigService.Active?.Config.AiAssistant ?? _currentConfig),
             ModelRequestProfiles = _requestProfiles.ToDictionary(p => p.Key, p => p.Value.Clone()),
             DiagnosticModelKey = _diagnosticModelKey,
             DisableSettingsSearchHint = _disableSearchHint,
@@ -1055,7 +1067,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             AgentAnimationProfile = GetAgentAnimationProfile(),
             EnableDeepThinking = GetReasoningLevel() is not (AiReasoningLevel.Off or AiReasoningLevel.Fast),
             EnableWebSearch = EnableWebSearchCheck.IsChecked == true,
-            TokenSaverMode = TokenSaverCheck.IsEnabled && TokenSaverCheck.IsChecked == true,
+            TokenSaverMode = TokenSaverCheck.IsChecked == true,
             // Consent is managed by the launcher, not by this settings draft. Another settings
             // window may have revoked it since this editor was opened.
             AcceptedTermsVersion = ConfigService.Active?.Config.AiAssistant.AcceptedTermsVersion ?? _currentConfig.AcceptedTermsVersion,
@@ -1063,6 +1075,11 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             PanelWasOpen = _currentConfig.PanelWasOpen,
             LastSessionId = _currentConfig.LastSessionId
         };
+
+        var floating = ResolveFloating(ConfigService.Active?.Config.AiAssistant ?? _currentConfig);
+        result.ShowFloatingButton = floating.Visible;
+        result.FloatingBetaOptIn = floating.OptIn;
+        result.FloatingBetaAcknowledged = floating.Acknowledged;
 
         var applyAgentProfile = result.WorkMode == AiWorkMode.Agent
             && (_currentConfig.WorkMode != AiWorkMode.Agent || _currentConfig.AgentAnimationProfile != result.AgentAnimationProfile);
@@ -1076,13 +1093,14 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         catch
         {
             // Keep the draft open when persistence fails; exception text may contain credentials.
-            ShowSettingsWarning("保存 AI 助手设置失败，请检查配置目录是否可写后重试。当前编辑内容仍保留。", "AI 设置");
+            ShowSettingsWarning(XCL2.App.Services.Loc.T("Str_Legacy_3e4d31fd2a15d393", "保存 AI 助手设置失败，请检查配置目录是否可写后重试。当前编辑内容仍保留。"), XCL2.App.Services.Loc.T("Str_Legacy_5b434afc9963ffb3", "AI 设置"));
             return false;
         }
         _currentConfig = result;
+        AcceptFloating(result);
         _resetUsageModelKeys.Clear();
         _savedDraftFingerprint = CreateDraftFingerprint();
-        AutoSaveStatusText.Text = "已保存 " + DateTime.Now.ToString("HH:mm:ss");
+        AutoSaveStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_e82b55e7eb2acf69", "已保存 {0}", (DateTime.Now.ToString("HH:mm:ss")));
         if (closeAfterSave)
         {
             _closeApproved = true;
@@ -1118,13 +1136,13 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
     {
         if (string.IsNullOrWhiteSpace(modelId))
         {
-            MessageBoxDialog.ShowWarning("请先选择一个模型。", "测试模型");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_da3c67cfa51b46db", "请先选择一个模型。"), XCL2.App.Services.Loc.T("Str_Legacy_f2f0ce960fb59f1d", "测试模型"));
             return;
         }
 
         var originalContent = triggerButton.Content;
         triggerButton.IsEnabled = false;
-        triggerButton.Content = "测试中…";
+        triggerButton.Content = XCL2.App.Services.Loc.T("Str_Legacy_b3f61119d94c66e9", "测试中…");
         try
         {
             var draftConfig = BuildDraftConfigForTest();
@@ -1134,12 +1152,12 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             if (token.IsCancellationRequested || !IsLoaded) return;
 
             var displayName = AiModelIds.GetDisplayName(draftConfig, modelId);
-            await ShowModelTestResultAsync(message, $"“{displayName}” 测试{(ok ? "通过" : "失败")}", ok);
+            await ShowModelTestResultAsync(message, XCL2.App.Services.Loc.F("Str_Legacy_6cc3bfe7d0b3c701", "“{0}” 测试{1}", (displayName), ((ok ? "通过" : "失败"))), ok);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (IsLoaded) await ShowModelTestResultAsync(ex.Message, "测试模型", false);
+            if (IsLoaded) await ShowModelTestResultAsync(ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_f2f0ce960fb59f1d", "测试模型"), false);
         }
         finally
         {
@@ -1185,6 +1203,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             LongWaitHintSeconds = ReadInteger(LongWaitHintSecondsBox.Text, 45, 0, 86400),
             LongWaitDescription = LongWaitDescriptionBox.Text ?? "",
             ModelAccounting = SnapshotAccounting(),
+            ToolPreferences = AiToolPreferences.Copy(ConfigService.Active?.Config.AiAssistant ?? _currentConfig),
             ModelRequestProfiles = _requestProfiles.ToDictionary(p => p.Key, p => p.Value.Clone()),
             DiagnosticModelKey = _diagnosticModelKey,
             DisableSettingsSearchHint = _disableSearchHint,
@@ -1212,10 +1231,14 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
         return new AiAssistantConfig
         {
             AutoSaveSettings = AutoSaveSettingsCheck.IsChecked == true,
+            SendWithCtrlEnter = CtrlEnterCheck.IsChecked == true,
             ApiProtocol = SelectedApiProtocol,
             Enabled = EnabledCheck.IsChecked == true,
             WorkMode = GetWorkMode(),
             ShowFloatingButton = FloatingButtonCheck.IsChecked == true,
+            FloatingBetaOptIn = FloatingBetaOptInCheck.IsChecked == true,
+            FloatingBetaAcknowledged = FloatingBetaAcknowledgedCheck.IsChecked == true,
+            PseudoAiMode = PseudoAiModeCheck.IsChecked == true,
             UseCustomApiKey = UseCustomKeyCheck.IsChecked == true,
             BaseUrl = BaseUrlBox.Text?.Trim() ?? "",
             ApiKey = ApiKeyBox.Password ?? "",
@@ -1260,6 +1283,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             LongWaitHintSeconds = ReadInteger(LongWaitHintSecondsBox.Text, 45, 0, 86400),
             LongWaitDescription = LongWaitDescriptionBox.Text ?? "",
             ModelAccounting = SnapshotAccounting(),
+            ToolPreferences = AiToolPreferences.Copy(ConfigService.Active?.Config.AiAssistant ?? _currentConfig),
             ModelRequestProfiles = _requestProfiles.ToDictionary(p => p.Key, p => p.Value.Clone()),
             DiagnosticModelKey = _diagnosticModelKey,
             DisableSettingsSearchHint = _disableSearchHint,
@@ -1274,7 +1298,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             AgentAnimationProfile = GetAgentAnimationProfile(),
             EnableDeepThinking = GetReasoningLevel() is not (AiReasoningLevel.Off or AiReasoningLevel.Fast),
             EnableWebSearch = EnableWebSearchCheck.IsChecked == true,
-            TokenSaverMode = TokenSaverCheck.IsEnabled && TokenSaverCheck.IsChecked == true,
+            TokenSaverMode = TokenSaverCheck.IsChecked == true,
             AcceptedTermsVersion = ConfigService.Active?.Config.AiAssistant.AcceptedTermsVersion ?? _currentConfig.AcceptedTermsVersion,
             PanelWidth = _currentConfig.PanelWidth,
             PanelWasOpen = _currentConfig.PanelWasOpen,
@@ -1293,8 +1317,8 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
     {
         var dialog = new OpenFileDialog
         {
-            Title = "导入 AI 助手配置",
-            Filter = "JSON 文件|*.json|所有文件|*.*"
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_f6f87f7be512980f", "导入 AI 助手配置"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_ff1427c00dea7763", "JSON 文件|*.json|所有文件|*.*")
         };
         if (dialog.ShowDialog() != true) return;
 
@@ -1314,6 +1338,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             int? GetInt(string key) =>
                 root.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
 
+            if (GetBool(nameof(AiAssistantConfig.SendWithCtrlEnter)) is bool ctrlEnter) config.SendWithCtrlEnter = ctrlEnter;
             if (GetBool("自动保存配置") is bool autoSave) config.AutoSaveSettings = autoSave;
             if (GetStr("接口格式") is string protocolText && Enum.TryParse<AiApiProtocol>(protocolText, true, out var protocol) && Enum.IsDefined(protocol)) config.ApiProtocol = protocol;
             if (GetBool("启用AI助手") is bool enabled) config.Enabled = enabled;
@@ -1371,6 +1396,9 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             if (GetBool("允许崩溃日志分析") is bool crashLog) config.AllowCrashLogReading = crashLog;
             if (GetBool("访客会话结束清空历史") is bool clearGuest) config.ClearHistoryOnGuestSessionEnd = clearGuest;
             if (GetBool("打开页面预热提示词") is bool prewarm) config.PrewarmSystemPromptOnOpen = prewarm;
+            if (GetBool("伪AI模式") is bool pseudo) config.PseudoAiMode = pseudo;
+            if (GetBool("悬浮球BATE试用") is bool beta) config.FloatingBetaOptIn = beta;
+            if (GetBool("悬浮球BATE知悉") is bool acknowledged) config.FloatingBetaAcknowledged = acknowledged;
             if (GetStr("AI人格") is string personaId) config.PersonaId = AiPersonas.Get(personaId).Id;
             if (GetStr("自定义系统提示词") is string customPrompt) config.CustomSystemPrompt = customPrompt;
             if (GetBool("省Token模式") is bool tokenSaver) config.TokenSaverMode = tokenSaver;
@@ -1430,12 +1458,12 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             LoadConfig(config);
 
             ToastService.ShowSuccess(hadCredentials
-                ? "已导入配置（含模型/密钥/接口信息），检查无误后记得点“保存”。"
-                : "已导入配置（不含模型/密钥/接口信息，沿用当前已填写的那份），检查无误后记得点“保存”。");
+                ? XCL2.App.Services.Loc.T("Str_Legacy_61a171d8bb8c3343", "已导入配置（含模型/密钥/接口信息），检查无误后记得点“保存”。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_fe6419a53704d936", "已导入配置（不含模型/密钥/接口信息，沿用当前已填写的那份），检查无误后记得点“保存”。"));
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"导入失败：{ex.Message}\n\n请确认选择的是本设置页“导出配置 JSON”生成的文件。", "导入配置");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_fe7fb6fb60a31050", "导入失败：{0}\n\n请确认选择的是本设置页“导出配置 JSON”生成的文件。", (ex.Message)), XCL2.App.Services.Loc.T("Str_Legacy_05ff00c844aa4fa0", "导入配置"));
         }
     }
 
@@ -1449,13 +1477,11 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
     private void ExportConfig_Click(object sender, RoutedEventArgs e)
     {
         var choice = MessageBoxDialog.ShowThreeChoice(
-            "导出的配置里是否包含当前填写的模型列表、API 密钥、供应商接口地址等信息？\n\n" +
-            "选“保留”：这些信息会以明文形式写入导出的 JSON 文件，请不要把这份文件分发给别人。\n" +
-            "选“不保留”：导出的文件不含密钥/接口地址/自定义模型表，可以放心分享给别人用于排查问题。",
-            "导出 AI 助手配置",
-            "取消",
-            "不保留（可分发）",
-            "保留（仅自用，勿分发）");
+            XCL2.App.Services.Loc.T("Str_Legacy_613b46b3a22ff5e6", "导出的配置里是否包含当前填写的模型列表、API 密钥、供应商接口地址等信息？\n\n选“保留”：这些信息会以明文形式写入导出的 JSON 文件，请不要把这份文件分发给别人。\n选“不保留”：导出的文件不含密钥/接口地址/自定义模型表，其余设置仍可能包含私人内容，请在分享前检查。"),
+            XCL2.App.Services.Loc.T("Str_Legacy_a3182f9440ccc834", "导出 AI 助手配置"),
+            XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"),
+            XCL2.App.Services.Loc.T("Str_Legacy_cd0235dc8cdced09", "不保留（可分发）"),
+            XCL2.App.Services.Loc.T("Str_Legacy_2412a643f1b9bcd0", "保留（仅自用，勿分发）"));
 
         bool includeCredentials;
         switch (choice)
@@ -1472,8 +1498,8 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
 
         var dialog = new SaveFileDialog
         {
-            Title = "导出 AI 助手配置",
-            Filter = "JSON 文件|*.json|所有文件|*.*",
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_a3182f9440ccc834", "导出 AI 助手配置"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_ff1427c00dea7763", "JSON 文件|*.json|所有文件|*.*"),
             FileName = $"XCL2_AI设置_{(includeCredentials ? "含密钥_请勿分发" : "可分发")}_{DateTime.Now:yyyyMMdd_HHmmss}.json"
         };
         if (dialog.ShowDialog() != true) return;
@@ -1485,13 +1511,13 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             File.WriteAllText(dialog.FileName, json);
 
             if (includeCredentials)
-                MessageBoxDialog.ShowWarning($"配置已导出到：\n{dialog.FileName}\n\n这份文件包含明文 API 密钥，请不要发给别人或上传到公开地方。", "导出成功");
+                MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_eaa26618998298dc", "配置已导出到：\n{0}\n\n这份文件包含明文 API 密钥，请不要发给别人或上传到公开地方。", (dialog.FileName)), XCL2.App.Services.Loc.T("Str_Legacy_83895ff0c4613814", "导出成功"));
             else
-                MessageBoxDialog.ShowSuccess($"配置已导出到：\n{dialog.FileName}\n\n已去除密钥/接口地址/自定义模型表，可以放心分享。", "导出成功");
+                MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_a557c830a2692013", "配置已导出到：\n{0}\n\n已去除密钥/接口地址/自定义模型表，其余设置仍可能包含私人内容，请在分享前检查。", (dialog.FileName)), XCL2.App.Services.Loc.T("Str_Legacy_83895ff0c4613814", "导出成功"));
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"导出失败：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_58e224a7d6653f9d", "导出失败：{0}", (ex.Message)));
         }
     }
 
@@ -1512,6 +1538,7 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             ["自动保存配置"] = AutoSaveSettingsCheck.IsChecked == true,
             ["接口格式"] = SelectedApiProtocol.ToString(),
             ["启用AI助手"] = EnabledCheck.IsChecked == true,
+            [nameof(AiAssistantConfig.SendWithCtrlEnter)] = CtrlEnterCheck.IsChecked == true,
             ["显示悬浮按钮"] = FloatingButtonCheck.IsChecked == true,
             ["默认工作模式"] = GetWorkMode().ToString(),
             ["使用自定义API"] = UseCustomKeyCheck.IsChecked == true,
@@ -1550,9 +1577,12 @@ public partial class AiAssistantSettingsPanel : UserControl, IOverlayDialog, IOv
             ["允许崩溃日志分析"] = AllowCrashLogCheck.IsChecked == true,
             ["访客会话结束清空历史"] = ClearGuestHistoryCheck.IsChecked == true,
             ["打开页面预热提示词"] = PrewarmOnOpenCheck.IsChecked == true,
+            ["伪AI模式"] = PseudoAiModeCheck.IsChecked == true,
+            ["悬浮球BATE试用"] = FloatingBetaOptInCheck.IsChecked == true,
+            ["悬浮球BATE知悉"] = FloatingBetaAcknowledgedCheck.IsChecked == true,
             ["AI人格"] = PersonaCombo.SelectedValue as string ?? AiPersonas.Default,
             ["自定义系统提示词"] = CustomSystemPromptBox.Text?.Trim() ?? "",
-            ["省Token模式"] = TokenSaverCheck.IsEnabled && TokenSaverCheck.IsChecked == true,
+            ["省Token模式"] = TokenSaverCheck.IsChecked == true,
             ["内置模型分组调整"] = _tierOverrides.ToDictionary(p => p.Key, p => p.Value.ToString()),
         };
 

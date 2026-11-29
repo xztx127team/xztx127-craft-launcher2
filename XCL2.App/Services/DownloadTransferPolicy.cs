@@ -1,8 +1,21 @@
 using System.Collections.Concurrent;
 using System.IO;
 using System.Diagnostics;
+using System.Buffers;
 
 namespace XCL2.App.Services;
+
+/// <summary>Reuse a bounded transfer/verification buffer instead of allocating one for every asset.</summary>
+internal sealed class DownloadBuffer : IDisposable
+{
+    private byte[]? _buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+    internal byte[] Bytes => _buffer ?? throw new ObjectDisposedException(nameof(DownloadBuffer));
+    public void Dispose()
+    {
+        var buffer = Interlocked.Exchange(ref _buffer, null);
+        if (buffer != null) ArrayPool<byte>.Shared.Return(buffer);
+    }
+}
 
 /// <summary>只观察当前任务实际创建的临时文件；不扫描或删除整个缓存目录。</summary>
 public sealed class DownloadTransferObservation

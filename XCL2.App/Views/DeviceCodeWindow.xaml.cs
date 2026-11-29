@@ -43,7 +43,7 @@ public partial class DeviceCodeWindow : OverlayDialogControl
 
     private void ReopenBrowser_Click(object sender, RoutedEventArgs e)
     {
-        try { Process.Start(new ProcessStartInfo(_verificationUri) { UseShellExecute = true }); }
+        try { XCL2.App.Services.ExternalLinkService.OpenInBrowser(_verificationUri); }
         catch { /* 忽略 */ }
         TryCopyToClipboard(_userCode);
     }

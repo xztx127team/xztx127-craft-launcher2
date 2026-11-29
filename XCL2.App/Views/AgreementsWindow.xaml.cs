@@ -67,11 +67,13 @@ public partial class AgreementsWindow : OverlayDialogControl
         _mode = mode;
         InitializeComponent();
 
-        SetAgreementText(Page1Text, AgreementsText.UserAgreementText);
+        SetAgreementText(Page1Text, AgreementsText.UserAgreementText + "\n\n" +
+            Loc.T("Str_Agreement_LawfulUse", "合法使用与责任：本启动器仅提供工具。请仅在您有权使用的设备、账号和服务上操作，并遵守适用法律、游戏许可及平台和服务器规则。使用者须对自己的行为和后果依法负责。开发者的责任限制仅在适用法律允许的范围内生效，依法不得限制的责任及用户的法定权利不受影响。"));
         SetAgreementText(Page2Text, AgreementsText.PrivacyAgreementText);
         SetAgreementText(Page3Text, AgreementsText.OpenSourceAgreementText);
         SetAgreementText(Page4Text, AgreementsText.BasicModeAgreementText);
-        SetAgreementText(Page1PlainText, AgreementsText.UserAgreementPlainLanguage);
+        SetAgreementText(Page1PlainText, AgreementsText.UserAgreementPlainLanguage + "\n\n" +
+            Loc.T("Str_Agreement_LawfulUse_Plain", "请只在有权限的设备、账号和服务上使用启动器，遵守法律和游戏规则。您要为自己的行为依法负责。法律赋予您的权利不受影响。"));
         SetAgreementText(Page2PlainText, AgreementsText.PrivacyAgreementPlainLanguage);
         SetAgreementText(Page3PlainText, AgreementsText.OpenSourceAgreementPlainLanguage);
         SetAgreementText(Page4PlainText, AgreementsText.BasicModeAgreementPlainLanguage);
@@ -117,25 +119,25 @@ public partial class AgreementsWindow : OverlayDialogControl
         switch (_mode)
         {
             case WindowMode.BasicModeOnly:
-                HeaderTitle.Text = "基本模式协议";
-                HeaderSubtitle.Text = "你目前以「基本模式」使用 XCL2，本页是这一模式专属的简短协议（约 1000 字），不强制阅读，进入即可点击「同意」。";
+                HeaderTitle.Text = XCL2.App.Services.Loc.T("Str_Legacy_3b9b75636c199e85", "基本模式协议");
+                HeaderSubtitle.Text = XCL2.App.Services.Loc.T("Str_Legacy_27e7d148856eab56", "你目前以「基本模式」使用 XCL2，本页是这一模式专属的简短协议（约 1000 字），不强制阅读，进入即可点击「同意」。");
                 StepDots.Visibility = Visibility.Collapsed;
                 GoBasicModeBtn.Visibility = Visibility.Collapsed;
                 // 「去完整模式」：不想只看这份基本模式协议、想直接走完整四步流程的快捷入口，
                 // 放在协议旁边（跟「同意」「不同意」同一行），见 GoFullMode_Click。
                 GoFullModeBtn.Visibility = Visibility.Visible;
-                DisagreeBtn.Content = "不同意（继续保持受限）";
+                DisagreeBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_a03fc75822906d10", "不同意（继续保持受限）");
                 break;
             case WindowMode.ReadOnly:
-                HeaderTitle.Text = "阅读协议";
-                HeaderSubtitle.Text = "只读浏览模式：可以前后翻页查看《用户协议》《隐私协议》《开源协议》全文，无需重新表态。";
+                HeaderTitle.Text = XCL2.App.Services.Loc.T("Str_Legacy_6553cc868a551676", "阅读协议");
+                HeaderSubtitle.Text = XCL2.App.Services.Loc.T("Str_Legacy_c9031ea889439450", "只读浏览模式：可以前后翻页查看《用户协议》《隐私协议》《开源协议》全文，无需重新表态。");
                 DisagreeBtn.Visibility = Visibility.Collapsed;
                 // 「切换到基本模式」：只读浏览时如果用户看完发现不想接受完整协议，也能直接从这里
                 // 一步切到基本模式，不用先关掉只读窗口、再去主界面走「不同意」三选一。
                 // 复用 GoBasicModeBtn/GoBasicMode_Click 现成的「跳到第 4 页 + 同意即写入
                 // RestrictedMode」逻辑（见 EnterBasicModeStep/BasicModeAgree_Click），
                 // 这里只是不再把它折叠隐藏、换一个更贴切只读场景的文案。
-                GoBasicModeBtn.Content = "切换到基本模式";
+                GoBasicModeBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_0221958afa549f1a", "切换到基本模式");
                 StepDot4.Visibility = Visibility.Collapsed;
                 break;
             default:
@@ -274,14 +276,11 @@ public partial class AgreementsWindow : OverlayDialogControl
 
         // 任意第 1~3 页点「不同意」：弹三选一——返回重新确认 / 使用基本模式 / 退出软件。
         var choice = MessageBoxDialog.ShowThreeChoice(
-            "你选择了「不同意」协议，请选择接下来的操作：\n\n" +
-            "· 返回重新确认：关闭该提示，留在协议页继续阅读；\n" +
-            "· 使用基本模式：切换为基本模式（只能启动游戏、选择游戏文件夹，其余功能置灰）后继续使用，随时可以「重新阅读协议并同意」恢复全部功能；\n" +
-            "· 退出软件：直接关闭本软件。",
-            "不同意协议",
-            "返回重新确认",
-            "退出软件",
-            "使用基本模式");
+            XCL2.App.Services.Loc.T("Str_Legacy_b193d70df269bd36", "你选择了「不同意」协议，请选择接下来的操作：\n\n· 返回重新确认：关闭该提示，留在协议页继续阅读；\n· 使用基本模式：切换为基本模式（只能启动游戏、选择游戏文件夹，其余功能置灰）后继续使用，随时可以「重新阅读协议并同意」恢复全部功能；\n· 退出软件：直接关闭本软件。"),
+            XCL2.App.Services.Loc.T("Str_Legacy_f9d64e69e68cb5d6", "不同意协议"),
+            XCL2.App.Services.Loc.T("Str_Legacy_f9e6e191c6d71312", "返回重新确认"),
+            XCL2.App.Services.Loc.T("Str_Legacy_44b1e80f17a16609", "退出软件"),
+            XCL2.App.Services.Loc.T("Str_Legacy_f0d8b9bf77c47dbc", "使用基本模式"));
 
         switch (choice)
         {
@@ -307,10 +306,10 @@ public partial class AgreementsWindow : OverlayDialogControl
     private void GoFullMode_Click(object sender, RoutedEventArgs e)
     {
         _mode = WindowMode.Full;
-        HeaderTitle.Text = "欢迎使用 XCL2";
-        HeaderSubtitle.Text = "首次使用前，请逐一阅读并同意以下四步：用户协议 → 隐私协议 → 开源协议 → 基本模式（如适用）。前两份需要认真阅读满 5 秒后才能拖到页面最底部完成确认；第三份（开源协议）不强制。";
+        HeaderTitle.Text = XCL2.App.Services.Loc.T("Str_Home_Welcome", "欢迎使用 XCL2");
+        HeaderSubtitle.Text = XCL2.App.Services.Loc.T("Str_Legacy_7fd11fbd59b4b024", "首次使用前，请逐一阅读并同意以下四步：用户协议 → 隐私协议 → 开源协议 → 基本模式（如适用）。前两份需要认真阅读满 5 秒后才能拖到页面最底部完成确认；第三份（开源协议）不强制。");
         StepDots.Visibility = Visibility.Visible;
-        DisagreeBtn.Content = "不同意";
+        DisagreeBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_cc93a9770e4973ba", "不同意");
         GoFullModeBtn.Visibility = Visibility.Collapsed;
         GoToStep(1);
     }
@@ -333,9 +332,9 @@ public partial class AgreementsWindow : OverlayDialogControl
         var accent = (System.Windows.Media.Brush)FindResource("AccentBrush");
         StepDot1.Background = accent; StepDot2.Background = accent; StepDot3.Background = accent; StepDot4.Background = accent;
 
-        AgreeBtn.Content = "同意，进入基本模式";
+        AgreeBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_5658f636078a726e", "同意，进入基本模式");
         AgreeBtn.IsEnabled = true;
-        DisagreeBtn.Content = "仍要退出软件";
+        DisagreeBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_a17a7963595c3c00", "仍要退出软件");
 
         AgreeBtn.Click -= Agree_Click;
         AgreeBtn.Click += BasicModeAgree_Click;
@@ -386,7 +385,7 @@ public partial class AgreementsWindow : OverlayDialogControl
     {
         if (_mode == WindowMode.ReadOnly)
         {
-            AgreeBtn.Content = _step < TotalSteps ? "下一步" : "关闭";
+            AgreeBtn.Content = _step < TotalSteps ? XCL2.App.Services.Loc.T("Str_Common_Next", "下一步") : XCL2.App.Services.Loc.T("Str_Common_Close", "关闭");
             AgreeBtn.IsEnabled = true;
             return;
         }
@@ -406,12 +405,12 @@ public partial class AgreementsWindow : OverlayDialogControl
             // 不再是一上来就顶着一句"请先滚动到底部"，逼着用户先划到底再假装读完。
             if (!elapsed)
             {
-                AgreeBtn.Content = $"请认真阅读本协议（{_countdownRemaining}s）";
+                AgreeBtn.Content = XCL2.App.Services.Loc.F("Str_Legacy_cd35acfab81e139d", "请认真阅读本协议（{0}s）", (_countdownRemaining));
                 AgreeBtn.IsEnabled = false;
             }
             else if (!atBottom)
             {
-                AgreeBtn.Content = "请先滚动阅读到页面最底部";
+                AgreeBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_95abc766b68637c4", "请先滚动阅读到页面最底部");
                 AgreeBtn.IsEnabled = false;
             }
             else
@@ -425,7 +424,7 @@ public partial class AgreementsWindow : OverlayDialogControl
         // 第 3 页：默认即可点；揭示备注后要求再确认一次。
         if (_openNoteShown)
         {
-            AgreeBtn.Content = "我已阅读并理解上面的说明，同意并继续";
+            AgreeBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_3cc9213d699f55ba", "我已阅读并理解上面的说明，同意并继续");
             AgreeBtn.IsEnabled = true;
         }
         else
@@ -481,7 +480,7 @@ public partial class AgreementsWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowWarning("打开浏览器失败：\n" + ex.Message, "错误");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_0913454baf99ea95", "打开浏览器失败：\n{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Cs_Error", "错误"));
         }
     }
 }

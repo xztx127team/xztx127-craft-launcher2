@@ -70,10 +70,10 @@ public partial class DownloadCenterPage
         }, values => { MapSearchBox.Text = values.GetValueOrDefault("query", ""); MapGameVersionBox.Text = values.GetValueOrDefault("version", ""); });
 
         InitializeVersionSortMenu();
-        AddFilterChips(VersionSearchBox, new[] { (VersionSearchBox, "名称") }, new[] { (VersionTypeCombo, "分类") });
-        AddFilterChips(ModSearchBox, new[] { (ModSearchBox, "名称"), (ModGameVersionBox, "版本") }, new[] { (ModSourceCombo, "来源"), (ModLoaderCombo, "加载器") });
-        AddFilterChips(ResourceSearchBox, new[] { (ResourceSearchBox, "名称"), (ResourceGameVersionBox, "版本") }, new[] { (ResourceSourceCombo, "来源"), (ResourceTypeCombo, "类型") }, ResourceShowPreviewCheck);
-        AddFilterChips(MapSearchBox, new[] { (MapSearchBox, "名称"), (MapGameVersionBox, "版本") }, Array.Empty<(ComboBox, string)>());
+        AddFilterChips(VersionSearchBox, new[] { (VersionSearchBox, XCL2.App.Services.Loc.T("Str_Ui_Name", "名称")) }, new[] { (VersionTypeCombo, XCL2.App.Services.Loc.T("Str_Legacy_2b2ee1b65bd2999b", "分类")) });
+        AddFilterChips(ModSearchBox, new[] { (ModSearchBox, XCL2.App.Services.Loc.T("Str_Ui_Name", "名称")), (ModGameVersionBox, XCL2.App.Services.Loc.T("Str_Ui_Version", "版本")) }, new[] { (ModSourceCombo, XCL2.App.Services.Loc.T("Str_Ui_Source", "来源")), (ModLoaderCombo, XCL2.App.Services.Loc.T("Str_Ui_Loader", "加载器")) });
+        AddFilterChips(ResourceSearchBox, new[] { (ResourceSearchBox, XCL2.App.Services.Loc.T("Str_Ui_Name", "名称")), (ResourceGameVersionBox, XCL2.App.Services.Loc.T("Str_Ui_Version", "版本")) }, new[] { (ResourceSourceCombo, XCL2.App.Services.Loc.T("Str_Ui_Source", "来源")), (ResourceTypeCombo, XCL2.App.Services.Loc.T("Str_Ui_Type", "类型")) }, ResourceShowPreviewCheck);
+        AddFilterChips(MapSearchBox, new[] { (MapSearchBox, XCL2.App.Services.Loc.T("Str_Ui_Name", "名称")), (MapGameVersionBox, XCL2.App.Services.Loc.T("Str_Ui_Version", "版本")) }, Array.Empty<(ComboBox, string)>());
         Loaded += (_, _) => { foreach (var refresh in _refreshFilterChips) refresh(); RefreshExperiencePageButtons(); };
         Unloaded += (_, _) => InvalidateExperienceSearches();
     }
@@ -88,7 +88,7 @@ public partial class DownloadCenterPage
         void RefreshMenu(ContextMenu target)
         {
             foreach (var old in target.Items.OfType<MenuItem>().Where(item => Equals(item.Tag, "XCL2.VersionSort")).ToArray()) target.Items.Remove(old);
-            var sorting = new MenuItem { Header = "排序方式", Tag = "XCL2.VersionSort", IsEnabled = _owner.ConfigService.Config.Ux50SearchStableSort };
+            var sorting = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_087d53df9c7cda1c", "排序方式"), Tag = "XCL2.VersionSort", IsEnabled = _owner.ConfigService.Config.Ux50SearchStableSort };
             foreach (var option in VersionSortOptions)
             {
                 var item = new MenuItem { Header = option.Label, IsCheckable = true,
@@ -110,7 +110,7 @@ public partial class DownloadCenterPage
                     ? System.Windows.Media.VisualTreeHelper.GetParent(parent) : LogicalTreeHelper.GetParent(parent);
             if (parent is Grid { ContextMenu: { } rowMenu }) RefreshMenu(rowMenu);
         };
-        OnlineListBox.ToolTip = "右键可选择排序方式；默认按发布时间从新到旧。";
+        OnlineListBox.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_da0306f3b314c259", "右键可选择排序方式；默认按发布时间从新到旧。");
     }
     private void ApplyVersionSort(string key)
     {
@@ -187,17 +187,17 @@ public partial class DownloadCenterPage
             case "mods":
                 _modPageIndex = index; ModPageSummaryText.Text = summary;
                 ModPrevPageButton.IsEnabled = previous; ModNextPageButton.IsEnabled = next;
-                SetContextHint(ModListBox, "搜索已取消，可重新搜索。", "重新搜索", () => _ = RunModSearchAsync());
+                SetContextHint(ModListBox, XCL2.App.Services.Loc.T("Str_Legacy_217528e5a11eece5", "搜索已取消，可重新搜索。"), XCL2.App.Services.Loc.T("Str_Legacy_e2445c1c69e06c11", "重新搜索"), () => _ = RunModSearchAsync());
                 break;
             case "resources":
                 _resourcePageIndex = index; ResourcePageSummaryText.Text = summary;
                 ResourcePrevPageButton.IsEnabled = previous; ResourceNextPageButton.IsEnabled = next;
-                SetContextHint(ResourceListBox, "搜索已取消，可重新搜索。", "重新搜索", () => _ = RunResourceSearchAsync());
+                SetContextHint(ResourceListBox, XCL2.App.Services.Loc.T("Str_Legacy_217528e5a11eece5", "搜索已取消，可重新搜索。"), XCL2.App.Services.Loc.T("Str_Legacy_e2445c1c69e06c11", "重新搜索"), () => _ = RunResourceSearchAsync());
                 break;
             case "maps":
                 _mapPageIndex = index; MapPageSummaryText.Text = summary;
                 MapPrevPageButton.IsEnabled = previous; MapNextPageButton.IsEnabled = next;
-                SetContextHint(MapListBox, "搜索已取消，可重新搜索。", "重新搜索", () => _ = RunMapSearchAsync());
+                SetContextHint(MapListBox, XCL2.App.Services.Loc.T("Str_Legacy_217528e5a11eece5", "搜索已取消，可重新搜索。"), XCL2.App.Services.Loc.T("Str_Legacy_e2445c1c69e06c11", "重新搜索"), () => _ = RunMapSearchAsync());
                 break;
         }
     }
@@ -218,8 +218,8 @@ public partial class DownloadCenterPage
         {
             if (enabled)
             {
-                button.Content = "加载下一页";
-                button.ToolTip = "点击才请求下一页；显示的数量仅指本页实际返回的项目。";
+                button.Content = XCL2.App.Services.Loc.T("Str_Legacy_77a7715f9e71564e", "加载下一页");
+                button.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_179e535587a2fb74", "点击才请求下一页；显示的数量仅指本页实际返回的项目。");
                 button.MinWidth = 96;
             }
             else
@@ -252,9 +252,9 @@ public partial class DownloadCenterPage
             var text = new TextBlock { Text = label + "：" + value + "  ×", TextTrimming = TextTrimming.CharacterEllipsis,
                 TextWrapping = TextWrapping.NoWrap, MaxWidth = 210 };
             var button = new Button { Content = text, Padding = new Thickness(8, 3, 8, 3), MinHeight = 26,
-                Margin = new Thickness(0, 0, 6, 4), ToolTip = "移除筛选：" + label + "（" + value + "）",
+                Margin = new Thickness(0, 0, 6, 4), ToolTip = XCL2.App.Services.Loc.F("Str_Legacy_4afa09986ad344fa", "移除筛选：{0}（{1}）", (label), (value)),
                 Style = Application.Current.TryFindResource("SecondaryButton") as Style };
-            System.Windows.Automation.AutomationProperties.SetName(button, "移除筛选 " + label + " " + value);
+            System.Windows.Automation.AutomationProperties.SetName(button, XCL2.App.Services.Loc.F("Str_Legacy_e811c2ae157b1f66", "移除筛选 {0} {1}", (label), (value)));
             button.Click += (_, _) => clear(); chips.Children.Add(button);
         }
         void Refresh()
@@ -266,7 +266,7 @@ public partial class DownloadCenterPage
                     AddChip(pair.Label, pair.Box.Text, pair.Box.Clear);
                 foreach (var pair in combos.Where(pair => pair.Combo.SelectedIndex > 0))
                     AddChip(pair.Label, (pair.Combo.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "", () => pair.Combo.SelectedIndex = 0);
-                if (preview?.IsChecked == true) AddChip("版本", "包括预览版", () => { preview.IsChecked = false; ResourceShowPreview_Changed(preview, new RoutedEventArgs()); });
+                if (preview?.IsChecked == true) AddChip(XCL2.App.Services.Loc.T("Str_Ui_Version", "版本"), "包括预览版", () => { preview.IsChecked = false; ResourceShowPreview_Changed(preview, new RoutedEventArgs()); });
             }
             chips.Visibility = chips.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         }

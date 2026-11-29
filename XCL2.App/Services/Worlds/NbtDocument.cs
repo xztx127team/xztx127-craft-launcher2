@@ -19,22 +19,44 @@ public sealed record NbtTag(byte Type, object Value)
 public sealed class NbtDocument
 {
     public string Name { get; }
-    public NbtTag Root { get; }
+    public NbtTag Root { get; internal set; }
+    public int Compression => _compression;
     private readonly int _compression;
     private const int Limit = 64 * 1024 * 1024;
     public NbtDocument(string name, NbtTag root, int compression = 1) { Name = name; Root = root; _compression = compression; }
     public static NbtDocument Load(string path)
     {
         using var input = File.OpenRead(path);
+        return Load(input, false);
+    }
+    internal static NbtDocument Load(Stream input, bool anyRoot)
+    {
         if (input.Length > Limit) throw new InvalidDataException("NBT 文件超过 64 MiB 上限。");
         int a = input.ReadByte(), b = input.ReadByte(); input.Position = 0;
-        int compression = a == 0x1f && b == 0x8b ? 1 : a == 0x78 ? 2 : 0;
-        using Stream decoded = compression == 1 ? new GZipStream(input, CompressionMode.Decompress) :
-            compression == 2 ? new ZLibStream(input, CompressionMode.Decompress) : input;
-        return ReadUncompressed(decoded, Limit, default, compression);
+        bool zlib = b >= 0 && (a & 15) == 8 && (a >> 4) <= 7 && ((a << 8) + b) % 31 == 0;
+        if (anyRoot && a == 8 && zlib)
+        {
+            // A raw TAG_String with a long root name can also begin with a valid zlib header.
+            try { return ReadUncompressed(input, Limit, default, 0, true); }
+            catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException) { input.Position = 0; }
+        }
+        int compression = a == 0x1f && b == 0x8b ? 1 : zlib ? 2 : 0;
+        if (compression == 0) return ReadUncompressed(input, Limit, default, 0, anyRoot);
+        int trailerLength = compression == 1 ? 8 : 4;
+        if (input.Length < trailerLength + 2) throw new InvalidDataException("NBT 压缩数据不完整。");
+        var trailer = new byte[trailerLength];
+        input.Position = input.Length - trailerLength;
+        input.ReadExactly(trailer);
+        input.Position = 0;
+        using Stream decoded = compression == 1 ? new GZipStream(input, CompressionMode.Decompress, true)
+            : new ZLibStream(input, CompressionMode.Decompress, true);
+        return ReadDecoded(decoded, Limit, default, compression, anyRoot, trailer);
     }
     /// <summary>Reads already decompressed Java NBT with an explicit allocation limit and cancellation.</summary>
-    public static NbtDocument ReadUncompressed(Stream decoded, int maxBytes = Limit, CancellationToken cancellationToken = default, int compression = 0)
+    public static NbtDocument ReadUncompressed(Stream decoded, int maxBytes = Limit, CancellationToken cancellationToken = default, int compression = 0, bool anyRoot = false)
+        => ReadDecoded(decoded, maxBytes, cancellationToken, compression, anyRoot, null);
+
+    private static NbtDocument ReadDecoded(Stream decoded, int maxBytes, CancellationToken cancellationToken, int compression, bool anyRoot, byte[]? trailer)
     {
         if (maxBytes <= 0 || maxBytes > Limit) throw new ArgumentOutOfRangeException(nameof(maxBytes));
         using var bytes = new MemoryStream();
@@ -46,22 +68,60 @@ public sealed class NbtDocument
             if (bytes.Length + count > maxBytes) throw new InvalidDataException($"NBT 解压后超过 {maxBytes / (1024 * 1024)} MiB 上限。");
             bytes.Write(buffer, 0, count);
         }
+        if (trailer != null) VerifyTrailer(bytes.GetBuffer().AsSpan(0, checked((int)bytes.Length)), trailer, compression);
         bytes.Position = 0;
         var reader = new Reader(bytes, cancellationToken);
         var type = reader.Byte();
-        if (type != 10) throw new InvalidDataException("仅支持 Java 版 Compound NBT；基岩版 level.dat / mcstructure 暂不支持。");
+        if (anyRoot ? type is < 1 or > 12 : type != 10) throw new InvalidDataException("仅支持 Java 版 Compound NBT；基岩版 level.dat / mcstructure 暂不支持。");
         var name = reader.String();
         var root = reader.Tag(type, 0);
         if (bytes.Position != bytes.Length) throw new InvalidDataException("NBT 尾部有无效数据。");
         return new(name, root, compression);
+    }
+    // DeflateStream on .NET 8 can yield a complete payload before noticing a missing
+    // footer. Validate it before allowing an editor to replace the original file.
+    private static readonly uint[] CrcTable = Enumerable.Range(0, 256).Select(value =>
+    {
+        uint crc = (uint)value;
+        for (int bit = 0; bit < 8; bit++) crc = (crc & 1) == 0 ? crc >> 1 : (crc >> 1) ^ 0xedb88320;
+        return crc;
+    }).ToArray();
+
+    private static void VerifyTrailer(ReadOnlySpan<byte> data, byte[] trailer, int compression)
+    {
+        bool valid;
+        if (compression == 1)
+        {
+            // GZip allows concatenated members; the trailer describes the final one.
+            uint length = BinaryPrimitives.ReadUInt32LittleEndian(trailer.AsSpan(4));
+            if (length > data.Length) throw new InvalidDataException("NBT GZip 长度校验失败。");
+            uint crc = uint.MaxValue;
+            foreach (byte value in data[(data.Length - (int)length)..]) crc = CrcTable[(byte)(crc ^ value)] ^ (crc >> 8);
+            valid = ~crc == BinaryPrimitives.ReadUInt32LittleEndian(trailer);
+        }
+        else
+        {
+            uint a = 1, b = 0;
+            while (!data.IsEmpty)
+            {
+                int length = Math.Min(5552, data.Length);
+                foreach (byte value in data[..length]) { a += value; b += a; }
+                a %= 65521; b %= 65521;
+                data = data[length..];
+            }
+            valid = ((b << 16) | a) == BinaryPrimitives.ReadUInt32BigEndian(trailer);
+        }
+        if (!valid) throw new InvalidDataException("NBT 压缩校验失败。");
     }
     public void Save(string path)
     {
         using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         using Stream encoded = _compression == 1 ? new GZipStream(output, CompressionLevel.Optimal, true) :
             _compression == 2 ? new ZLibStream(output, CompressionLevel.Optimal, true) : output;
-        encoded.WriteByte(Root.Type); WriteString(encoded, Name); WriteTag(encoded, Root);
+        WriteUncompressed(encoded);
     }
+    public void WriteUncompressed(Stream output)
+    { output.WriteByte(Root.Type); WriteString(output, Name); WriteTag(output, Root); }
     public string Describe(int maxChars = 24000)
     {
         var text = new StringBuilder();
@@ -84,7 +144,9 @@ public sealed class NbtDocument
         private int _nodes;
         public byte Byte() { int value = input.ReadByte(); return value < 0 ? throw new EndOfStreamException("NBT 数据不完整。") : (byte)value; }
         private byte[] Bytes(int count) { cancellationToken.ThrowIfCancellationRequested(); if (count < 0 || count > Limit || count > input.Length - input.Position) throw new InvalidDataException("无效 NBT 长度。"); var bytes = new byte[count]; input.ReadExactly(bytes); return bytes; }
-        private int Length(int width) { int n = BinaryPrimitives.ReadInt32BigEndian(Bytes(4)); if (n < 0 || (long)n * width > input.Length - input.Position) throw new InvalidDataException("无效 NBT 数组长度。"); return n; }
+        private int Int32() { Span<byte> data = stackalloc byte[4]; input.ReadExactly(data); return BinaryPrimitives.ReadInt32BigEndian(data); }
+        private long Int64() { Span<byte> data = stackalloc byte[8]; input.ReadExactly(data); return BinaryPrimitives.ReadInt64BigEndian(data); }
+        private int Length(int width) { int n = Int32(); if (n < 0 || (long)n * width > input.Length - input.Position) throw new InvalidDataException("无效 NBT 数组长度。"); return n; }
         public string String()
         {
             var bytes = Bytes(BinaryPrimitives.ReadUInt16BigEndian(Bytes(2)));
@@ -94,9 +156,18 @@ public sealed class NbtDocument
             {
                 int c = bytes[i++];
                 if (c is > 0 and < 128) result.Append((char)c);
-                else if ((c & 0xe0) == 0xc0 && i < bytes.Length && (bytes[i] & 0xc0) == 0x80) result.Append((char)(((c & 31) << 6) | (bytes[i++] & 63)));
+                else if ((c & 0xe0) == 0xc0 && i < bytes.Length && (bytes[i] & 0xc0) == 0x80)
+                {
+                    int unit = ((c & 31) << 6) | (bytes[i++] & 63);
+                    if (unit is > 0 and < 128) throw new InvalidDataException("NBT Modified UTF-8 无效。");
+                    result.Append((char)unit);
+                }
                 else if ((c & 0xf0) == 0xe0 && i + 1 < bytes.Length && (bytes[i] & 0xc0) == 0x80 && (bytes[i + 1] & 0xc0) == 0x80)
-                { result.Append((char)(((c & 15) << 12) | ((bytes[i] & 63) << 6) | (bytes[i + 1] & 63))); i += 2; }
+                {
+                    int unit = ((c & 15) << 12) | ((bytes[i] & 63) << 6) | (bytes[i + 1] & 63);
+                    if (unit < 2048) throw new InvalidDataException("NBT Modified UTF-8 无效。");
+                    result.Append((char)unit); i += 2;
+                }
                 else throw new InvalidDataException("NBT Modified UTF-8 无效。");
             }
             return result.ToString();
@@ -110,10 +181,10 @@ public sealed class NbtDocument
             {
                 case 1: value = unchecked((sbyte)Byte()); break;
                 case 2: value = BinaryPrimitives.ReadInt16BigEndian(Bytes(2)); break;
-                case 3: value = BinaryPrimitives.ReadInt32BigEndian(Bytes(4)); break;
-                case 4: value = BinaryPrimitives.ReadInt64BigEndian(Bytes(8)); break;
-                case 5: value = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32BigEndian(Bytes(4))); break;
-                case 6: value = BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64BigEndian(Bytes(8))); break;
+                case 3: value = Int32(); break;
+                case 4: value = Int64(); break;
+                case 5: value = BitConverter.Int32BitsToSingle(Int32()); break;
+                case 6: value = BitConverter.Int64BitsToDouble(Int64()); break;
                 case 7: value = Bytes(Length(1)); break;
                 case 8: value = String(); break;
                 case 9:
@@ -126,9 +197,9 @@ public sealed class NbtDocument
                     while ((child = Byte()) != 0) { var name = String(); if (!map.TryAdd(name, Tag(child, depth + 1))) throw new InvalidDataException("重复 NBT 字段。"); }
                     value = map; break;
                 case 11:
-                    int ints = Length(4); var ia = new int[ints]; for (int i = 0; i < ints; i++) ia[i] = BinaryPrimitives.ReadInt32BigEndian(Bytes(4)); value = ia; break;
+                    int ints = Length(4); var ia = new int[ints]; for (int i = 0; i < ints; i++) { if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested(); ia[i] = Int32(); } value = ia; break;
                 case 12:
-                    int longs = Length(8); var la = new long[longs]; for (int i = 0; i < longs; i++) la[i] = BinaryPrimitives.ReadInt64BigEndian(Bytes(8)); value = la; break;
+                    int longs = Length(8); var la = new long[longs]; for (int i = 0; i < longs; i++) { if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested(); la[i] = Int64(); } value = la; break;
                 default: throw new InvalidDataException("未知 NBT Tag 类型。");
             }
             return new(type, value);

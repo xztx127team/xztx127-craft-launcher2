@@ -69,6 +69,7 @@ public partial class TouchOverlayWindow : Window, IGlobalWindowTreatmentExempt, 
     private readonly double _buttonScale;
     private bool _releasingHeld;
     private bool _settingsOpen;
+    private TouchControlsSettingsWindow? _settingsWindow;
     private long _explicitModeUntil;
     private long _menuTransitionUntil;
     private readonly Dictionary<int, (TouchDevice Device, Border Key)> _touchKeys = new();
@@ -152,7 +153,7 @@ public partial class TouchOverlayWindow : Window, IGlobalWindowTreatmentExempt, 
         ViewPad.TouchUp += ViewPad_TouchUp;
         ViewPad.LostTouchCapture += ViewPad_LostTouchCapture;
         TouchpadPad.TouchDown += TouchpadPad_TouchDown;
-        TouchOverlaySettingsShortcut.Attach(TouchpadPad, OpenTouchSettings, "触摸并拖动以移动指针或调整游戏视角。");
+        TouchOverlaySettingsShortcut.Attach(TouchpadPad, OpenTouchSettings, XCL2.App.Services.Loc.T("Str_Legacy_72ca3afaef894cf0", "触摸并拖动以移动指针或调整游戏视角。"));
         TouchpadPad.TouchMove += TouchpadPad_TouchMove;
         TouchpadPad.TouchUp += TouchpadPad_TouchUp;
         TouchpadPad.LostTouchCapture += TouchpadPad_LostTouchCapture;
@@ -201,7 +202,7 @@ public partial class TouchOverlayWindow : Window, IGlobalWindowTreatmentExempt, 
         var ex = GetWindowLong(_overlayHwnd, GWL_EXSTYLE);
         SetWindowLong(_overlayHwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED);
         _source = HwndSource.FromHwnd(_overlayHwnd)
-            ?? throw new InvalidOperationException("旧版触屏窗口初始化失败。");
+            ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_1e560cbe42a8120e", "旧版触屏窗口初始化失败。"));
         _source.AddHook(WindowProc);
         _inputSurface = new LegacyTouchInputSurface(this, _source,
             () => !_hidden && !_settingsOpen && IsVisible && IsGameForeground,
@@ -565,9 +566,9 @@ public partial class TouchOverlayWindow : Window, IGlobalWindowTreatmentExempt, 
     {
         ModeKeyText.Text = _modeRecovery.Selection switch
         {
-            LegacyTouchModeSelection.Look => "手动 · 视角",
-            LegacyTouchModeSelection.Menu => "手动 · 菜单",
-            _ => _menuMode ? "自动 · 菜单" : "自动 · 视角"
+            LegacyTouchModeSelection.Look => XCL2.App.Services.Loc.T("Str_Legacy_4beae0687280f3a1", "手动 · 视角"),
+            LegacyTouchModeSelection.Menu => XCL2.App.Services.Loc.T("Str_Legacy_bbaec352492733a6", "手动 · 菜单"),
+            _ => _menuMode ? XCL2.App.Services.Loc.T("Str_Legacy_c9429bc0c77ca0b5", "自动 · 菜单") : XCL2.App.Services.Loc.T("Str_Legacy_917340f705102d38", "自动 · 视角")
         };
         ViewPad.Visibility = _hidden ? Visibility.Collapsed : Visibility.Visible;
         ControlCanvas.Visibility = _hidden ? Visibility.Collapsed : Visibility.Visible;
@@ -660,7 +661,7 @@ public partial class TouchOverlayWindow : Window, IGlobalWindowTreatmentExempt, 
     {
         _keys.Add(key);
         TouchOverlaySettingsShortcut.Attach(key, OpenTouchSettings,
-            key.Tag is TouchControlDefinition control ? TouchOverlaySettingsShortcut.Describe(control) : "触屏虚拟按键。");
+            key.Tag is TouchControlDefinition control ? TouchOverlaySettingsShortcut.Describe(control) : XCL2.App.Services.Loc.T("Str_Legacy_ec6e49a07ce1af7c", "触屏虚拟按键。"));
         key.TouchDown += Key_TouchDown;
         key.TouchUp += (_, e) => { e.Handled = true; ReleaseKeyTouch(e.TouchDevice.Id); };
         key.LostTouchCapture += (_, e) => RecoverKeyTouch(e.TouchDevice, key);
@@ -853,7 +854,7 @@ public partial class TouchOverlayWindow : Window, IGlobalWindowTreatmentExempt, 
             case "KEYBOARD":
                 ReleaseHeld();
                 try { ScreenKeyboardService.Show(); }
-                catch (Exception ex) { ToastService.ShowWarning("屏幕键盘打开失败：" + ex.Message); }
+                catch (Exception ex) { ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_dba55ec66cd284f2", "屏幕键盘打开失败：{0}", (ex.Message))); }
                 break;
             case "SETTINGS":
                 // 离开当前触摸回调再显示可激活的设置窗口，防止遗留触摸捕获。
@@ -876,17 +877,28 @@ public partial class TouchOverlayWindow : Window, IGlobalWindowTreatmentExempt, 
         _inputSurface?.Hide();
         TouchMousePromotionFilter.Disable(_overlayHwnd);
         Visibility = Visibility.Hidden;
-        try { new TouchControlsSettingsWindow { Topmost = true }.ShowDialog(); }
+        try
+        {
+            _settingsWindow = new TouchControlsSettingsWindow { Topmost = true };
+            _settingsWindow.ShowDialog();
+        }
         catch (Exception ex)
         {
             LauncherLogService.AppendLine("[触屏设置] 打开失败：" + ex.Message);
-            ToastService.ShowWarning("触屏设置打开失败：" + ex.Message);
+            ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_416d2b81165566de", "触屏设置打开失败：{0}", (ex.Message)));
         }
         finally
         {
+            _settingsWindow = null;
             _settingsOpen = false;
             _lastClientBounds = null;
-            if (!_closingDown && IsWindow(_gameHwnd)) { SetForegroundWindow(_gameHwnd); FollowGameWindow(); }
+            if (!_closingDown && _canTakeOver() && IsWindow(_gameHwnd))
+            {
+                var foreground = GetForegroundWindow();
+                if (foreground == IntPtr.Zero || TouchGameWindow.BelongsTo(foreground, Environment.ProcessId))
+                    SetForegroundWindow(_gameHwnd);
+                FollowGameWindow();
+            }
         }
     }
 
@@ -1215,17 +1227,23 @@ public partial class TouchOverlayWindow : Window, IGlobalWindowTreatmentExempt, 
         _followTimer.Stop();
         CancelInputFlush();
         TouchControlSettingsService.Changed -= OnControlsChanged;
-        ReleaseHeld();
-        TouchMousePromotionFilter.Disable(_overlayHwnd);
-        _inputSurface?.Dispose();
+        TouchOverlayCleanup.Run(() => _settingsWindow?.Close());
+        TouchOverlayCleanup.Run(ReleaseHeld);
+        TouchOverlayCleanup.Run(() => TouchMousePromotionFilter.Disable(_overlayHwnd));
+        TouchOverlayCleanup.Run(() => _inputSurface?.Dispose());
         _inputSurface = null;
-        _source?.RemoveHook(WindowProc);
+        TouchOverlayCleanup.Run(() => _source?.RemoveHook(WindowProc));
         _source = null;
     }
 
     public void ShutdownOverlay()
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted) _ = Dispatcher.BeginInvoke(new Action(ShutdownOverlay));
+            return;
+        }
         Teardown();
-        try { Close(); } catch { /* 已经关闭 */ }
+        TouchOverlayCleanup.Run(Close);
     }
 }

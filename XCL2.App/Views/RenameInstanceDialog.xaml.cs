@@ -53,12 +53,12 @@ public partial class RenameInstanceDialog : OverlayDialogControl
         var name = NameInputBox.Text.Trim();
         if (string.IsNullOrEmpty(name))
         {
-            ShowError("名称不能为空。");
+            ShowError(XCL2.App.Services.Loc.T("Str_Cs_The_Name_Can_T_Be_Empty", "名称不能为空。"));
             return;
         }
         if (_isNameTaken(name))
         {
-            ShowError("已经有一个同名的服务器了，请换一个名称。");
+            ShowError(XCL2.App.Services.Loc.T("Str_Cs_A_Server_With_That_Name_Already_Exists_P", "已经有一个同名的服务器了，请换一个名称。"));
             return;
         }
 

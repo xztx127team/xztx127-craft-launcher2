@@ -14,21 +14,24 @@ public partial class BubbleVm
     private readonly Dictionary<string, AiActivityVm> _activityViews = new(StringComparer.Ordinal);
     public ObservableCollection<AiActivityVm> ReasoningActivities { get; } = new();
     private bool _showThinking = true;
-    public string ThinkingStatusText => ReasoningActivities.Count == 0 ? "等待接口返回公开思考内容…" : "";
+    public string ThinkingStatusText => ReasoningActivities.Count == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_98cd514ce938855b", "等待接口返回公开思考内容…") : "";
     public Visibility ReasoningVisibility => ReasoningActivities.Count > 0 || IsGenerating && _showThinking ? Visibility.Visible : Visibility.Collapsed;
     public ObservableCollection<AiActivityVm> VisibleActivities { get; } = new();
     public Visibility ActivitiesVisibility => VisibleActivities.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public string ActivitiesHeader => $"执行过程 · {VisibleActivities.Count} 项";
+    public string ActivitiesHeader => XCL2.App.Services.Loc.F("Str_Legacy_e17d6eb90f2a7347", "执行过程 · {0} 项", (VisibleActivities.Count));
     public string ReasoningAvailabilityHint { get; private set; } = "";
     public Visibility ReasoningAvailabilityVisibility => string.IsNullOrEmpty(ReasoningAvailabilityHint)
         ? Visibility.Collapsed : Visibility.Visible;
 
-    public void LoadActivities(IEnumerable<AiAssistantActivity>? activities, AiAssistantConfig config)
+    public void LoadActivities(IEnumerable<AiAssistantActivity>? activities, AiAssistantConfig config, bool keepViews = false)
     {
         _activitySnapshots.Clear();
-        _activityViews.Clear();
-        VisibleActivities.Clear();
-        ReasoningActivities.Clear();
+        if (!keepViews)
+        {
+            _activityViews.Clear();
+            VisibleActivities.Clear();
+            ReasoningActivities.Clear();
+        }
         if (activities != null)
             _activitySnapshots.AddRange(activities.Select(activity => activity.Clone()));
         RefreshActivities(config);
@@ -57,7 +60,7 @@ public partial class BubbleVm
         }
         Raise(nameof(ReasoningVisibility));
         Raise(nameof(ThinkingStatusText));
-        var visible = _activitySnapshots.Where(activity => activity.IsVisible(config) && activity.Kind is not (AiActivityKind.Reasoning or AiActivityKind.ReasoningSummary)).ToList();
+        var visible = _activitySnapshots.Where(activity => activity.IsVisible(config)).ToList();
         var visibleIds = new HashSet<string>(visible.Select(activity => activity.Id), StringComparer.Ordinal);
         for (int index = VisibleActivities.Count - 1; index >= 0; index--)
             if (!visibleIds.Contains(VisibleActivities[index].Id)) VisibleActivities.RemoveAt(index);
@@ -75,6 +78,7 @@ public partial class BubbleVm
             if (existingIndex < 0) VisibleActivities.Insert(index, view);
             else if (existingIndex != index) VisibleActivities.Move(existingIndex, index);
         }
+        RefreshReplyParts();
         Raise(nameof(ActivitiesVisibility));
         Raise(nameof(ActivitiesHeader));
         var missing = new List<string>();
@@ -88,77 +92,5 @@ public partial class BubbleVm
         ReasoningAvailabilityHint = missing.Count > 0 ? $"本次接口未返回{string.Join(" / ", missing)}。" : "";
         Raise(nameof(ReasoningAvailabilityHint));
         Raise(nameof(ReasoningAvailabilityVisibility));
-    }
-}
-
-/// <summary>只呈现服务上报的真实快照；公开思考内容完整保留，使用可滚动抽屉展示。</summary>
-public sealed class AiActivityVm : INotifyPropertyChanged
-{
-    private AiAssistantActivity _snapshot;
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public string Id => _snapshot.Id;
-    public bool IsExpanded { get; set; }
-    public string Title => string.IsNullOrWhiteSpace(_snapshot.Title) ? KindLabel : _snapshot.Title;
-    public string KindLabel => _snapshot.Kind switch
-    {
-        AiActivityKind.SubAgent => "子智能体",
-        AiActivityKind.CodeChange => "代码修改",
-        AiActivityKind.FileEdit => "修改文件",
-        AiActivityKind.Command => "执行命令",
-        AiActivityKind.ReasoningSummary => "思考过程摘要 · 供应商公开内容",
-        AiActivityKind.Reasoning => "思考过程 · 供应商公开内容",
-        AiActivityKind.RequestParameters => "实际请求参数",
-        _ => "执行记录"
-    };
-    public bool IsRunning => _snapshot.Status == AiActivityStatus.Running;
-    public string StatusLabel => _snapshot.Status switch
-    {
-        AiActivityStatus.Pending => "等待中",
-        AiActivityStatus.Running => "进行中",
-        AiActivityStatus.Completed => "已完成",
-        AiActivityStatus.Failed => "失败",
-        AiActivityStatus.Denied => "未获授权",
-        AiActivityStatus.Cancelled => "已停止",
-        _ => ""
-    };
-    public string Details => _snapshot.Kind is AiActivityKind.Reasoning or AiActivityKind.ReasoningSummary
-        ? _snapshot.Details ?? "" : Limit(_snapshot.Details, 16000);
-    public string FilePath => _snapshot.FilePath ?? "";
-    public string Command => Limit(string.IsNullOrEmpty(_snapshot.CommandConversion) ? _snapshot.Command
-        : _snapshot.CommandConversion + "\n\n原命令：\n" + _snapshot.OriginalCommand + "\n\nWindows 命令：\n" + _snapshot.Command, 16000);
-    public string BeforeCode => Limit(_snapshot.BeforeCode, 24000);
-    public string AfterCode => Limit(_snapshot.AfterCode, 24000);
-    public bool HasFileDiff => _snapshot.FileDiff != null;
-    public AiFileDiff? FileDiff => _snapshot.FileDiff;
-    public string FileDiffHeader => _snapshot.FileDiff == null ? "文件变更" :
-        $"{(_snapshot.FileDiff.ChangeKind == AiFileChangeKind.Created ? "创建文件" : _snapshot.FileDiff.ChangeKind == AiFileChangeKind.Deleted ? "删除文件" : "文件差异")} · {_snapshot.FileDiff.ModifiedLines} 修改 / +{_snapshot.FileDiff.AddedLines} / −{_snapshot.FileDiff.DeletedLines}";
-    public bool HasFileDiffNotice => !string.IsNullOrWhiteSpace(_snapshot.FileDiff?.Notice);
-    public string ModelLabel => "模型：" + (_snapshot.Model ?? "");
-    public bool HasDetails => !string.IsNullOrWhiteSpace(_snapshot.Details);
-    public bool HasFilePath => !string.IsNullOrWhiteSpace(_snapshot.FilePath);
-    public bool HasCommand => !string.IsNullOrWhiteSpace(_snapshot.Command);
-    public bool HasBeforeCode => _snapshot.BeforeCode != null && !HasFileDiff;
-    public bool HasAfterCode => _snapshot.AfterCode != null && !HasFileDiff;
-    public bool HasModel => !string.IsNullOrWhiteSpace(_snapshot.Model);
-    public string BeforeLabel => _snapshot.BeforeCode?.Length == 0 ? "修改前（空文件 / 新文件）" : "修改前";
-    public string AfterLabel => _snapshot.AfterCode?.Length == 0 ? "修改后（空文件）" : "修改后";
-
-    public AiActivityVm(AiAssistantActivity snapshot)
-    {
-        _snapshot = snapshot;
-        IsExpanded = snapshot.Kind is not (AiActivityKind.Reasoning or AiActivityKind.ReasoningSummary or AiActivityKind.CodeChange or AiActivityKind.FileEdit);
-    }
-
-    public void Update(AiAssistantActivity snapshot)
-    {
-        if (ReferenceEquals(_snapshot, snapshot)) return;
-        _snapshot = snapshot;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
-    }
-
-    private static string Limit(string? text, int maxLength)
-    {
-        if (string.IsNullOrEmpty(text)) return "";
-        return text.Length <= maxLength ? text : text[..maxLength] + "\n…内容较长，此处仅显示前半部分。";
     }
 }

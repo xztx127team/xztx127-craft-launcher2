@@ -78,9 +78,9 @@ public partial class FeatureSearchBox
         LayoutEditFrame.Visibility = enabled && SearchEntry.IsVisible ? Visibility.Visible : Visibility.Collapsed;
         SearchEntry.Cursor = enabled ? Cursors.SizeAll : Cursors.Arrow;
         SearchEntry.ToolTip = enabled
-            ? "编辑搜索框：拖动边缘调整大小；按住中间直接拖动位置；Esc 取消本次拖动。完成后保存设置。"
-            : "搜索功能（Ctrl+K 或 Ctrl+F）";
-        if (enabled) { Close(); EmptyClickHint.Visibility = Visibility.Collapsed; }
+            ? XCL2.App.Services.Loc.T("Str_Legacy_6079975aca72a386", "编辑搜索框：拖动边缘调整大小；按住中间直接拖动位置；Esc 取消本次拖动。完成后保存设置。")
+            : XCL2.App.Services.Loc.T("Str_Legacy_01c7d6da2dbaed36", "搜索功能（Ctrl+K 或 Ctrl+F）");
+        if (enabled) Close();
     }
 
     internal bool CancelEditGesture()

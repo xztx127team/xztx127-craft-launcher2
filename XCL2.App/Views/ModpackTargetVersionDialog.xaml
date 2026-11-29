@@ -47,7 +47,7 @@
                     <TextBlock Text="{DynamicResource Str_Ui_New_Version_Folder_Name}" FontSize="12" Margin="0,0,0,4"
                                Foreground="{DynamicResource TextSecondaryBrush}"/>
                     <TextBox x:Name="NewNameBox" Height="30" VerticalContentAlignment="Center"/>
-                    <TextBlock x:Name="NewNameErrorText" Foreground="IndianRed" FontSize="11.5"
+                    <TextBlock x:Name="NewNameErrorText" Foreground="{DynamicResource DangerBrush}" FontSize="11.5"
                                Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
                 </StackPanel>
 

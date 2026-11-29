@@ -26,13 +26,12 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="TitleText" Grid.Column="0" Text="{DynamicResource Str_Ui_Server_Console}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
-            <Button x:Name="StopBtn" Grid.Column="1" Content="{DynamicResource Str_Ui_Stop_Server}" Style="{StaticResource PrimaryButton}"
-                    Background="{DynamicResource DangerBrush}" Click="Stop_Click"/>
+            <Button x:Name="StopBtn" Grid.Column="1" Content="{DynamicResource Str_Ui_Stop_Server}" Style="{DynamicResource DangerButton}" Click="Stop_Click"/>
         </Grid>
 
-        <Border Grid.Row="1" Background="#1E1E1E" CornerRadius="8" Padding="10">
+        <Border Grid.Row="1" Background="{DynamicResource InputBackgroundBrush}" CornerRadius="8" Padding="10">
             <ScrollViewer x:Name="OutputScroll" VerticalScrollBarVisibility="Auto">
-                <TextBox x:Name="OutputText" Background="Transparent" Foreground="#D4D4D4"
+                <TextBox x:Name="OutputText" Background="{DynamicResource InputBackgroundBrush}" Foreground="{DynamicResource InputForegroundBrush}"
                          FontFamily="Consolas" FontSize="12" BorderThickness="0"
                          IsReadOnly="True" TextWrapping="Wrap" IsUndoEnabled="False"/>
             </ScrollViewer>

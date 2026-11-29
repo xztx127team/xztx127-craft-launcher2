@@ -10,10 +10,15 @@ internal sealed record AiElevationRequest(string Shell, string Command, string D
 /// <summary>Memory-only, exact chat-session grant. Ordinary command permissions are checked separately.</summary>
 internal sealed class AiElevationSession
 {
-    private string? _permissionFingerprint;
-    public bool Allows(string fingerprint) => _permissionFingerprint == fingerprint;
-    public void Allow(string fingerprint) => _permissionFingerprint = fingerprint;
-    public void Clear() => _permissionFingerprint = null;
+    private AiCommandApproval? _approval;
+    public bool Allows(string fingerprint)
+    {
+        if (_approval == null) return false;
+        if (_approval.IsRevoked || _approval.PermissionFingerprint != fingerprint) { Clear(); return false; }
+        return true;
+    }
+    public void Allow(AiCommandApproval approval) => _approval = approval;
+    public void Clear() => _approval = null;
 }
 
 /// <summary>Async-local UI route; concurrent conversations never share a pending approval or grant.</summary>

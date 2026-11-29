@@ -53,6 +53,7 @@ public partial class OriginalTouchOverlayWindow : Window, IGlobalWindowTreatment
     private readonly double _buttonScale;
     private bool _releasingHeld;
     private bool _settingsOpen;
+    private TouchControlsSettingsWindow? _settingsWindow;
     private long _explicitModeUntil;
     private long _menuTransitionUntil;
     private readonly Dictionary<int, (TouchDevice Device, Border Key)> _touchKeys = new();
@@ -126,7 +127,7 @@ public partial class OriginalTouchOverlayWindow : Window, IGlobalWindowTreatment
         ViewPad.TouchUp += ViewPad_TouchUp;
         ViewPad.LostTouchCapture += ViewPad_LostTouchCapture;
         TouchpadPad.TouchDown += TouchpadPad_TouchDown;
-        TouchOverlaySettingsShortcut.Attach(TouchpadPad, OpenTouchSettings, "触摸并拖动以移动指针或调整游戏视角。");
+        TouchOverlaySettingsShortcut.Attach(TouchpadPad, OpenTouchSettings, XCL2.App.Services.Loc.T("Str_Legacy_72ca3afaef894cf0", "触摸并拖动以移动指针或调整游戏视角。"));
         TouchpadPad.TouchMove += TouchpadPad_TouchMove;
         TouchpadPad.TouchUp += TouchpadPad_TouchUp;
         TouchpadPad.LostTouchCapture += TouchpadPad_LostTouchCapture;
@@ -364,11 +365,11 @@ public partial class OriginalTouchOverlayWindow : Window, IGlobalWindowTreatment
         if (_desktopWindow)
         {
             foreach (var control in controls)
-                control.Label = control.Binding switch { "MOUSE_L" => "左键\n拖动", "MOUSE_R" => "右键", "MOUSE_M" => "中键", _ => control.Label };
+                control.Label = control.Binding switch { "MOUSE_L" => XCL2.App.Services.Loc.T("Str_Legacy_8d6274b9e341bd59", "左键\n拖动"), "MOUSE_R" => XCL2.App.Services.Loc.T("Str_Legacy_63b391530966d852", "右键"), "MOUSE_M" => XCL2.App.Services.Loc.T("Str_Legacy_eed05c3ddddd7a94", "中键"), _ => control.Label };
             if (!controls.Any(c => c.Enabled && c.Binding == "WHEEL_UP"))
-                controls.Add(new TouchControlDefinition { Id = "window-wheel-up", Label = "向上滚动", Binding = "WHEEL_UP", Mode = TouchControlMode.Tap, Visibility = TouchControlVisibility.Menu, Anchor = TouchControlAnchor.BottomLeft, X = 24, Y = 24, Width = 76, Height = 40 });
+                controls.Add(new TouchControlDefinition { Id = "window-wheel-up", Label = XCL2.App.Services.Loc.T("Str_Legacy_d45fa55e5a78042b", "向上滚动"), Binding = "WHEEL_UP", Mode = TouchControlMode.Tap, Visibility = TouchControlVisibility.Menu, Anchor = TouchControlAnchor.BottomLeft, X = 24, Y = 24, Width = 76, Height = 40 });
             if (!controls.Any(c => c.Enabled && c.Binding == "WHEEL_DOWN"))
-                controls.Add(new TouchControlDefinition { Id = "window-wheel-down", Label = "向下滚动", Binding = "WHEEL_DOWN", Mode = TouchControlMode.Tap, Visibility = TouchControlVisibility.Menu, Anchor = TouchControlAnchor.BottomLeft, X = 108, Y = 24, Width = 76, Height = 40 });
+                controls.Add(new TouchControlDefinition { Id = "window-wheel-down", Label = XCL2.App.Services.Loc.T("Str_Legacy_2d68bfd7b4da4e7d", "向下滚动"), Binding = "WHEEL_DOWN", Mode = TouchControlMode.Tap, Visibility = TouchControlVisibility.Menu, Anchor = TouchControlAnchor.BottomLeft, X = 108, Y = 24, Width = 76, Height = 40 });
         }
         foreach (var control in controls)
         {
@@ -416,7 +417,7 @@ public partial class OriginalTouchOverlayWindow : Window, IGlobalWindowTreatment
     {
         _keys.Add(key);
         TouchOverlaySettingsShortcut.Attach(key, OpenTouchSettings,
-            key.Tag is TouchControlDefinition control ? TouchOverlaySettingsShortcut.Describe(control) : "触屏虚拟按键。");
+            key.Tag is TouchControlDefinition control ? TouchOverlaySettingsShortcut.Describe(control) : XCL2.App.Services.Loc.T("Str_Legacy_ec6e49a07ce1af7c", "触屏虚拟按键。"));
         key.TouchDown += Key_TouchDown;
         key.TouchUp += (_, e) => { e.Handled = true; ReleaseKeyTouch(e.TouchDevice.Id); };
         key.LostTouchCapture += (_, e) => ReleaseKeyTouch(e.TouchDevice.Id);
@@ -604,7 +605,7 @@ public partial class OriginalTouchOverlayWindow : Window, IGlobalWindowTreatment
             case "KEYBOARD":
                 ReleaseHeld();
                 try { ScreenKeyboardService.Show(); }
-                catch (Exception ex) { ToastService.ShowWarning("屏幕键盘打开失败：" + ex.Message); }
+                catch (Exception ex) { ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_dba55ec66cd284f2", "屏幕键盘打开失败：{0}", (ex.Message))); }
                 break;
             case "SETTINGS":
                 // 离开当前触摸回调再显示可激活的设置窗口，防止遗留触摸捕获。
@@ -621,17 +622,28 @@ public partial class OriginalTouchOverlayWindow : Window, IGlobalWindowTreatment
         ReleaseHeld();
         OriginalTouchMousePromotionFilter.Disable(_overlayHwnd);
         Visibility = Visibility.Hidden;
-        try { new TouchControlsSettingsWindow { Topmost = true }.ShowDialog(); }
+        try
+        {
+            _settingsWindow = new TouchControlsSettingsWindow { Topmost = true };
+            _settingsWindow.ShowDialog();
+        }
         catch (Exception ex)
         {
             LauncherLogService.AppendLine("[触屏设置] 打开失败：" + ex.Message);
-            ToastService.ShowWarning("触屏设置打开失败：" + ex.Message);
+            ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_416d2b81165566de", "触屏设置打开失败：{0}", (ex.Message)));
         }
         finally
         {
+            _settingsWindow = null;
             _settingsOpen = false;
             _lastClientBounds = null;
-            if (!_closingDown && IsWindow(_gameHwnd)) { SetForegroundWindow(_gameHwnd); FollowGameWindow(); }
+            if (!_closingDown && _canTakeOver() && IsWindow(_gameHwnd))
+            {
+                var foreground = GetForegroundWindow();
+                if (foreground == IntPtr.Zero || TouchGameWindow.BelongsTo(foreground, Environment.ProcessId))
+                    SetForegroundWindow(_gameHwnd);
+                FollowGameWindow();
+            }
         }
     }
 
@@ -968,15 +980,21 @@ public partial class OriginalTouchOverlayWindow : Window, IGlobalWindowTreatment
         _closingDown = true;
         _followTimer.Stop();
         TouchControlSettingsService.Changed -= OnControlsChanged;
-        ReleaseHeld();
-        OriginalTouchMousePromotionFilter.Disable(_overlayHwnd);
-        _source?.RemoveHook(WindowProc);
+        TouchOverlayCleanup.Run(() => _settingsWindow?.Close());
+        TouchOverlayCleanup.Run(ReleaseHeld);
+        TouchOverlayCleanup.Run(() => OriginalTouchMousePromotionFilter.Disable(_overlayHwnd));
+        TouchOverlayCleanup.Run(() => _source?.RemoveHook(WindowProc));
         _source = null;
     }
 
     public void ShutdownOverlay()
     {
+        if (!Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted) _ = Dispatcher.BeginInvoke(new Action(ShutdownOverlay));
+            return;
+        }
         Teardown();
-        try { Close(); } catch { /* 已经关闭 */ }
+        TouchOverlayCleanup.Run(Close);
     }
 }

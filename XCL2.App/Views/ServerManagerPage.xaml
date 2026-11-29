@@ -276,10 +276,10 @@
                         <Border x:Name="InstallRequiredPanel" Background="{DynamicResource SideBrush}" CornerRadius="8"
                                 Padding="14" Margin="0,16,0,0" Visibility="Collapsed">
                             <StackPanel>
-                                <TextBlock Text="自动安装/编译未完成，可手动重试" FontWeight="Bold" Margin="0,0,0,6"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_714a2f73514e56b4}" FontWeight="Bold" Margin="0,0,0,6"/>
                                 <TextBlock x:Name="InstallHintText" TextWrapping="Wrap" FontSize="12"
                                            Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
-                                <Button x:Name="RunInstallerBtn" Content="手动重试安装 / 编译" Style="{StaticResource PrimaryButton}"
+                                <Button x:Name="RunInstallerBtn" Content="{DynamicResource Str_Legacy_1c6ab5f66c898284}" Style="{StaticResource PrimaryButton}"
                                         HorizontalAlignment="Left" Click="RunInstaller_Click"/>
                             </StackPanel>
                         </Border>
@@ -304,7 +304,7 @@
                             <TextBlock Text="{DynamicResource Str_Ui_Start_Or_Stop_A_Server_You_Ve_Created_Or}"
                                        Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
-                        <Button x:Name="ServerListMenuButton" Grid.Column="1" Content="筛选与更多 ▾" Style="{StaticResource SideNavButton}"
+                        <Button x:Name="ServerListMenuButton" Grid.Column="1" Content="{DynamicResource Str_Legacy_1c0141c77420b392}" Style="{StaticResource SideNavButton}"
                                 Padding="12,8" Margin="10,0" VerticalAlignment="Center" Click="ServerListMenu_Click"/>
                         <Button Grid.Column="2" Content="{DynamicResource Str_Ui_Create_Server}" Style="{StaticResource PrimaryButton}"
                                 Padding="16,10" Click="CreateServer_Click"/>
@@ -353,7 +353,7 @@
                         <RadioButton x:Name="SrvResShader" Style="{StaticResource DownloadCategoryButton}"
                                      Content="{DynamicResource Str_Ui_Shader_Packs}" Checked="ServerResourceType_Checked" Tag="Shader" Margin="0,0,6,4"/>
                         <RadioButton x:Name="SrvResMod" Style="{StaticResource DownloadCategoryButton}"
-                                     Content="Mod / 模组" Checked="ServerResourceType_Checked" Tag="Mod" Margin="0,0,6,4"/>
+                                     Content="{DynamicResource Str_Legacy_6c6d21eedcfd2998}" Checked="ServerResourceType_Checked" Tag="Mod" Margin="0,0,6,4"/>
                     </WrapPanel>
 
                     <!-- 仿 PCL「搜索 Mod」筛选栏：名称/来源 一行，版本/(数据包场景下是"目标世界文件夹") 一行，

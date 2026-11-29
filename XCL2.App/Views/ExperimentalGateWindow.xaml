@@ -3,10 +3,10 @@
                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                             xmlns:local="clr-namespace:XCL2.App.Views"
                             xmlns:services="clr-namespace:XCL2.App.Services"
-                            MinWidth="580"
-                            MinHeight="480"
-                            MaxWidth="580"
-                            MaxHeight="480">
+                            MinWidth="300"
+                            MinHeight="260"
+                            Width="580"
+                            Height="480">
     
     <Grid Margin="24">
         <Grid.RowDefinitions>
@@ -16,18 +16,22 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,14">
-            <TextBlock Text="{DynamicResource Str_Ui_Experimental_Features_3}" FontSize="20" FontWeight="Bold"
+            <TextBlock x:Name="TitleText" TextWrapping="Wrap" Text="{DynamicResource Str_Ui_Experimental_Features_3}" FontSize="20" FontWeight="Bold"
                        Foreground="{DynamicResource WarningTextBrush}" Margin="0,0,0,6"/>
             <TextBlock Text="{DynamicResource Str_Ui_Please_Read_The_Following_In_Full_Before}"
                        Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
         </StackPanel>
 
-        <!-- 警告正文：解释"为什么要罚站 10 秒"、"实验性功能里到底有什么"、"可能带来什么后果"，
-             不是走个形式随便写两句，要让用户真正明白这是个"不建议普通用户碰"的区域。 -->
         <Border Grid.Row="1" Background="{DynamicResource WarningBannerBrush}" CornerRadius="8" Padding="16"
                 VerticalAlignment="Stretch">
-            <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
-                <StackPanel>
+            <ScrollViewer PanningMode="VerticalOnly" VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
+                <Grid>
+                <StackPanel x:Name="TouchTermsPanel" Visibility="Collapsed">
+                    <TextBlock Text="{DynamicResource Str_TouchTerms_Input}" TextWrapping="Wrap" Margin="0,0,0,10" FontSize="14"/>
+                    <TextBlock Text="{DynamicResource Str_TouchTerms_Rules}" TextWrapping="Wrap" Margin="0,0,0,10" FontSize="14"/>
+                    <TextBlock Text="{DynamicResource Str_TouchTerms_Responsibility}" TextWrapping="Wrap" FontSize="14"/>
+                </StackPanel>
+                <StackPanel x:Name="ExperimentalPanel">
                     <TextBlock TextWrapping="Wrap" Margin="0,0,0,10" FontSize="13" LineHeight="20">
                         <Run Text="{DynamicResource Str_Ui_Experimental_Features_Are_Still_Being_Wo}" FontWeight="Bold"/>
                         <Run Text="{DynamicResource Str_Ui_And_Even_Occasional_Crashes}"/>
@@ -43,13 +47,12 @@
                     <TextBlock TextWrapping="Wrap" FontSize="13" LineHeight="20" Foreground="{DynamicResource TextSecondaryBrush}"
                                Text="{DynamicResource Str_Ui_Experimental_Features_Aren_T_Recommended}"/>
                 </StackPanel>
+                </Grid>
             </ScrollViewer>
         </Border>
 
-        <!-- 强制等待区：倒计时归零前按钮禁用+显示剩余秒数，归零后才变成可点的"我已阅读，进入"。
-             这里刻意不给"跳过"入口，逼着用户至少让这段文字在屏幕上停留够 10 秒。 -->
         <StackPanel Grid.Row="2" Margin="0,16,0,0">
-            <TextBlock x:Name="CountdownText" Text="{DynamicResource Str_Ui_Please_Wait_10_Seconds}" HorizontalAlignment="Center"
+            <TextBlock x:Name="CountdownText" TextWrapping="Wrap" HorizontalAlignment="Center"
                        Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,10"/>
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -58,9 +61,9 @@
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
                 <Button Grid.Column="0" Content="{DynamicResource Str_Common_Cancel}" Style="{StaticResource SecondaryButton}"
-                        Click="Cancel_Click"/>
+                        MinHeight="44" Click="Cancel_Click"/>
                 <Button Grid.Column="2" x:Name="ConfirmBtn" Content="{DynamicResource Str_Ui_I_Ve_Read_This_Open_Experimental_Feature}"
-                        Style="{StaticResource PrimaryButton}" IsEnabled="False" Click="Confirm_Click"/>
+                        Style="{StaticResource PrimaryButton}" MinHeight="44" IsEnabled="False" Click="Confirm_Click"/>
             </Grid>
         </StackPanel>
     </Grid>

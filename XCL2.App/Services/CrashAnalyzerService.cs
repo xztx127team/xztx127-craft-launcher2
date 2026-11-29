@@ -98,6 +98,9 @@ public class CrashAnalyzerService
         };
     }
 
+    public static IReadOnlyList<CrashFinding> AnalyzeText(string? text)
+        => RunRankedRules(text ?? "", null);
+
     private static string SafeReadAll(string path)
     {
         try { return DiagnosticLogReader.Read(path, includeHead: true); }
@@ -139,11 +142,11 @@ public class CrashAnalyzerService
     private static List<CrashFinding> RunRankedRules(string text, string? modsDir)
     {
         var result = new List<CrashFinding>();
+        text = GameLogDiagnostics.WithoutChatLines(text);
         if (string.IsNullOrWhiteSpace(text)) return result;
 
-        if (OpenGlTroubleshooter.IsOpenGlFailure(text))
-            result.Add(new CrashFinding("OpenGL 初始化/版本要求失败。" + OpenGlTroubleshooter.RepairSteps,
-                                        CrashConfidence.Certain));
+        result.AddRange(HardwareCrashDiagnostics.Detect(text).Select(issue =>
+            new CrashFinding(issue.Text, CrashConfidence.Likely)));
         // JVM 启动参数错误（Unrecognized VM option / 堆内存参数 / GC 冲突 / 缺 - 等）：
         // 由 JvmArgumentDiagnostics 统一负责，下面 RunExtendedRules 里原先零散的同类规则已移除，避免重复结论。
         result.AddRange(JvmArgumentDiagnostics.ToFindings(text));
@@ -163,7 +166,8 @@ public class CrashAnalyzerService
             result.Add(new CrashFinding(h, CrashConfidence.Likely));
         }
 
-        return result.OrderByDescending(f => f.Confidence).ToList();
+        return result.GroupBy(f => f.Text).Select(group => group.OrderByDescending(f => f.Confidence).First())
+            .OrderByDescending(f => f.Confidence).ToList();
     }
 
     /// <summary>
@@ -536,41 +540,7 @@ public class CrashAnalyzerService
             Add("检测到类文件格式错误：某个 jar 里的文件被破坏，或下载不完整。重新下载最近安装的 mod，必要时「补全文件」。",
                 CrashConfidence.Likely);
 
-        // ---------- C. 本地库(natives)/ 运行库 ----------
-        if (RxHas(text, @"UnsatisfiedLinkError|Failed to locate library|no (?:lwjgl|jinput|glfw)[\w\-]* in java\.library\.path|Unable to load native library"))
-            Add("本地库（natives，如 LWJGL 的 .dll）加载失败。多为 natives 文件夹缺失/损坏，或被杀毒软件拦截删除。" +
-                "删掉该版本目录下的 natives 文件夹后重新启动（启动器会重新解压），不行再执行「补全文件」，" +
-                "并把游戏目录加入杀毒软件白名单。",
-                CrashConfidence.Likely);
-
-        // ---------- D. 内存 / 磁盘（致命型）----------
-        if (RxHas(text, @"OutOfMemoryError:?\s*Metaspace"))
-            Add("类元空间（Metaspace）耗尽：加载的 mod 太多，类元数据装不下了。可以在 JVM 参数里加上 -XX:MaxMetaspaceSize=512m（或更大），" +
-                "同时适当调高最大内存。",
-                CrashConfidence.Certain);
-        if (RxHas(text, @"unable to create (?:new )?native thread"))
-            Add("系统无法再创建新线程：这是系统资源/本地内存不足，而不是给游戏的堆内存不够。关闭后台占内存的程序，" +
-                "适当把最大内存调小一点（给系统留出余量），并确认页面文件（虚拟内存）没被关掉。",
-                CrashConfidence.Certain);
-        if (RxHas(text, @"GC overhead limit exceeded"))
-            Add("垃圾回收耗时过长（GC overhead limit exceeded）：内存分给得太少，或某个 mod 内存泄漏。调高最大内存；" +
-                "如果刚装了新 mod，先把它移除试试。",
-                CrashConfidence.Certain);
-        if (RxHas(text, @"OutOfMemoryError:?\s*Direct buffer memory"))
-            Add("直接内存（Direct buffer）不足：常见于高分辨率材质包/光影。换低分辨率材质包，" +
-                "或在 JVM 参数里加上 -XX:MaxDirectMemorySize=2G。",
-                CrashConfidence.Certain);
-        if (RxHas(text, @"There is insufficient memory for the Java Runtime Environment|Out of Memory Error \(.*(?:os_windows|allocation|arena)"))
-            Add("系统可用内存不足，Java 连运行环境都起不来。关闭其它占内存的程序，把游戏最大内存调小，" +
-                "并检查页面文件（虚拟内存）是否被关闭。",
-                CrashConfidence.Certain);
-        if (RxHas(text, @"No space left on device|There is not enough space on the disk|磁盘空间不足"))
-            Add("磁盘空间不足：游戏所在的磁盘已经写满，无法继续写入。清理出至少几个 GB 的空间后重试。",
-                CrashConfidence.Certain);
-        if (RxHas(text, @"StackOverflowError"))
-            Add("栈溢出（StackOverflowError）：通常是某个 mod 的递归调用失控，多见于 mod 之间互相冲突。" +
-                "回想最近新装/更新的 mod，先移除它们试试；也可以在 JVM 参数里加 -Xss4M 增大栈。",
-                CrashConfidence.Likely);
+        // Native libraries and memory pools use the central evidence classifier.
 
         // ---------- E. 版本不一致：NoSuchMethodError 等 ----------
         var linkErr = Regex.Match(text,
@@ -681,12 +651,6 @@ public class CrashAnalyzerService
                 CrashConfidence.Likely);
 
         // ---------- L. 光影 / 渲染 ----------
-        if (RxHas(text, @"Failed to (?:compile|link) (?:shader|program)|ShaderCompileException|ShaderLinkException|Error compiling shader|Shader compilation failed"))
-            Add("光影（着色器）编译失败：当前光影包与你的显卡、游戏版本或 Iris/OptiFine 版本不兼容。" +
-                "换一个光影包，或在视频设置里关闭光影；如果游戏进不去，可以把 shaderpacks 里该光影包移走，" +
-                "再删除 config/iris.properties（Iris）或 optionsshaders.txt（OptiFine）。",
-                CrashConfidence.Likely);
-
         var screen = Regex.Match(text, @"--\s*Screen render details\s*--[\s\S]{0,300}?Screen name:\s*(?<s>[^\r\n]+)", RegexOptions.IgnoreCase);
         if (screen.Success)
             Add($"崩溃发生在渲染界面「{ShortLine(screen.Groups["s"].Value, 80)}」时。如果这是某个 mod 的界面，多半是该 mod 的问题或与别的 mod 冲突；" +
@@ -704,25 +668,7 @@ public class CrashAnalyzerService
                 "只保留其中一套：Fabric 下推荐 Sodium + Iris，Forge 下推荐 Embeddium/Rubidium + Oculus。",
                 CrashConfidence.Guess);
 
-        // ---------- M. hs_err 里的第三方 DLL / 悬浮软件 ----------
-        var frame = Regex.Match(text, @"Problematic frame:\s*[\r\n]+#\s*C\s+\[(?<dll>[\w\-.]+)\+0x", RegexOptions.IgnoreCase);
-        if (frame.Success)
-        {
-            var dll = frame.Groups["dll"].Value;
-            if (Regex.IsMatch(dll, @"overlay|hook|rtss|discord|steam|zoomit|bandicam|fraps|obs|nahimic|sonic|rivatuner|afterburner|kaspersky|avast|huorong|360|nvspcap|gameoverlay", RegexOptions.IgnoreCase))
-                Add($"JVM 崩溃在第三方软件注入的模块「{dll}」里：这是悬浮窗/录屏/加速/杀毒类软件钩住了游戏进程。" +
-                    "退出这类软件（Steam/Discord 悬浮窗、MSI Afterburner/RTSS、录屏软件、游戏加速器等）后再启动游戏。",
-                    CrashConfidence.Certain);
-            else if (Regex.IsMatch(dll, @"^(?:jvm|libjvm)\.", RegexOptions.IgnoreCase))
-                Add($"崩溃发生在 Java 虚拟机自身（{dll}）：常见于 Java 版本有 bug、内存硬件不稳定或超频。" +
-                    "换一个 Java 发行版/版本再试，并把内存、CPU 超频还原。",
-                    CrashConfidence.Likely);
-            else if (!Regex.IsMatch(dll, @"nvoglv|nvlddmkm|atio|amdxx|ig\w*icd|igxx|opengl32|nvwgf2um", RegexOptions.IgnoreCase))
-                Add($"JVM 崩溃在原生模块「{dll}」里。它不是常见的显卡驱动模块，" +
-                    "多半来自某个 mod 自带的原生库或后台注入软件，先把最近新增的 mod、后台软件逐个排除。",
-                    CrashConfidence.Likely);
-        }
-
+        // Hardware/native evidence is classified centrally by HardwareCrashDiagnostics.
         // ---------- N. 登录 / 网络（噪音型，只看日志末尾）----------
         if (RxHas(tail, @"Invalid session|Bad login|AuthenticationUnavailableException|Failed to verify username"))
             Add("账号登录状态无效或无法验证：正版登录已过期，或用离线账号进了开了正版验证的服务器。" +
@@ -799,65 +745,7 @@ public class CrashAnalyzerService
             Add($"Forge/NeoForge 报告模组「{ShortLine(forgeCaught.Groups["n"].Value, 80)}」在事件处理中抛出异常。更新它到匹配当前游戏版本的版本，或暂时移除。",
                 CrashConfidence.Likely);
 
-        // ---------- 2. 缺少 DLL：DirectX / Visual C++ 运行库 ----------
-        var dllWords = @"not found|cannot find|can't find|missing|Unable to load|Can't load|Failed to load|找不到|无法找到|无法加载|UnsatisfiedLinkError";
-        var dx = Regex.Match(text, @"\b(?<d>d3dx\d*_\d+|d3dcompiler_\d+|xinput\d_\d|xaudio\d_\d|x3daudio\d_\d)\.dll", RegexOptions.IgnoreCase);
-        if (dx.Success && RxHas(text, dllWords))
-            Add($"缺少 DirectX 组件「{dx.Value}」：系统里没有该 DirectX 运行库文件。点崩溃弹窗里的「补全 DirectX」按钮即可从微软官方安装；" +
-                "这不是显卡驱动问题，不需要换驱动。",
-                CrashConfidence.Likely);
-
-        var vc = Regex.Match(text,
-            @"\b(?<d>msvcp\d+(?:_\d)?|vcruntime\d+(?:_\d)?|msvcr\d+|concrt\d+|ucrtbase|api-ms-win-crt-[\w\-]+)\.dll", RegexOptions.IgnoreCase);
-        if (vc.Success && RxHas(text, dllWords))
-            Add($"缺少 Visual C++ 运行库组件「{vc.Value}」：安装微软 Visual C++ 2015-2022 运行库（x64 版，https://aka.ms/vc14/vc_redist.x64.exe），" +
-                "再重新启动游戏。",
-                CrashConfidence.Likely);
-
-        // ---------- 3. GLFW / Vulkan 图形错误 ----------
-        var glfw = Regex.Match(text, @"GLFW error (?<c>65537|65544|65545)[^\r\n]*", RegexOptions.IgnoreCase);
-        if (glfw.Success)
-        {
-            var glfwCode = glfw.Groups["c"].Value;
-            var what = glfwCode switch
-            {
-                "65537" => "GLFW 没有初始化成功（窗口系统/图形库起不来）",
-                "65544" => "窗口平台错误（Platform Error）",
-                _ => "不支持所需的像素格式（Format Unavailable）",
-            };
-            Add($"图形窗口创建失败：GLFW 错误 {glfwCode}，{what}。多见于显卡驱动异常或过旧、在远程桌面/虚拟机里运行、" +
-                "显示器接在了不被使用的显卡上，或缺少 DirectX 组件。更新显卡驱动，确认本机有硬件加速；" +
-                "也可以点崩溃弹窗里的「补全 DirectX」试试。",
-                CrashConfidence.Likely);
-        }
-
-        var vk = Regex.Match(text,
-            @"VK_ERROR_(?<e>INCOMPATIBLE_DRIVER|INITIALIZATION_FAILED|DEVICE_LOST|OUT_OF_DEVICE_MEMORY|OUT_OF_HOST_MEMORY)|Failed to create Vulkan (?:instance|device)|No (?:suitable )?Vulkan",
-            RegexOptions.IgnoreCase);
-        if (vk.Success)
-            Add("Vulkan 图形接口初始化/运行失败" + (vk.Groups["e"].Success ? $"（{vk.Groups["e"].Value}）" : "") +
-                "：显卡或驱动不支持所需的 Vulkan 版本，或显存不足、驱动崩溃（设备丢失）。更新显卡驱动；" +
-                "笔记本确认游戏使用的是独立显卡；仍不行就换一个使用 OpenGL 渲染的游戏版本。",
-                CrashConfidence.Likely);
-
-        // ---------- 4. hs_err / 原生异常 ----------
-        if (RxHas(text, @"EXCEPTION_ILLEGAL_INSTRUCTION"))
-            Add("JVM 报告「非法指令」（EXCEPTION_ILLEGAL_INSTRUCTION）：某个原生库用了这颗 CPU 不支持的指令（老 CPU 常见），或 CPU 超频不稳定。" +
-                "还原超频，换一个 Java 发行版试试；如果出问题的是某个 mod 的原生库，更换或移除它。",
-                CrashConfidence.Likely);
-        if (RxHas(text, @"EXCEPTION_STACK_OVERFLOW"))
-            Add("JVM 报告原生栈溢出（EXCEPTION_STACK_OVERFLOW）：多为某个 mod 或原生库递归失控。先移除最近新增的 mod，" +
-                "也可以在 JVM 参数里加 -Xss4M。",
-                CrashConfidence.Likely);
-        if (RxHas(text, @"EXCEPTION_IN_PAGE_ERROR"))
-            Add("JVM 读取内存映射文件失败（EXCEPTION_IN_PAGE_ERROR）：游戏文件所在的磁盘读取出错，常见于文件放在移动硬盘/网络盘/同步盘，" +
-                "或磁盘有坏道。把游戏目录搬到本机的固态/机械硬盘上，并检查磁盘健康。",
-                CrashConfidence.Likely);
-        if (RxHas(text, @"Native memory allocation \((?:mmap|malloc)\) failed|Failed to commit metaspace"))
-            Add("系统无法再给 Java 分配本地内存：物理内存或页面文件（虚拟内存）不够。关闭其它程序，把游戏最大内存调小，" +
-                "并确认页面文件没被关闭或设得太小。",
-                CrashConfidence.Certain);
-
+        // Hardware/native evidence is classified centrally by HardwareCrashDiagnostics.
         // ---------- 6. 启动参数 / 资源索引 ----------
         if (RxHas(text, @"is not a recognized option|UnrecognizedOptionException|Unknown option\s*'?--"))
             Add("游戏不认识某个启动参数：多半是在「设置」里写的自定义游戏参数有误，或该参数不适用于当前游戏版本。删掉自定义游戏参数再试。",
@@ -992,7 +880,7 @@ public class CrashAnalyzerService
     {
         var found = new List<CrashFinding>();
 
-        var m = Regex.Match(text, @"(?:exit code|Process exited with code|退出代码)[:\s]+(-?\d+|0x[0-9a-f]+)",
+        var m = Regex.Match(text, @"(?:exit code|Process exited with code|退出代码)[:\s]+(0x[0-9a-f]+|-?\d+)",
             RegexOptions.IgnoreCase);
         if (!m.Success) return found;
 
@@ -1012,14 +900,14 @@ public class CrashAnalyzerService
                 break;   // 正常退出，不用提示
             case -1073741819:   // 0xC0000005
                 found.Add(new CrashFinding(
-                    "退出码 -1073741819（内存访问违规）：这是系统层面的崩溃，几乎总是显卡驱动或某个自带 .dll 的 mod 导致的。" +
-                    "先更新显卡驱动；还不行就把最近新装的 mod（尤其是光影/渲染类）逐个移除试。",
+                    "退出码 -1073741819（内存访问违规）：仅凭退出码无法确定故障模块。" +
+                    "保存本次 hs_err_pid 日志并查看 Problematic frame；先撤销自定义本机库、实验 JVM 参数和最近新增的原生模组。",
                     CrashConfidence.Likely));
                 break;
             case -1073740791:   // 0xC0000409 stack buffer overrun
                 found.Add(new CrashFinding(
-                    "退出码 -1073740791（栈溢出保护触发）：通常是某个 mod 递归调用失控。" +
-                    "回想一下最近装了什么 mod，先把它移除试试。",
+                    "退出码 -1073740791（Fail Fast）：程序检测到不可继续的状态并立即终止；它不等同于递归栈溢出。" +
+                    "保留 hs_err 或 Windows 错误报告中的故障模块与子代码，再排查对应原生库、Java 或注入组件。",
                     CrashConfidence.Likely));
                 break;
             case 1:
@@ -1030,34 +918,32 @@ public class CrashAnalyzerService
                 break;
             case -805306369:    // 0xCFFFFFFF
                 found.Add(new CrashFinding(
-                    "退出码 -805306369：游戏卡死后被强制结束。常见于内存给得太少导致长时间 GC 停顿，" +
-                    "可以在设置里把最大内存调高一些。",
+                    "退出码 -805306369：记录了程序无响应状态，不能仅凭该码判断内存不足。" +
+                    "检查卡住时的线程/日志、磁盘与内存使用，先在副本实例停用最近增加的模组。",
                     CrashConfidence.Likely));
                 break;
             case -1073741515:   // 0xC0000135 STATUS_DLL_NOT_FOUND
                 found.Add(new CrashFinding(
-                    "退出码 -1073741515（缺少系统运行库 DLL）：系统缺少 Java 或某个原生库依赖的 Visual C++ 运行库，" +
-                    "也可能缺 DirectX 组件。先安装最新的 Microsoft Visual C++ 2015-2022 运行库（x64 版）；" +
-                    "仍不行就点崩溃弹窗里的「补全 DirectX」，再重新启动。",
+                    "退出码 -1073741515（DLL 未找到）：需要先从系统错误或日志确认具体缺失文件。" +
+                    "在实例中补全文件；若日志点名 Visual C++ 或 DirectX 运行库，再从微软官方安装与该 DLL 版本、Java 架构及操作系统相符的组件。",
                     CrashConfidence.Likely));
                 break;
             case -1073741701:   // 0xC000007B STATUS_INVALID_IMAGE_FORMAT
                 found.Add(new CrashFinding(
-                    "退出码 -1073741701（程序位数不匹配）：多半是 32 位和 64 位混用，例如 32 位 Java 加载了 64 位的库。" +
-                    "在「设置」里改用 64 位 Java，并安装 x64 版 Visual C++ 运行库。",
+                    "退出码 -1073741701（二进制映像格式无效）：可能是 x86/x64/ARM64 混用，也可能是 DLL 损坏。" +
+                    "核对游戏、Java、本机库和系统架构，撤销自定义图形 DLL 路径并补全对应文件；不要一律替换为 x64。",
                     CrashConfidence.Likely));
                 break;
             case -1073740940:   // 0xC0000374 STATUS_HEAP_CORRUPTION
                 found.Add(new CrashFinding(
-                    "退出码 -1073740940（堆内存被破坏）：常见于显卡驱动问题、后台注入软件（悬浮窗/录屏/加速器），或某个 mod 的原生库。" +
-                    "先更新显卡驱动并退出这类后台软件。",
+                    "退出码 -1073740940（本地堆内存损坏）：不能据此确定显卡驱动、Java 或模组中的具体原因。" +
+                    "保留故障模块与原生调用栈，撤销实验参数、最近新增的原生模组和叠加层后逐项复测。",
                     CrashConfidence.Likely));
                 break;
             case -1073741502:   // 0xC0000142 STATUS_DLL_INIT_FAILED
                 found.Add(new CrashFinding(
-                    "退出码 -1073741502（DLL 初始化失败）：某个运行库在加载时初始化失败。常见原因是杀毒软件/悬浮窗类软件拦截或注入、" +
-                    "系统虚拟内存（页面文件）太小或被关闭、Visual C++ / DirectX 运行库损坏。退出这类后台软件，检查页面文件，" +
-                    "必要时重装 Visual C++ 运行库或点崩溃弹窗里的「补全 DirectX」。",
+                    "退出码 -1073741502（DLL 初始化失败）：错误码没有指出具体模块。" +
+                    "查看系统错误记录与本次输出，检查该模块的架构、依赖、可用内存以及安全软件隔离记录；按具体证据修复，不要批量替换系统 DLL。",
                     CrashConfidence.Likely));
                 break;
             case -1073741801:   // 0xC0000017 STATUS_NO_MEMORY
@@ -1073,8 +959,8 @@ public class CrashAnalyzerService
                 break;
             case -1073741795:   // 0xC000001D STATUS_ILLEGAL_INSTRUCTION
                 found.Add(new CrashFinding(
-                    "退出码 -1073741795（非法指令）：某个原生库使用了这颗 CPU 不支持的指令（较旧的 CPU 常见），或 CPU/内存超频不稳定。" +
-                    "还原超频；换一个 Java 发行版试试；如果是某个带原生库的 mod，更换或移除它。",
+                    "退出码 -1073741795（非法指令）：可能涉及不支持的 CPU 指令、原生代码错误或硬件不稳定，不能只凭 CPU 年代判断。" +
+                    "查看故障模块，恢复 CPU/内存默认频率，选择兼容指令集的 Java 或原生模组构建。",
                     CrashConfidence.Likely));
                 break;
             case -1073741510:   // 0xC000013A STATUS_CONTROL_C_EXIT
@@ -1091,8 +977,8 @@ public class CrashAnalyzerService
             default:
                 if (code < 0)
                     found.Add(new CrashFinding(
-                        $"退出码 {code}：游戏被系统异常终止（不是 Java 层的崩溃，所以没有崩溃报告）。" +
-                        "这类问题优先怀疑显卡驱动、杀毒软件拦截、内存不足三个方向。",
+                        $"退出码 {code}：退出原因尚未识别。" +
+                        "结合本次进程输出、游戏崩溃报告和 hs_err 判断；单凭负数退出码不能确定驱动、硬件或模组故障。",
                         CrashConfidence.Guess));
                 break;
         }
@@ -1155,9 +1041,9 @@ public class CrashAnalyzerService
                               "没有装。建议：先去 Modrinth/CurseForge 确认该 mod 支持你当前的游戏版本，" +
                               "不支持就换一个匹配版本的下载，或者暂时移除它。");
         }
-        else if (Regex.IsMatch(text, @"mixin", RegexOptions.IgnoreCase) && Regex.IsMatch(text, @"(Exception|Error)"))
+        else if (Regex.IsMatch(text, @"(?:Mixin(?:ApplyError|TransformerError|InitialisationError|Exception)|InvalidMixinException|InjectionError|Injection failure|Mixin apply[^\r\n]{0,180}failed)", RegexOptions.IgnoreCase))
         {
-            findings.Add("崩溃堆栈中出现 Mixin 相关报错，通常意味着两个或多个 mod 试图修改同一段游戏代码发生冲突。" +
+            findings.Add("崩溃堆栈中出现 Mixin 注入失败，可能是模组版本不匹配、缺少前置或其他模组修改了目标代码。" +
                           "建议查看堆栈中出现的 mod 名/包名，尝试逐个禁用最近新安装的 mod 定位冲突方。");
         }
 
@@ -1190,29 +1076,19 @@ public class CrashAnalyzerService
             findings.Add(javaHint);
         }
 
-        // --- 内存不足 ---
-        if (Regex.IsMatch(text, "OutOfMemoryError", RegexOptions.IgnoreCase) &&
-            !Regex.IsMatch(text, @"Metaspace|unable to create (?:new )?native thread|GC overhead limit|Direct buffer memory", RegexOptions.IgnoreCase))
-            findings.Add("检测到 OutOfMemoryError：游戏运行内存不足。建议在「设置」里调高最大内存分配（-Xmx），" +
-                          "或关闭高分辨率材质包/减少同时加载的 mod 数量。");
+        // Named heap/native/device pools are handled above with distinct recovery paths.
+        if (Regex.IsMatch(text, @"OutOfMemoryError(?:\s*$|\s*[:：]\s*$)", RegexOptions.IgnoreCase | RegexOptions.Multiline))
+            findings.Add("日志报告内存分配失败，但未说明是 Java 堆、本地内存还是图形内存。请保留异常后的完整原因，" +
+                "检查系统和游戏内存用量；在明确内存池前不要无条件增加 -Xmx。");
 
-        // --- 显卡/驱动相关 native crash ---
-        if (Regex.IsMatch(text, "EXCEPTION_ACCESS_VIOLATION", RegexOptions.IgnoreCase) &&
-            Regex.IsMatch(text, @"nvoglv|atioglxx|igxx|opengl32|nvwgf2um", RegexOptions.IgnoreCase))
-            findings.Add("崩溃发生在显卡驱动相关模块（OpenGL/NVIDIA/AMD/Intel 驱动）。建议更新显卡驱动到最新版本，" +
-                          "或尝试在游戏设置中关闭「高级 OpenGL」「快速渲染」等选项。");
-        else if (Regex.IsMatch(text, "EXCEPTION_ACCESS_VIOLATION", RegexOptions.IgnoreCase))
-            findings.Add("检测到底层内存访问异常 (EXCEPTION_ACCESS_VIOLATION)，通常是某个 native 库(显卡驱动/" +
-                          "某些 mod 自带的 .dll)导致，建议先尝试更新显卡驱动，再逐个排查最近新增的 mod。");
-
+        // Hardware/native evidence is classified centrally by HardwareCrashDiagnostics.
         // --- 找不到类/依赖缺失 ---
         if (Regex.IsMatch(text, "ClassNotFoundException|NoClassDefFoundError"))
             findings.Add("检测到 ClassNotFoundException/NoClassDefFoundError：可能是某个 mod 缺少依赖库，" +
                           "或该 mod 与当前 Minecraft/模组加载器版本不匹配，建议确认 mod 版本号是否对应。");
 
         // --- 材质/资源包相关 ---
-        if (Regex.IsMatch(text, "resourcepack|texture", RegexOptions.IgnoreCase) &&
-            Regex.IsMatch(text, "Exception|Error"))
+        if (Regex.IsMatch(text, @"(?:Exception|Error|Failed)[^\r\n]{0,140}(?:resourcepack|texture)|(?:resourcepack|texture)[^\r\n]{0,140}(?:Exception|Error|failed)", RegexOptions.IgnoreCase))
             findings.Add("崩溃可能与材质包/资源包有关，建议尝试切换回默认材质包后重新进入游戏验证。");
 
         // --- 网络/多人游戏 ---

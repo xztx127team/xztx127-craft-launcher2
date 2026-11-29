@@ -11,18 +11,38 @@ public sealed class PluginLoginBroker
     private readonly PluginContext _context;
     private readonly Dictionary<Guid, Account> _tickets = new();
     private readonly CancellationToken _operation;
+    private readonly string? _remoteBrokerId;
     private int _closed;
-    internal PluginLoginBroker(PluginContext context, CancellationToken operation) { _context = context; _operation = operation; }
+    private readonly CancellationTokenSource _closedSource = new();
+    private readonly PluginOperationScope? _authorization;
+    internal PluginLoginBroker(PluginContext context, CancellationToken operation)
+    {
+        _context = context; _operation = operation;
+        _authorization = new PluginOperationScope(context, operation, PluginPermissionNames.AuthProvider);
+    }
+    internal PluginLoginBroker(PluginContext context, string brokerId, CancellationToken operation)
+    { _context = context; _remoteBrokerId = brokerId; _operation = operation; }
     public async Task<PluginLoginTicket?> AuthorizeAsync(PluginLoginRequest request, CancellationToken ct = default)
     {
-        _context.Permissions.Demand(PluginPermissionNames.AuthProvider);
+        ArgumentNullException.ThrowIfNull(request);
+        if (_remoteBrokerId != null && _context.Remote is { } remote)
+        {
+            if (Volatile.Read(ref _closed) != 0) throw new ObjectDisposedException(nameof(PluginLoginBroker));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _operation, _context.Stopping, _closedSource.Token);
+            return await remote.RequestAsync<PluginLoginTicket?>("auth.authorize", new { brokerId = _remoteBrokerId, request }, linked.Token).ConfigureAwait(false);
+        }
+
+        _authorization!.Check();
+        using var scope = new PluginOperationScope(_context, ct, request.Kind == PluginLoginKind.Offline
+            ? new[] { PluginPermissionNames.AuthProvider }
+            : new[] { PluginPermissionNames.AuthProvider, PluginPermissionNames.Network });
         if (Volatile.Read(ref _closed) != 0) throw new ObjectDisposedException(nameof(PluginLoginBroker));
         if (!Enum.IsDefined(request.Kind)) throw new ArgumentException("登录类型无效。");
         if (request.Kind != PluginLoginKind.Offline) _context.Permissions.Demand(PluginPermissionNames.Network);
         if (request.Kind == PluginLoginKind.Yggdrasil && (!PluginProviderRegistry.ValidUrl(request.AuthServerUrl) ||
             !request.AuthServerUrl!.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
             throw new PluginOperationException("InvalidAuthServer", "认证服务器必须使用 HTTPS。");
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _operation, _context.Stopping);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(scope.Token, _authorization.Token, _closedSource.Token);
         var host = _context.Host; Account? account; DeviceCodeWindow? popup = null;
         try
         {
@@ -30,22 +50,32 @@ public sealed class PluginLoginBroker
             {
                 var auth = new MicrosoftAuthService();
                 auth.UserCodeReady += (uri, code) => host.Owner.Dispatcher.Invoke(() =>
-                { popup = new DeviceCodeWindow(uri, code, stop); popup.Show(); });
+                { scope.Check(); _authorization.Check(); popup = new DeviceCodeWindow(uri, code, stop); popup.Show(); });
                 auth.StatusChanged += text => _ = host.Owner.Dispatcher.BeginInvoke(new Action(() => popup?.SetStatus(text)));
                 account = await auth.LoginInteractiveAsync(stop.Token).ConfigureAwait(false);
             }
             else
             {
-                var dialog = await host.OnUiAsync(() => new PluginCredentialDialog(_context.Metadata.Name, request), stop.Token).ConfigureAwait(false);
-                var shown = await host.OnUiAsync(() => OverlayDialogService.ShowModalAsync(dialog), stop.Token).ConfigureAwait(false);
-                if (await shown.ConfigureAwait(false) != true) return null;
-                var input = await host.OnUiAsync(() => (dialog.Username, dialog.Password), stop.Token).ConfigureAwait(false);
-                if (request.Kind == PluginLoginKind.Offline) account = OfflineAuthService.CreateOfflineAccount(input.Username);
-                else account = await new AuthServerAuthService().LoginAsync(request.AuthServerUrl!, input.Username, input.Password, stop.Token).ConfigureAwait(false);
-                await host.OnUiAsync(() => { dialog.ClearPassword(); return true; }, CancellationToken.None).ConfigureAwait(false);
+                var dialog = await host.OnUiAsync(() => { scope.Check(); _authorization.Check(); return new PluginCredentialDialog(_context.Metadata.Name, request); }, stop.Token).ConfigureAwait(false);
+                try
+                {
+                    var shown = await host.OnUiAsync(() => { scope.Check(); _authorization.Check(); return OverlayDialogService.ShowModalAsync(dialog); }, stop.Token).ConfigureAwait(false);
+                    if (await shown.ConfigureAwait(false) != true) return null;
+                    var input = await host.OnUiAsync(() => { scope.Check(); _authorization.Check(); return (dialog.Username, dialog.Password); }, stop.Token).ConfigureAwait(false);
+                    scope.Check(); _authorization.Check();
+                    if (request.Kind == PluginLoginKind.Offline) account = OfflineAuthService.CreateOfflineAccount(input.Username);
+                    else
+                    {
+                        // The plugin-selected endpoint must use the same public-address
+                        // broker as other plugin traffic, with credential redirects disabled.
+                        using var http = PluginNetworkPolicy.CreateClient(TimeSpan.FromSeconds(30), allowAutoRedirect: false);
+                        account = await new AuthServerAuthService(http).LoginAsync(request.AuthServerUrl!, input.Username, input.Password, stop.Token).ConfigureAwait(false);
+                    }
+                }
+                finally { await host.OnUiAsync(() => { dialog.ClearPassword(); return true; }, CancellationToken.None).ConfigureAwait(false); }
             }
             if (account == null) return null;
-            stop.Token.ThrowIfCancellationRequested(); _context.Permissions.Demand(PluginPermissionNames.AuthProvider);
+            stop.Token.ThrowIfCancellationRequested(); scope.Check(); _authorization.Check();
             lock (_tickets)
             {
                 if (Volatile.Read(ref _closed) != 0) return null;
@@ -60,11 +90,19 @@ public sealed class PluginLoginBroker
     {
         lock (_tickets)
         {
+            if (Volatile.Read(ref _closed) != 0) throw new ObjectDisposedException(nameof(PluginLoginBroker));
+            _authorization!.Check();
             if (!_tickets.Remove(ticket.Id, out var account)) throw new PluginOperationException("InvalidLoginTicket", "登录句柄无效、来自其他插件或已过期。");
             return account;
         }
     }
-    internal void Close() { Interlocked.Exchange(ref _closed, 1); lock (_tickets) _tickets.Clear(); }
+    internal void Close()
+    {
+        if (Interlocked.Exchange(ref _closed, 1) != 0) return;
+        _closedSource.Cancel();
+        lock (_tickets) _tickets.Clear();
+        _authorization?.Dispose();
+    }
 }
 
 internal sealed class PluginCredentialDialog : OverlayDialogControl

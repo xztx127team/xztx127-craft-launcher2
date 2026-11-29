@@ -1,24 +1,29 @@
 <UserControl x:Class="XCL2.App.Views.Tools.Web2BrowserTool"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Unloaded="Web2BrowserTool_Unloaded">
+             PreviewKeyDown="Web2BrowserTool_PreviewKeyDown" Unloaded="Web2BrowserTool_Unloaded">
     <StackPanel MaxWidth="960" HorizontalAlignment="Stretch">
         <Border Background="{DynamicResource SideBrush}" BorderBrush="{DynamicResource BorderBrush2}"
                 BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,10">
             <StackPanel>
                 <TextBlock Text="Web2" FontWeight="Bold" Margin="0,0,0,6"/>
-                <TextBlock Text="使用内嵌浏览器 (WebView2) 打开网址。内嵌页面无法加载时，可改用系统浏览器。"
+                <TextBlock Text="{DynamicResource Str_Legacy_13df285d2c47df94}"
                            FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
 
-                <TextBlock Text="网址" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                <TextBlock Text="{DynamicResource Str_Legacy_c67322dc5861fc8d}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                 <TextBox x:Name="UrlBox" Padding="8,6" Margin="0,0,0,10"
-                         Text="https://xztx127.dpdns.org/xztx127gjx" TextChanged="UrlBox_TextChanged"/>
+                         Text="https://xztx127.dpdns.org/xztx127gjx" TextChanged="UrlBox_TextChanged" KeyDown="UrlBox_KeyDown"
+                         AutomationProperties.Name="{DynamicResource Str_Legacy_c67322dc5861fc8d}"/>
 
                 <WrapPanel>
-                    <Button x:Name="OpenEmbeddedButton" Content="在启动器内打开" Style="{StaticResource PrimaryButton}"
+                    <Button x:Name="OpenEmbeddedButton" Content="{DynamicResource Str_Legacy_85d2bc3fe36df361}" Style="{StaticResource PrimaryButton}"
                             Padding="14,7" Margin="0,0,8,8" Click="OpenEmbeddedButton_Click"/>
-                    <Button x:Name="OpenExternalButton" Content="在浏览器中打开 ↗" Visibility="Collapsed"
+                    <Button x:Name="OpenExternalButton" Content="{DynamicResource Str_Legacy_69b802624b24494e}" Visibility="Collapsed"
                             HorizontalAlignment="Left" Margin="0,0,0,8" Padding="14,7" Click="OpenExternalButton_Click"/>
+                    <Button x:Name="DownloadRuntimeButton" Visibility="Collapsed" Content="{DynamicResource Str_WebView2_DownloadRuntime}" ToolTip="{DynamicResource Str_WebView2_DownloadPrompt}"
+                            Padding="14,7" Margin="8,0,0,8" Click="DownloadRuntimeButton_Click"/>
+                    <Button x:Name="CancelDownloadsButton" Visibility="Collapsed" Content="{DynamicResource Str_WebDownload_Cancel}" Padding="14,7" Margin="8,0,0,8"
+                            Click="CancelDownloadsButton_Click"/>
                 </WrapPanel>
 
                 <TextBlock x:Name="Web2StatusText" FontSize="11" Margin="0,8,0,0"
@@ -28,7 +33,14 @@
 
         <Border x:Name="BrowserCard" Background="{DynamicResource SideBrush}" BorderBrush="{DynamicResource BorderBrush2}"
                 BorderThickness="1" CornerRadius="8" Padding="6" Visibility="Collapsed">
-            <Grid x:Name="BrowserHost" MinHeight="560"/>
+            <DockPanel>
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <Button x:Name="BackButton" IsEnabled="False" Content="{DynamicResource Str_Common_Back}" Padding="10,4" Margin="0,0,5,4" Click="BackButton_Click"/>
+                    <Button x:Name="ForwardButton" IsEnabled="False" Content="{DynamicResource Str_Common_Next}" Padding="10,4" Margin="0,0,5,4" Click="ForwardButton_Click"/>
+                    <Button x:Name="RefreshButton" IsEnabled="False" Content="{DynamicResource Str_Common_Refresh}" Padding="10,4" Margin="0,0,0,4" Click="RefreshButton_Click"/>
+                </WrapPanel>
+                <Grid x:Name="BrowserHost" MinHeight="560"/>
+            </DockPanel>
         </Border>
     </StackPanel>
 </UserControl>

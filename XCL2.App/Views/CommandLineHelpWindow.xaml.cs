@@ -15,7 +15,7 @@ public partial class CommandLineHelpWindow : Window
         try
         {
             Clipboard.SetText(HelpTextBox.Text);
-            CopyAllBtn.Content = "已复制 ✓";
+            CopyAllBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_f338042afed2d49f", "已复制 ✓");
         }
         catch
         {

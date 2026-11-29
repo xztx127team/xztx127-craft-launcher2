@@ -23,7 +23,7 @@ public partial class DeleteInstanceChoiceDialog : OverlayDialogControl
     public DeleteInstanceChoiceDialog(string instanceName)
     {
         InitializeComponent();
-        TitleText.Text = $"删除实例「{instanceName}」";
+        TitleText.Text = XCL2.App.Services.Loc.F("Str_Legacy_a55888de56e40fdb", "删除实例「{0}」", (instanceName));
     }
 
     private void RemoveFromList_Click(object sender, RoutedEventArgs e)

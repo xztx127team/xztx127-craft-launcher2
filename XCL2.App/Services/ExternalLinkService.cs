@@ -13,19 +13,25 @@ public static class ExternalLinkService
         if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl) ||
             !Uri.TryCreate(value, UriKind.Absolute, out var candidate) ||
             (candidate.Scheme != Uri.UriSchemeHttps && candidate.Scheme != Uri.UriSchemeHttp) ||
-            string.IsNullOrWhiteSpace(candidate.Host)) return false;
+            string.IsNullOrWhiteSpace(candidate.Host) || !string.IsNullOrEmpty(candidate.UserInfo)) return false;
         uri = candidate;
         return true;
     }
 
+    internal static void OpenInBrowser(string address)
+    {
+        if (!TryGetWebUri(address, out var uri)) throw new ArgumentException(Loc.T(
+            "Str_Legacy_7c2ba044d7458e8e", "请输入有效的 http / https 网页地址。"), nameof(address));
+        using var browser = Process.Start(new ProcessStartInfo(uri!.AbsoluteUri) { UseShellExecute = true });
+    }
+
     public static void Open(string? address)
     {
-        if (!TryGetWebUri(address, out var uri))
+        try { OpenInBrowser(address ?? ""); }
+        catch (Exception ex)
         {
-            MessageBoxDialog.ShowWarning("请输入有效的 http / https 网页地址。", "打开链接");
-            return;
+            MessageBoxDialog.ShowWarning(Loc.F("Str_Legacy_0913454baf99ea95", "打开浏览器失败：\n{0}", ex.Message),
+                Loc.T("Str_Cs_Error", "错误"));
         }
-        try { Process.Start(new ProcessStartInfo(uri!.AbsoluteUri) { UseShellExecute = true }); }
-        catch (Exception ex) { MessageBoxDialog.ShowWarning("无法打开链接：" + ex.Message, "打开链接"); }
     }
 }

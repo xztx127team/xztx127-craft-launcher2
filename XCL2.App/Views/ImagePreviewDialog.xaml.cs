@@ -30,7 +30,7 @@ public partial class ImagePreviewDialog : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            FileNameText.Text += "（图片加载失败）";
+            FileNameText.Text += XCL2.App.Services.Loc.T("Str_Legacy_c8247b33f0e2400d", "（图片加载失败）");
             ErrorPresenter.LogTechnicalDetail($"[背景图片预览加载失败] {path}\n{ex}");
         }
     }

@@ -141,10 +141,10 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock x:Name="DescriptionText" FontSize="13" LineHeight="21" TextWrapping="Wrap"
                                                Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                    <Button x:Name="TranslateSummaryButton" Grid.Column="1" Content="翻译" Visibility="Collapsed"
+                                    <Button x:Name="TranslateSummaryButton" Grid.Column="1" Content="{DynamicResource Str_Legacy_0de189bc441fe266}" Visibility="Collapsed"
                                             Style="{StaticResource SecondaryButton}" Padding="9,3" Margin="10,0,0,0"
                                             VerticalAlignment="Top" Click="TranslateSummary_Click"
-                                            ToolTip="翻译简介（实验性）：点击后仅将公开简介发送给 MyMemory，不发送账户信息。免费额度有限。"/>
+                                            ToolTip="{DynamicResource Str_Legacy_bbe57cad31096695}"/>
                                 </Grid>
                                 <TextBlock x:Name="SummaryTranslationStatus" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0"
                                            Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed"/>
@@ -178,7 +178,7 @@
                             HorizontalAlignment="Center">
                     <controls:LoadingIndicator Width="40" Height="40" Margin="0,0,12,0"/>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="正在加载" FontSize="14" FontWeight="SemiBold"
+                        <TextBlock Text="{DynamicResource Str_Ui_LoadingTitle}" FontSize="14" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimaryBrush}"/>
                         <TextBlock Text="{DynamicResource Str_Ui_Fetching_Versions}" FontSize="12" Margin="0,4,0,0"
                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
@@ -195,12 +195,12 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel x:Name="DetailVersionFilterHeading" Grid.Row="0" Grid.Column="0" Margin="2,0,0,12">
-                        <TextBlock Text="选择版本与文件" FontSize="17" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="VersionSummaryText" Text="按游戏版本与加载器选择适用文件，下载将在后台继续。"
+                        <TextBlock Text="{DynamicResource Str_Legacy_9aa8aa568f7151b4}" FontSize="17" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="VersionSummaryText" Text="{DynamicResource Str_Legacy_5eb26cb3b498c92c}"
                                    TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,6,0,0"/>
-                        <CheckBox x:Name="DetailContinuousLoadingCheck" Content="不分页加载（实验性）" Margin="0,8,0,0" FontSize="12"
+                        <CheckBox x:Name="DetailContinuousLoadingCheck" Content="{DynamicResource Str_Legacy_72690000abcc7dc8}" Margin="0,8,0,0" FontSize="12"
                                   Checked="DetailContinuousLoading_Changed" Unchecked="DetailContinuousLoading_Changed"
-                                  ToolTip="先显示最多 20 条，继续向下滚动时分段加载；每批上限可在下载设置中调整。"/>
+                                  ToolTip="{DynamicResource Str_Legacy_5260797a8378d6b3}"/>
                     </StackPanel>
                     <WrapPanel x:Name="VersionFilterPanel" Grid.Row="1" Grid.Column="0" Margin="12,0,0,4" Visibility="Collapsed"/>
                     <Button x:Name="PreviewToggleButton" Grid.Row="1" Grid.Column="1" Content="{DynamicResource Str_Ui_Show_Pre_Releases}"
@@ -319,7 +319,7 @@
                 <StackPanel x:Name="DetailMoreGroupsPanel" Orientation="Horizontal" HorizontalAlignment="Center"
                             Margin="0,8,0,18" Visibility="Collapsed">
                     <controls:LoadingIndicator x:Name="DetailMoreGroupsSpinner" Width="24" Height="24" Margin="0,0,8,0" Visibility="Collapsed"/>
-                    <TextBlock x:Name="DetailMoreGroupsText" Text="继续向下滚动加载更多版本分组" FontSize="12" VerticalAlignment="Center"
+                    <TextBlock x:Name="DetailMoreGroupsText" Text="{DynamicResource Str_Legacy_ea87ea4ce0754e4a}" FontSize="12" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextSecondaryBrush}"/>
                 </StackPanel>
             </StackPanel>

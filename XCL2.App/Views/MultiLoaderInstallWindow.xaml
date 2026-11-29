@@ -3,16 +3,10 @@
                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                             xmlns:local="clr-namespace:XCL2.App.Views"
                             xmlns:services="clr-namespace:XCL2.App.Services"
-                            MinWidth="560"
                             MaxWidth="560"
-                            MinHeight="640"
                             MaxHeight="640">
-                            <!-- MinHeight 必须给：该弹窗的布局里有 RowDefinition Height="*"。
-                                 原来是 Window 且有固定 Height 时，"*"行能拿到剩余高度；
-                                 改成挂在自适应 OverlayCard 里的 UserControl 之后，
-                                 测量高度是无穷大，"*"行会塌陷成内容的期望高度——
-                                 列表为空/WebView2 这种没有期望尺寸的控件会直接塌成 0，
-                                 表现就是弹窗里一片空白。MinHeight 用回原来的设计高度即可。 -->
+                            <!-- 代码根据当前缩放后的弹层视口给有限 Height，
+                                 让星号滚动行获得剩余空间并允许矮窗口继续操作。 -->
     
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -31,7 +25,7 @@
             <StackPanel>
 
                 <!-- ============ 第一屏：风险提示 + Token 校验（未通过前，下面的安装区不可见） ============ -->
-                <Border x:Name="RiskPanel" Background="#22D64545" BorderBrush="{DynamicResource DangerBrush}"
+                <Border x:Name="RiskPanel" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DangerBrush}"
                         BorderThickness="1" CornerRadius="6" Padding="14" Margin="0,0,0,16">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource Str_Ui_Please_Read_This_In_Full_Before_Continui}" FontWeight="Bold"
@@ -40,10 +34,11 @@
                     </StackPanel>
                 </Border>
 
+                <TextBlock x:Name="AuthorizationStatusText" TextWrapping="Wrap" Margin="0,0,0,10" FontSize="12"/>
                 <StackPanel x:Name="TokenPanel">
-                    <Button Content="查看本次启动的一次性密码" Click="ViewPassword_Click" HorizontalAlignment="Left" Margin="0,0,0,8"/>
-                    <TextBlock Text="输入一次性密码" FontWeight="Bold" Margin="0,0,0,6"/>
-                    <TextBlock Text="点击查看本次启动的随机 10～25 位密码，右侧按钮可复制。每次启动或重启都会更换；查看后授权十分钟内有效，执行后需重新查看授权。"
+                    
+                    <TextBlock Text="{DynamicResource Str_Legacy_9aee56e4372e0000}" FontWeight="Bold" Margin="0,0,0,6"/>
+                    <TextBlock Text="{DynamicResource Str_Legacy_96b51cb8ff2eff8a}"
                                Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -56,6 +51,7 @@
                         <Button Grid.Column="2" Content="{DynamicResource Str_Ui_Unlock}" Style="{StaticResource PrimaryButton}"
                                 Click="UnlockToken_Click"/>
                     </Grid>
+                    <WrapPanel Margin="0,8,0,0"><Button Content="{DynamicResource Str_Legacy_3e26468c5c7dd1ac}" Click="ViewPassword_Click" Margin="0,0,8,0"/><Button Content="{DynamicResource Str_Legacy_9ddb7bb077806a07}" Click="PermanentKey_Click"/></WrapPanel>
                     <TextBlock x:Name="TokenStatusText" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
 

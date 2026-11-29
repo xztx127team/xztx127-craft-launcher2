@@ -35,7 +35,7 @@ public partial class StickyNotesTool : UserControl
         _saveTimer.Tick += (_, _) => SaveCurrent();
         RefreshNoteList();
         SelectStyle("Yellow");
-        NoteStatusText.Text = "便签保存在：" + NotesDir;
+        NoteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_5aa0c12f0301cd77", "便签保存在：{0}", (NotesDir));
     }
 
     // ==================== 列表 ====================
@@ -123,7 +123,7 @@ public partial class StickyNotesTool : UserControl
         {
             NoteEditor.Clear();
             NoteEditor.IsReadOnly = true;
-            NoteStatusText.Text = "读取便签失败，已暂停编辑以保护原文件：" + ex.Message;
+            NoteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_a5cb0c815aa66de4", "读取便签失败，已暂停编辑以保护原文件：{0}", (ex.Message));
             ToastService.ShowWarning(NoteStatusText.Text);
         }
         finally
@@ -151,7 +151,7 @@ public partial class StickyNotesTool : UserControl
             NoteSizeToTextCheck.IsChecked = false;
             NoteEditor.TextAlignment = TextAlignment.Left;
             NoteEditor.VerticalContentAlignment = VerticalAlignment.Top;
-            NoteStatusText.Text = "便签布局读取失败，暂用默认布局：" + ex.Message;
+            NoteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_0c3a5dea8503981b", "便签布局读取失败，暂用默认布局：{0}", (ex.Message));
             ToastService.ShowWarning(NoteStatusText.Text);
         }
         finally { _suppressLayoutSelection = false; }
@@ -182,12 +182,12 @@ public partial class StickyNotesTool : UserControl
             Directory.CreateDirectory(NotesDir);
             File.WriteAllText(_currentFile, NoteEditor.Text);
             _dirty = false;
-            NoteStatusText.Text = "已自动保存 " + Path.GetFileName(_currentFile);
+            NoteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_0d5af658c5375cd8", "已自动保存 {0}", (Path.GetFileName(_currentFile)));
             return true;
         }
         catch (Exception ex)
         {
-            NoteStatusText.Text = "保存便签失败，正文仍保留在编辑区：" + ex.Message;
+            NoteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_46622d20df1ed014", "保存便签失败，正文仍保留在编辑区：{0}", (ex.Message));
             ToastService.ShowWarning(NoteStatusText.Text);
             return false;
         }
@@ -216,7 +216,7 @@ public partial class StickyNotesTool : UserControl
         if (_suppressStyleSelection || _currentFile == null) return;
         var key = (NoteStyleCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "Yellow";
         StickyNoteWindow.WriteStyleKey(_currentFile, key);
-        NoteStatusText.Text = $"已切换便签样式：{(NoteStyleCombo.SelectedItem as ComboBoxItem)?.Content}";
+        NoteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_3f236e978b9662d4", "已切换便签样式：{0}", ((NoteStyleCombo.SelectedItem as ComboBoxItem)?.Content));
 
         foreach (var window in StickyNoteWindow.OpenWindows.Where(w =>
                      string.Equals(w.FilePath, _currentFile, StringComparison.OrdinalIgnoreCase)))
@@ -234,7 +234,7 @@ public partial class StickyNotesTool : UserControl
         try { options.Save(_currentFile); }
         catch (Exception ex)
         {
-            NoteStatusText.Text = "便签布局未保存：" + ex.Message;
+            NoteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_9fec9d8295bbe9d8", "便签布局未保存：{0}", (ex.Message));
             ToastService.ShowWarning(NoteStatusText.Text);
             return;
         }
@@ -243,7 +243,7 @@ public partial class StickyNotesTool : UserControl
         foreach (var window in StickyNoteWindow.OpenWindows.Where(w =>
                      string.Equals(w.FilePath, _currentFile, StringComparison.OrdinalIgnoreCase)))
             window.ApplyLayout(options, persist: false);
-        NoteStatusText.Text = "已保存便签布局。";
+        NoteStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_10f4eb9f93126b06", "已保存便签布局。");
     }
 
     // ==================== 按钮 ====================
@@ -258,7 +258,7 @@ public partial class StickyNotesTool : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"创建便签失败：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_39e7aafa26ec4911", "创建便签失败：{0}", (ex.Message)));
             return;
         }
         RefreshNoteList();
@@ -278,8 +278,8 @@ public partial class StickyNotesTool : UserControl
     {
         if (_currentFile == null) return;
         if (!MessageBoxDialog.ShowConfirm(
-                $"确定删除便签「{Path.GetFileName(_currentFile)}」吗？删除后无法恢复。",
-                "删除便签")) return;
+                XCL2.App.Services.Loc.F("Str_Legacy_ac2e486fa0330955", "确定删除便签「{0}」吗？删除后无法恢复。", (Path.GetFileName(_currentFile))),
+                XCL2.App.Services.Loc.T("Str_Legacy_655947b1831a2c3d", "删除便签"))) return;
 
         if (!SaveCurrent()) return;
         // Close matching editors before deleting. Otherwise their pending autosave recreates
@@ -290,7 +290,7 @@ public partial class StickyNotesTool : UserControl
         if (StickyNoteWindow.OpenWindows.Any(window =>
                 string.Equals(window.FilePath, _currentFile, StringComparison.OrdinalIgnoreCase)))
         {
-            NoteStatusText.Text = "便签窗口尚未成功保存并关闭，已取消删除。";
+            NoteStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_13ea919ec7c4bf1d", "便签窗口尚未成功保存并关闭，已取消删除。");
             ToastService.ShowWarning(NoteStatusText.Text);
             return;
         }
@@ -299,10 +299,10 @@ public partial class StickyNotesTool : UserControl
             File.Delete(_currentFile);
             try { File.Delete(_currentFile + ".style"); File.Delete(StickyNoteOptions.OptionsPath(_currentFile)); } catch { }
         }
-        catch (Exception ex) { MessageBoxDialog.ShowError($"删除失败：{ex.Message}"); return; }
+        catch (Exception ex) { MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_5c93fe0fa3a6a929", "删除失败：{0}", (ex.Message))); return; }
         _currentFile = null;
         RefreshNoteList();
-        NoteStatusText.Text = "已删除便签";
+        NoteStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_776f1c5911c5cc00", "已删除便签");
     }
 
     private void NoteOpenFolder_Click(object sender, RoutedEventArgs e)
@@ -322,16 +322,16 @@ public partial class StickyNotesTool : UserControl
         {
             existing.ApplyStyle(styleKey);
             try { existing.ApplyLayout(StickyNoteOptions.Load(_currentFile), persist: false); }
-            catch (Exception ex) { ToastService.ShowWarning("便签布局读取失败：" + ex.Message); }
+            catch (Exception ex) { ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_b25d0147e6a63433", "便签布局读取失败：{0}", (ex.Message))); }
             existing.Topmost = true;
             if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
             existing.Show();
             existing.Activate();
-            NoteStatusText.Text = $"已显示桌面便签：{Path.GetFileName(_currentFile)}";
+            NoteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_92e22c30f0deb50e", "已显示桌面便签：{0}", (Path.GetFileName(_currentFile)));
             return;
         }
         var win = new StickyNoteWindow(_currentFile, styleKey) { Topmost = true };
         win.Show();
-        NoteStatusText.Text = $"已弹出桌面便签：{Path.GetFileName(_currentFile)}（窗口置顶，可拖动）";
+        NoteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_e7aac8f0bf7c871f", "已弹出桌面便签：{0}（窗口置顶，可拖动）", (Path.GetFileName(_currentFile)));
     }
 }

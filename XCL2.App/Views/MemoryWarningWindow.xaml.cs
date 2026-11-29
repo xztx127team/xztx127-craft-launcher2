@@ -15,8 +15,8 @@ public class MemoryWarningProcessRow
         get
         {
             var memMb = TryGetWorkingSetMb(Info);
-            var memText = memMb.HasValue ? $"{memMb.Value:N0} MB" : "未知";
-            return $"来源: {Info.SourceLabel}  |  占用内存: {memText}  |  {GameWindowStatus.ResponseLabel(Info)}";
+            var memText = Info.IsInProcessJvm ? XCL2.App.Services.Loc.T("Str_Legacy_cea2adad112f5df5", "与启动器共享，不能单独测量") : memMb.HasValue ? $"{memMb.Value:N0} MB" : XCL2.App.Services.Loc.T("Str_Legacy_0475b078499d21b1", "未知");
+            return XCL2.App.Services.Loc.F("Str_Legacy_15ec77627fd3533a", "来源: {0}  |  占用内存: {1}  |  {2}", (Info.SourceLabel), (memText), (GameWindowStatus.ResponseLabel(Info)));
         }
     }
 
@@ -27,8 +27,7 @@ public class MemoryWarningProcessRow
         try
         {
             if (info.HasExited) return null;
-            info.Process.Refresh();
-            return info.Process.WorkingSet64 / 1024.0 / 1024.0;
+            return info.WorkingSetBytes / 1024.0 / 1024.0;
         }
         catch
         {
@@ -61,8 +60,7 @@ public partial class MemoryWarningWindow : OverlayDialogControl
         InitializeComponent();
 
         DetailText.Text =
-            $"当前系统可用内存仅剩 {args.AvailPhysMb:N0} MB（总内存 {args.TotalPhysMb:N0} MB，" +
-            $"已用 {args.MemoryLoadPercent}%）。";
+            XCL2.App.Services.Loc.F("Str_Legacy_82bda14419e5d855", "当前系统可用内存仅剩 {0:N0} MB（总内存 {1:N0} MB，已用 {2}%）。", (args.AvailPhysMb), (args.TotalPhysMb), (args.MemoryLoadPercent));
 
         Loaded += (_, _) => _processManager.Changed += OnProcessesChanged;
         Unloaded += (_, _) => _processManager.Changed -= OnProcessesChanged;
@@ -85,7 +83,7 @@ public partial class MemoryWarningWindow : OverlayDialogControl
         var games = ProcessListBox.SelectedItems.Cast<MemoryWarningProcessRow>().Select(r => r.Info).ToArray();
         if (games.Length == 0)
         {
-            MessageBoxDialog.ShowInfo("请先选择需要关闭的游戏。", "提示");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_37f03b2072a87fde", "请先选择需要关闭的游戏。"), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
             return;
         }
         await CloseGamesAsync(games);
@@ -103,7 +101,7 @@ public partial class MemoryWarningWindow : OverlayDialogControl
         {
             var failures = await _processManager.CloseSelectedAsync(games);
             if (failures.Count > 0)
-                MessageBoxDialog.ShowWarning(GameProcessManager.DescribeCloseFailures(failures), "关闭失败");
+                MessageBoxDialog.ShowWarning(GameProcessManager.DescribeCloseFailures(failures), XCL2.App.Services.Loc.T("Str_Legacy_b9ff9803575c64f0", "关闭失败"));
             if (_processManager.Running.Count == 0) CloseWith(null);
             else RefreshList();
         }

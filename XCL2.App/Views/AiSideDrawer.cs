@@ -26,11 +26,9 @@ internal sealed class AiSideDrawer : Border
     {
         CornerRadius = new CornerRadius(12);
         BorderThickness = new Thickness(1);
-        SetResourceReference(BackgroundProperty, "PanelBrush");
+        SetResourceReference(BackgroundProperty, "PopupSurfaceBrush");
         SetResourceReference(BorderBrushProperty, "BorderBrush2");
         ClipToBounds = true;
-        PageTransitionBehavior.SetAnimateOnVisible(this, true);
-        PageTransitionBehavior.SetAnimateOnVisible(_body, true);
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -39,7 +37,7 @@ internal sealed class AiSideDrawer : Border
         var heading = new Grid { Margin = new Thickness(16, 0, 8, 0), Height = 48 };
         heading.ColumnDefinitions.Add(new ColumnDefinition());
         heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var drag = new Thumb { Cursor = Cursors.SizeAll, Opacity = 0, ToolTip = "拖动标题移动面板" };
+        var drag = new Thumb { Cursor = Cursors.SizeAll, Opacity = 0, ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_e74c8b88f43d9086", "拖动标题移动面板") };
         Grid.SetColumnSpan(drag, 2);
         drag.DragDelta += (_, args) => DragRequested?.Invoke(args.HorizontalChange, args.VerticalChange);
         heading.Children.Add(drag);
@@ -60,28 +58,28 @@ internal sealed class AiSideDrawer : Border
         {
             if (!_selecting && _entries.SelectedItem is Entry entry) ShowEntry(entry);
         };
-        _entries.ToolTip = "切换聊天或分析报告；已有内容和后台请求会保留。";
+        _entries.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_7d77a317010e2425", "切换聊天或分析报告；已有内容和后台请求会保留。");
         _entries.Visibility = Visibility.Collapsed;
         Grid.SetRow(_entries, 1); root.Children.Add(_entries);
         Grid.SetRow(_body, 2); root.Children.Add(_body);
         var footer = new StackPanel { Margin = new Thickness(12, 4, 12, 10) };
         _fallbackActions = footer;
         var buttons = new WrapPanel();
-        _newChat = MakeButton("新对话", "创建独立对话；当前对话会保留在对话历史中。");
+        _newChat = MakeButton(XCL2.App.Services.Loc.T("Str_Legacy_cd73281b4ca00d91", "新对话"), XCL2.App.Services.Loc.T("Str_Legacy_0dcbcaa6d89b7546", "创建独立对话；当前对话会保留在对话历史中。"));
         _newChat.Click += (_, _) => Current?.NewChat?.Invoke();
         buttons.Children.Add(_newChat);
-        _settings = MakeButton("设置", "配置 API 接口、模型、联网搜索、自动保存与助手权限。");
+        _settings = MakeButton(XCL2.App.Services.Loc.T("Str_Legacy_1ea202f524962b4b", "设置"), XCL2.App.Services.Loc.T("Str_Legacy_b628979d109b0b19", "配置 API 接口、模型、联网搜索、自动保存与助手权限。"));
         _settings.Click += (_, _) => Current?.Settings?.Invoke();
         buttons.Children.Add(_settings);
         footer.Children.Add(buttons);
         var menu = new ContextMenu();
-        var settingsItem = new MenuItem { Header = "AI 设置…", ToolTip = _settings.ToolTip };
+        var settingsItem = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_a55d4cc7cd41ca43", "AI 设置…"), ToolTip = _settings.ToolTip };
         settingsItem.Click += (_, _) => Current?.Settings?.Invoke();
-        var newChatItem = new MenuItem { Header = "新对话", ToolTip = _newChat.ToolTip };
+        var newChatItem = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_cd73281b4ca00d91", "新对话"), ToolTip = _newChat.ToolTip };
         newChatItem.Click += (_, _) => Current?.NewChat?.Invoke();
-        var dock = new MenuItem { Header = "恢复右侧停靠", ToolTip = "把移动过的面板放回启动器右侧；不会清空对话。" };
+        var dock = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_5e75deff046d931f", "恢复右侧停靠"), ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_88bfd3fae3ea3da5", "把移动过的面板放回启动器右侧；不会清空对话。") };
         dock.Click += (_, _) => DockRequested?.Invoke();
-        var close = new MenuItem { Header = "收起面板", ToolTip = "保留对话和后台请求；点击 AI 入口重新打开。" };
+        var close = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_306d939000611501", "收起面板"), ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_dd5ff39ae36eabce", "保留对话和后台请求；点击 AI 入口重新打开。") };
         close.Click += (_, _) => CollapseRequested?.Invoke();
         menu.Items.Add(settingsItem); menu.Items.Add(newChatItem); menu.Items.Add(new Separator()); menu.Items.Add(dock); menu.Items.Add(close);
         menu.Opened += (_, _) =>
@@ -91,7 +89,7 @@ internal sealed class AiSideDrawer : Border
         };
         heading.ContextMenu = menu;
         footer.ContextMenu = menu;
-        heading.ToolTip = "拖动标题移动面板；右键可打开设置、创建对话或恢复停靠。";
+        heading.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_94665537b2b17292", "拖动标题移动面板；右键可打开设置、创建对话或恢复停靠。");
         Grid.SetRow(footer, 3); root.Children.Add(footer);
         Child = root;
     }

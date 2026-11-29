@@ -19,9 +19,9 @@ public class JavaListItem
 {
     public InstalledJava? Entry { get; init; }
     public string DisplayText => Entry == null
-        ? "（不指定，使用自动探测）"
-        : (!File.Exists(Entry.JavawPath) ? $"{Entry.Name}  [文件不存在]  "
-            : Entry.MajorVersion is > 0 ? $"{Entry.Name}  [Java {Entry.MajorVersion}]  " : $"{Entry.Name}  [版本未知]  ") + Entry.JavawPath;
+        ? XCL2.App.Services.Loc.T("Str_Legacy_ef42cdb2af0fc2d0", "（不指定，使用自动探测）")
+        : (JavaEnvironmentPaths.ResolveExecutable(Entry.JavawPath) == null ? XCL2.App.Services.Loc.F("Str_Legacy_6e1df218134a734a", "{0}  [文件不存在]  ", (Entry.Name))
+            : Entry.MajorVersion is > 0 ? $"{Entry.Name}  [Java {Entry.MajorVersion}]  " : XCL2.App.Services.Loc.F("Str_Legacy_5de32ec9b32aba8a", "{0}  [版本未知]  ", (Entry.Name))) + Entry.JavawPath;
 }
 
 public partial class SettingsPage : UserControl
@@ -45,7 +45,7 @@ public partial class SettingsPage : UserControl
         if (OverlayDialogService.ShowModal(dlg) == true)
         {
             _owner.ConfigService.Save();
-            ToastService.ShowSuccess("百宝箱布局已保存，重新打开百宝箱即可看到新顺序。");
+            ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_bc286f333dd2fd1b", "百宝箱布局已保存，重新打开百宝箱即可看到新顺序。"));
         }
     }
 
@@ -97,10 +97,18 @@ public partial class SettingsPage : UserControl
         InitializeComponent();
         InitializePluginSettings();
         var cfg = _owner.ConfigService.Config;
+        InitializeGlassSettings(cfg);
         InitializePerformanceOverlaySettings(cfg);
         InitializeRecoverySettings(cfg);
         InitializeSidebarSettings(cfg);
         InitializeWindowsCompatibilitySettings(cfg);
+        InitializeWindowProcessPreferences(cfg);
+        PreviewStyleSettingsHost.Children.Add(PreviewStyleDialog.CreateSettingsExpander(_owner));
+        ExperimentalKeySettingsHost.Children.Add(new ExperimentalKeySettingsPanel());
+        var processModePanel = new GameProcessModeSettingsPanel(_owner);
+        processModePanel.Saved += GameProcessModeSaved;
+        GameProcessModeSettingsHost.Children.Add(processModePanel);
+        GlobalInstanceDefaultsHost.Children.Add(GlobalInstanceDefaultsDialog.CreateSettingsExpander(_owner, GlobalInstanceDefaultsSaved));
         _committedUiSkin = cfg.UiSkin;
         _committedCustomAccentColor = NormalizeAccentColor(cfg.CustomAccentColor) ?? (cfg.UiSkin == ThemeService.SkinCustom ? "#4C9AFF" : null);
         _pendingSkinCandidates = (cfg.UiSkinCandidates ?? new List<string>()).Distinct(StringComparer.Ordinal).ToList();
@@ -121,6 +129,7 @@ public partial class SettingsPage : UserControl
             _pageLoadCancellation?.Dispose();
             _pageLoadCancellation = null;
             _accentApplyDebounceTimer?.Stop();
+            _searchDebounceTimer?.Stop();
             _editDebounceTimer?.Stop();
             StopAnimationPreviews();
             AnimationSettingsService.ClearPreview();
@@ -155,8 +164,8 @@ public partial class SettingsPage : UserControl
                     {
                         if (!IsLoaded || cancellation.IsCancellationRequested) return;
                         MessageBoxDialog.ShowInfo(
-                        $"你知道吗？如果你修改错误设置，可以在下面的文件夹里找到自动备份的 config，复制一份并替换 config 就可以还原了！\n\n{Path.GetDirectoryName(backup)}",
-                        "设置备份提示");
+                        XCL2.App.Services.Loc.F("Str_Legacy_bae241b443612327", "你知道吗？如果你修改错误设置，可以在下面的文件夹里找到自动备份的 config，复制一份并替换 config 就可以还原了！\n\n{0}", (Path.GetDirectoryName(backup))),
+                        XCL2.App.Services.Loc.T("Str_Legacy_0d6a17b35f120f2e", "设置备份提示"));
                     }), DispatcherPriority.ContextIdle);
                 }
             }
@@ -245,11 +254,11 @@ public partial class SettingsPage : UserControl
         SelectComboByTag(BackgroundRotationModeCombo, cfg.BackgroundRotationMode.ToString());
         if (BackgroundRotationModeCombo.SelectedItem == null) BackgroundRotationModeCombo.SelectedIndex = 0;
         RefreshBackgroundCandidateUi();
-        var frostPercent = Math.Clamp(cfg.CustomBackgroundFrostPercent, 25, 100);
+        var frostPercent = Math.Clamp(cfg.CustomBackgroundFrostPercent, 0, 100);
         CustomBackgroundFrostSlider.Value = frostPercent;
         CustomBackgroundFrostValueText.Text = $"{frostPercent}%";
-        WindowOpacitySlider.Value = cfg.WindowOpacityPercent;
-        WindowOpacityValueText.Text = $"{cfg.WindowOpacityPercent}%";
+        WindowOpacitySlider.Value = 100 - Math.Clamp(cfg.WindowOpacityPercent, 20, 100);
+        WindowOpacityValueText.Text = $"{(int)WindowOpacitySlider.Value}%";
         WindowOpacitySlider.IsEnabled = cfg.EnableWindowTransparency;
         GlobalWindowTransparencyCheck.IsChecked = cfg.EnableGlobalWindowTransparency;
         GlobalWindowOpacitySlider.Value = cfg.GlobalWindowOpacityPercent;
@@ -304,6 +313,9 @@ public partial class SettingsPage : UserControl
         SelectComboByTag(JavaVersionCombo, cfg.PreferredJavaMajorVersion);
         SelectComboByTag(JavaArchCombo, cfg.PreferredJavaArch);
         SelectComboByTag(JavaInstallModeCombo, cfg.PreferredJavaInstallMode);
+        SelectComboByTag(JavaPackageKindCombo, cfg.PreferredJavaPackageKind);
+        if (JavaPackageKindCombo.SelectedIndex < 0) JavaPackageKindCombo.SelectedIndex = 0;
+        SuppressMissingJavaPromptCheck.IsChecked = cfg.SuppressMissingJavaPrompt;
         EnforceJavaVersionMatchCheck.IsChecked = cfg.EnforceJavaVersionMatch;
 
         // 普通模式的简化版本下拉框：只有 8/17/21/25 四个选项，XAML 里已经写死了这四项，
@@ -538,6 +550,7 @@ public partial class SettingsPage : UserControl
         {
             foreach (var combo in FindSettingsControls<ComboBox>(this))
             {
+                if (ReferenceEquals(combo, SettingsMatchPicker)) continue;
                 var comboRef = combo;
                 combo.DropDownClosed += (_, _) =>
                 {
@@ -608,6 +621,7 @@ public partial class SettingsPage : UserControl
             if (e.OriginalSource is System.Windows.Controls.Primitives.ScrollBar) return;
             if (e.OriginalSource is Slider slider)
             {
+                if (AccentSpectrum != null && AccentSpectrum.IsAncestorOf(slider)) return;
                 // RGB 三根滑块只是“取色器内部的临时值”，用户点“使用 RGB 颜色”前不算设置变更。
                 if (ReferenceEquals(slider, AccentRSlider) || ReferenceEquals(slider, AccentGSlider) || ReferenceEquals(slider, AccentBSlider))
                     return;
@@ -708,8 +722,8 @@ public partial class SettingsPage : UserControl
             if (showAutoSavePrompt)
             {
                 ToastService.ShowActionPrompt(
-                    "设置已自动保存", "回退", RollbackAutoSave,
-                    hint: "点击回退可撤销最近一次自动保存",
+                    XCL2.App.Services.Loc.T("Str_Legacy_ee4bba050d63ab30", "设置已自动保存"), XCL2.App.Services.Loc.T("Str_Legacy_074e6a63c4e3326e", "回退"), RollbackAutoSave,
+                    hint: XCL2.App.Services.Loc.T("Str_Legacy_1c98f3aedd0fd6f2", "点击回退可撤销最近一次自动保存"),
                     key: "settings-autosave", dismissible: true);
             }
         }
@@ -723,10 +737,10 @@ public partial class SettingsPage : UserControl
             if (showManualPrompt)
             {
                 ToastService.ShowActionPrompt(
-                    "设置已修改，是否保存？", "保存", () => PerformSave(),
-                    "撤销", DiscardChanges,
+                    XCL2.App.Services.Loc.T("Str_Legacy_63683c219dc93294", "设置已修改，是否保存？"), XCL2.App.Services.Loc.T("Str_Common_Save", "保存"), () => PerformSave(),
+                    XCL2.App.Services.Loc.T("Str_Legacy_5743a6a193da56c4", "撤销"), DiscardChanges,
                     key: "settings-dirty",
-                    autoDismissSeconds: 5, dismissible: true);
+                    autoDismissSeconds: 3, dismissible: true);
             }
         }
     }
@@ -774,7 +788,7 @@ public partial class SettingsPage : UserControl
         foreach (var tb in FindSettingsControls<TextBox>(this))
         {
             // 搜索框不属于配置内容；否则只输入搜索关键字也会改变指纹，被误判成设置修改。
-            if ((tb.IsReadOnly && !Equals(tb.Tag, LauncherCloseShortcut.RecordingTag)) || InputExperienceService.GetIsAuxiliary(tb) || ReferenceEquals(tb, SettingsSearchBox) || ReferenceEquals(tb, CustomAccentColorBox)) continue;
+            if ((tb.IsReadOnly && !Equals(tb.Tag, LauncherCloseShortcut.RecordingTag) && !ReferenceEquals(tb, TitleBarImagePathBox)) || InputExperienceService.GetIsAuxiliary(tb) || ReferenceEquals(tb, SettingsSearchBox) || ReferenceEquals(tb, CustomAccentColorBox)) continue;
             parts.Add($"T|{Key(tb, "TextBox")}|{System.Text.Json.JsonSerializer.Serialize(MeaningfulInputValue(tb))}");
         }
         foreach (var cb in FindSettingsControls<CheckBox>(this).Where(cb => !ReferenceEquals(cb, FeatureSearchEditCheck)))
@@ -784,7 +798,7 @@ public partial class SettingsPage : UserControl
         foreach (var combo in FindSettingsControls<ComboBox>(this))
         {
             // 模板字段选择器只是插入工具；选中候选项不修改任何配置。
-            if (ReferenceEquals(combo, PerformanceTemplateFieldCombo)) continue;
+            if (ReferenceEquals(combo, PerformanceTemplateFieldCombo) || ReferenceEquals(combo, SettingsMatchPicker)) continue;
             string value;
             if (ReferenceEquals(combo, UiSkinCombo))
             {
@@ -814,6 +828,7 @@ public partial class SettingsPage : UserControl
                 parts.Add($"P|{slider.Name}|{editor.Text}");
         if (_accentInputPending) parts.Add($"A|PendingAccent|{CustomAccentColorBox.Text}");
         parts.Add($"A|CustomAccentColor|{_committedCustomAccentColor ?? ""}");
+        parts.Add($"WC|Target|{_selectedWindowsCompatibilityTarget}");
         parts.Add($"L|UiSkinCandidates|{string.Join(",", _pendingSkinCandidates)}");
         parts.Add($"H|Features|{string.Join(",", _pendingHiddenFeatureKeys.OrderBy(key => key, StringComparer.OrdinalIgnoreCase))}");
         parts.Add($"H|Settings|{string.Join(",", _pendingHiddenSettingKeys.OrderBy(key => key, StringComparer.OrdinalIgnoreCase))}");
@@ -854,7 +869,7 @@ public partial class SettingsPage : UserControl
 
         _preAutoSaveSnapshotJson = null;
         _owner.NavigateToSettings();
-        ToastService.ShowInfo("已回退到上一次自动保存之前的设置。");
+        ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_ae1685baf2ea9f7a", "已回退到上一次自动保存之前的设置。"));
     }
 
     /// <summary>"撤销"按钮（非自动保存分支）：这次编辑还没落盘，cfg 里的字段仍然是改动前的值，
@@ -896,8 +911,11 @@ public partial class SettingsPage : UserControl
     /// 还停留在回退前的样子"这种不同步。</summary>
     private void ApplyAllVisualEffectsFromConfig()
     {
+        _owner.EndTitleBarPreview();
         var cfg = _owner.ConfigService.Config;
-        WindowsCompatibilityService.Configure(cfg.WindowsCompatibilityMode);
+        SurfaceAppearance.Load(cfg);
+        WindowsCompatibilityService.Configure(cfg.WindowsCompatibilityMode, cfg.WindowsCompatibilityTarget);
+        LegacyWindowsUiCompatibility.ApplyCurrentSettings();
         PerformanceOverlayService.ApplySettings();
         _owner.EndFeatureSearchPreview();
         AnimationSettingsService.ClearPreview();
@@ -922,6 +940,7 @@ public partial class SettingsPage : UserControl
         ThemeService.ApplyBrightness(cfg.BrightnessPercent);
         ScrollWheelBehavior.SetSensitivityPercent(cfg.MouseWheelSensitivityPercent);
         UiZoomService.PreviewPercent(cfg.UiZoomPercent);
+        _owner.RefreshTitleBarAppearance();
     }
 
     /// <summary>
@@ -941,20 +960,20 @@ public partial class SettingsPage : UserControl
 
             var cfg = _owner.ConfigService.Config;
             var existingPaths = new HashSet<string>(
-                cfg.InstalledJavas.Select(j => j.JavawPath), StringComparer.OrdinalIgnoreCase);
+                cfg.InstalledJavas.Select(j => JavaEnvironmentPaths.RuntimeKey(j.JavawPath)), StringComparer.OrdinalIgnoreCase);
 
             var refreshed = JavaRegistrationRefreshPolicy.RefreshExisting(cfg.InstalledJavas,
                 candidates.Select(candidate => (candidate.JavawPath, candidate.Version)), File.Exists);
             var added = 0;
             foreach (var candidate in candidates)
             {
-                if (existingPaths.Contains(candidate.JavawPath)) continue;
+                if (existingPaths.Contains(JavaEnvironmentPaths.RuntimeKey(candidate.JavawPath))) continue;
 
                 int? major = candidate.Version != null
                     ? JavaVersionOutputPolicy.ParseMajorValue(candidate.Version)
                     : null;
                 _owner.ConfigService.RegisterJava(candidate.JavawPath, major, "Detected");
-                existingPaths.Add(candidate.JavawPath);
+                existingPaths.Add(JavaEnvironmentPaths.RuntimeKey(candidate.JavawPath));
                 added++;
             }
 
@@ -962,7 +981,7 @@ public partial class SettingsPage : UserControl
             {
                 _owner.ConfigService.Save();
                 RunWithoutDirtyTracking(RefreshJavaList);
-                StatusText.Text = $"Java 探测完成：新增 {added} 个，更新 {refreshed} 个已登记条目。";
+                StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_c866075518e36467", "Java 探测完成：新增 {0} 个，更新 {1} 个已登记条目。", (added), (refreshed));
             }
         }
         catch { /* 静默失败：这是打开设置页时的自动锦上添花操作，不应该弹窗打扰用户 */ }
@@ -1055,7 +1074,7 @@ public partial class SettingsPage : UserControl
     private void PopulateScopedFontCombo(ComboBox combo, string? currentValue)
     {
         combo.Items.Clear();
-        combo.Items.Add(new ComboBoxItem { Content = "跟随全局", Tag = null });
+        combo.Items.Add(new ComboBoxItem { Content = XCL2.App.Services.Loc.T("Str_Legacy_d67d788f53a43916", "跟随全局"), Tag = null });
         if (!string.IsNullOrWhiteSpace(currentValue))
             combo.Items.Add(new ComboBoxItem { Content = currentValue, Tag = currentValue });
         combo.SelectedIndex = combo.Items.Count - 1;
@@ -1068,7 +1087,7 @@ public partial class SettingsPage : UserControl
             if (populated || populating) return;
             populating = true;
             var token = _pageLoadCancellation?.Token ?? CancellationToken.None;
-            var loading = new ComboBoxItem { Content = "正在加载字体…", IsEnabled = false };
+            var loading = new ComboBoxItem { Content = XCL2.App.Services.Loc.T("Str_Legacy_bfa7342def2022a6", "正在加载字体…"), IsEnabled = false };
             RunWithoutDirtyTracking(() => combo.Items.Add(loading));
             try
             {
@@ -1143,9 +1162,8 @@ public partial class SettingsPage : UserControl
         var features = _pendingHiddenFeatureKeys.Count;
         var settings = _pendingHiddenSettingKeys.Count;
         SettingsHideStatusText.Text = features == 0 && settings == 0
-            ? "当前没有隐藏任何东西。"
-            : $"当前勾选了功能 {features} 项、设置 {settings} 项要隐藏，保存设置后生效；" +
-              "想临时看回来：在设置页按 F10 显示隐藏的设置项，在任意界面按 F12 显示隐藏的功能。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_602333af40d1e3ea", "当前没有隐藏任何东西。")
+            : XCL2.App.Services.Loc.F("Str_Legacy_2fd424e59a1d1baa", "当前勾选了功能 {0} 项、设置 {1} 项要隐藏，保存设置后生效；想临时看回来：在设置页按 F10 显示隐藏的设置项，在任意界面按 F12 显示隐藏的功能。", (features), (settings));
     }
 
     /// <summary>
@@ -1204,8 +1222,8 @@ public partial class SettingsPage : UserControl
     {
         if (SettingsHideSectionTitle == null) return;
         SettingsHideSectionTitle.Text = revealing
-            ? "隐藏项目（F10 临时显示中，再按一次 F10 恢复隐藏）"
-            : "隐藏项目";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_af9e53d71efbbcf1", "隐藏项目（F10 临时显示中，再按一次 F10 恢复隐藏）")
+            : XCL2.App.Services.Loc.T("Str_Legacy_37300cf482e0a625", "隐藏项目");
     }
 
     private void HideSettingItem(SettingsVisibilityService.SettingItem item)
@@ -1342,8 +1360,8 @@ public partial class SettingsPage : UserControl
         AdvancedJavaPanel.Visibility = advanced ? Visibility.Visible : Visibility.Collapsed;
         DownloadJavaBtn.Content = advanced ? Loc.T("Str_Cs_Download_Java_Using_The_Settings_Above", "按上方设置下载 Java") : Loc.T("Str_Cs_Download_The_Java_Version_Selected_Above", "按上方版本下载 Java");
         AdvancedModeHintText.Text = advanced
-            ? "已切换到高手模式：本页会显示 Java 版本、架构与安装方式等高级选项，实例级 JVM 参数请在实例设置中编辑。"
-            : "当前是普通模式：启动器只展示必要的选项，Java 会自动探测/下载推荐版本，无需任何手动配置。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_0bef8a6d9ef7f872", "已切换到高手模式：本页会显示 Java 版本、架构与安装方式等高级选项，实例级 JVM 参数请在实例设置中编辑。")
+            : XCL2.App.Services.Loc.T("Str_Legacy_4321880c26ed59d7", "当前是普通模式：启动器只展示必要的选项，Java 会自动探测/下载推荐版本，无需任何手动配置。");
     }
 
     /// <summary>
@@ -1379,7 +1397,7 @@ public partial class SettingsPage : UserControl
         var config = _owner.AiAssistantConfig;
         if (!AiActivityRetention.TryParse(AiActivityRetentionBox.Text, AiActivityRetentionUnitCombo.SelectedIndex, out var seconds))
         {
-            ToastService.ShowInfo("请输入非负整数；留空、0、∞ 或 A 表示不限制。");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_9af7d715c81d4f78", "请输入非负整数；留空、0、∞ 或 A 表示不限制。"));
             seconds = config.ActivityRetentionSeconds;
         }
         var shown = AiActivityRetention.Format(seconds);
@@ -1469,29 +1487,29 @@ public partial class SettingsPage : UserControl
         var input = SkinApiRootBox.Text?.Trim();
         if (string.IsNullOrEmpty(input))
         {
-            MessageBoxDialog.ShowInfo("请先填写皮肤站主页地址（例如 littleskin.cn），再点「自动检测」。", Loc.T("Str_Status_Tip", "提示"));
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_45ff90a60df3b2e6", "请先填写皮肤站主页地址（例如 littleskin.cn），再点「自动检测」。"), Loc.T("Str_Status_Tip", "提示"));
             return;
         }
         var originalContent = DetectSkinApiRootBtn.Content;
         var cancellation = _pageLoadCancellation?.Token ?? CancellationToken.None;
         DetectSkinApiRootBtn.IsEnabled = false;
-        DetectSkinApiRootBtn.Content = "检测中…";
+        DetectSkinApiRootBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_5aa15773ff752e91", "检测中…");
         try
         {
             var resolved = await new AuthServerAuthService().DetectApiRootAsync(input, cancellation);
             if (!IsLoaded || cancellation.IsCancellationRequested) return;
             SkinApiRootBox.Text = resolved;
-            ToastService.ShowSuccess($"已自动检测到 API 地址：{resolved}");
+            ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_6fbd7f0658fb155e", "已自动检测到 API 地址：{0}", (resolved)));
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (AuthStepException ex)
         {
-            MessageBoxDialog.ShowWarning(ex.Message, "自动检测失败");
+            MessageBoxDialog.ShowWarning(ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_39c08f381a58fead", "自动检测失败"));
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("自动检测 API 地址失败，请检查网络连接，或直接手动填写完整 API Root。",
-                ex.ToString(), "自动检测失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_5cc8e2c68964e6fd", "自动检测 API 地址失败，请检查网络连接，或直接手动填写完整 API Root。"),
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_39c08f381a58fead", "自动检测失败"));
         }
         finally
         {
@@ -1506,10 +1524,12 @@ public partial class SettingsPage : UserControl
         var originalContent = DownloadJavaBtn.Content;
         var advanced = AdvancedModeCheck.IsChecked == true;
         var javaService = new JavaService();
+        var packageKind = (JavaPackageKindCombo.SelectedItem as ComboBoxItem)?.Tag as string == "Jre" ? JavaPackageKind.Jre : JavaPackageKind.Jdk;
+        if (packageKind == JavaPackageKind.Jre && !MessageBoxDialog.ShowConfirm(JavaPackagePolicy.JreWarning, XCL2.App.Services.Loc.T("Str_Legacy_054c0395b2c07aa8", "建议使用 JDK"))) return;
 
         DownloadJavaBtn.IsEnabled = false;
-        DownloadJavaBtn.Content = "下载中…";
-        StatusText.Text = "Java 下载已加入右上角下载列表，可继续使用其它页面。";
+        DownloadJavaBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_d7579b55b34d2680", "下载中…");
+        StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_d849dd438e9e1a8b", "Java 下载已加入右上角下载列表，可继续使用其它页面。");
         try
         {
             string path;
@@ -1517,16 +1537,15 @@ public partial class SettingsPage : UserControl
             int downloadedMajor;
             if (!advanced)
             {
-                // 普通模式：版本号由上方的简化下拉框（8/17/21/25）决定，架构/安装方式仍然走
-                // 固定的推荐值——当前系统架构 + 便携安装；但 Java 8 是例外，官方 8 的主流构建
-                // 是 32 位的，所以这里单独把 Java 8 的架构写死成 x86，其余版本用系统架构。
+                // 普通模式使用所选主版本、包类型及操作系统架构，便携安装。
+                // Java 8 同样提供 x64，不再限制 64 位机器的游戏堆大小。
                 simpleVersion = (SimpleJavaVersionCombo.SelectedItem as ComboBoxItem)?.Tag is string s && int.TryParse(s, out var sv)
                     ? sv
                     : 21;
-                var simpleArch = simpleVersion == 8 ? "x86" : (Environment.Is64BitOperatingSystem ? "x64" : "x86");
+                var simpleArch = Environment.Is64BitOperatingSystem ? "x64" : "x86";
                 downloadedMajor = simpleVersion.Value;
                 path = await JavaDownloadQueueService.DownloadAsync(javaService, 
-                    new JavaDownloadRequest(simpleVersion.Value, simpleArch, JavaInstallMode.Portable));
+                    new JavaDownloadRequest(simpleVersion.Value, simpleArch, JavaInstallMode.Portable, packageKind));
             }
             else
             {
@@ -1536,7 +1555,7 @@ public partial class SettingsPage : UserControl
                 var modeTag = (JavaInstallModeCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "Portable";
                 var mode = modeTag == "System" ? JavaInstallMode.System : JavaInstallMode.Portable;
 
-                path = await JavaDownloadQueueService.DownloadAsync(javaService, new JavaDownloadRequest(version, arch, mode));
+                path = await JavaDownloadQueueService.DownloadAsync(javaService, new JavaDownloadRequest(version, arch, mode, packageKind));
             }
 
             // 下载完成的 Java 自动登记进 Java 列表，省得用户下载完还要再手动点一次"添加"。
@@ -1544,16 +1563,16 @@ public partial class SettingsPage : UserControl
             _owner.ConfigService.Save();
             RefreshJavaList();
 
-            StatusText.Text = $"Java 下载完成，已自动加入 Java 列表（{entry.Name}）！";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_4dec5f5c16a492b9", "Java 下载完成，已自动加入 Java 列表（{0}）！", (entry.Name));
         }
         catch (OperationCanceledException)
         {
-            StatusText.Text = "Java 下载或安装已取消。";
+            StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_6542b7faecda8720", "Java 下载或安装已取消。");
             ToastService.ShowInfo(StatusText.Text);
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Download_Failed_This_Is_Usually_A_Networ", "下载失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[下载失败] {ex}", "下载失败");
+            ErrorPresenter.ShowDownloadFailure(Loc.T("Str_Cs_Download_Failed_This_Is_Usually_A_Networ", "下载失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_d60382a53cf6620c", "[下载失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Download_Failed", "下载失败"));
         }
         finally
         {
@@ -1575,7 +1594,7 @@ public partial class SettingsPage : UserControl
         var cancellation = _pageLoadCancellation?.Token ?? CancellationToken.None;
         button.IsEnabled = false;
         var originalContent = button.Content;
-        button.Content = "探测中...";
+        button.Content = XCL2.App.Services.Loc.T("Str_Legacy_a79d1115928b0765", "探测中...");
         StatusText.Text = Loc.T("Str_Cs_Auto_Detecting_Installed_Java", "正在自动探测本机 Java...");
 
         try
@@ -1587,20 +1606,20 @@ public partial class SettingsPage : UserControl
 
             var cfg = _owner.ConfigService.Config;
             var existingPaths = new HashSet<string>(
-                cfg.InstalledJavas.Select(j => j.JavawPath), StringComparer.OrdinalIgnoreCase);
+                cfg.InstalledJavas.Select(j => JavaEnvironmentPaths.RuntimeKey(j.JavawPath)), StringComparer.OrdinalIgnoreCase);
 
             var refreshed = JavaRegistrationRefreshPolicy.RefreshExisting(cfg.InstalledJavas,
                 candidates.Select(candidate => (candidate.JavawPath, candidate.Version)), File.Exists);
             var added = 0;
             foreach (var candidate in candidates)
             {
-                if (existingPaths.Contains(candidate.JavawPath)) continue;
+                if (existingPaths.Contains(JavaEnvironmentPaths.RuntimeKey(candidate.JavawPath))) continue;
 
                 int? major = candidate.Version != null
                     ? JavaVersionOutputPolicy.ParseMajorValue(candidate.Version)
                     : null;
                 _owner.ConfigService.RegisterJava(candidate.JavawPath, major, "Detected");
-                existingPaths.Add(candidate.JavawPath);
+                existingPaths.Add(JavaEnvironmentPaths.RuntimeKey(candidate.JavawPath));
                 added++;
             }
 
@@ -1609,9 +1628,8 @@ public partial class SettingsPage : UserControl
             // unprobed runtime was uninstalled while this page remained open).
             RunWithoutDirtyTracking(RefreshJavaList);
 
-            var missing = cfg.InstalledJavas.Count(entry => !File.Exists(entry.JavawPath));
-            StatusText.Text = $"Java 探测完成：新增 {added} 个，更新 {refreshed} 个，当前 {missing} 个登记路径不存在。" +
-                (candidates.Count == 0 ? " 未找到可用 Java，可尝试全盘扫描或手动选择。" : "");
+            var missing = cfg.InstalledJavas.Count(entry => JavaEnvironmentPaths.ResolveExecutable(entry.JavawPath) == null);
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_414f4a61b8778965", "Java 探测完成：新增 {0} 个，更新 {1} 个，当前 {2} 个登记路径不存在。{3}", (added), (refreshed), (missing), ((candidates.Count == 0 ? " 未找到可用 Java，可尝试全盘扫描或手动选择。" : "")));
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex)
@@ -1634,9 +1652,8 @@ public partial class SettingsPage : UserControl
     {
         if (sender is not Button button || !button.IsEnabled) return;
         if (!MessageBoxDialog.ShowConfirm(
-            "即将扫描本机所有固定磁盘（不含移动硬盘/U盘/网络盘），查找 javaw.exe。\n\n" +
-            "扫描可能需要几分钟。可关闭进度提示取消；平时建议先使用「刷新（自动探测）」查找常见位置。\n\n是否开始？",
-            "全盘扫描 Java")) return;
+            XCL2.App.Services.Loc.T("Str_Legacy_13f744a3cfc2476a", "即将扫描本机所有固定磁盘（不含移动硬盘/U盘/网络盘），查找 javaw.exe。\n\n扫描可能需要几分钟。可关闭进度提示取消；平时建议先使用「刷新（自动探测）」查找常见位置。\n\n是否开始？"),
+            XCL2.App.Services.Loc.T("Str_Cs_Scan_The_Whole_Disk_For_Java", "全盘扫描 Java"))) return;
 
         var originalContent = button.Content;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_pageLoadCancellation?.Token ?? CancellationToken.None);
@@ -1649,11 +1666,11 @@ public partial class SettingsPage : UserControl
         });
         try
         {
-            progressWin = new ProgressDialog("正在全盘扫描 Java，按 Esc 取消…", indeterminate: true);
+            progressWin = new ProgressDialog(XCL2.App.Services.Loc.T("Str_Legacy_d1d2227e9071ccc0", "正在全盘扫描 Java，按 Esc 取消…"), indeterminate: true);
             progressWin.RequestClose += cancelOnClose;
             progressWin.OverlayClosed += cancelOnClose;
             button.IsEnabled = false;
-            button.Content = "扫描中…";
+            button.Content = XCL2.App.Services.Loc.T("Str_Legacy_ae5aebb3bc5ff6b4", "扫描中…");
             progressWin.Show();
             // The iterator walks directories synchronously before its first candidate/await.
             // Keep that work off the dispatcher so progress and cancellation stay responsive.
@@ -1664,7 +1681,7 @@ public partial class SettingsPage : UserControl
             if (!IsLoaded || cancellation.IsCancellationRequested) return;
             if (candidates.Count == 0)
             {
-                MessageBoxDialog.ShowInfo("扫描完成，没有找到 javaw.exe。", "全盘扫描结果");
+                MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_0488a435068eea16", "扫描完成，没有找到 javaw.exe。"), XCL2.App.Services.Loc.T("Str_Legacy_7efdbfbe3f06e5a3", "全盘扫描结果"));
                 return;
             }
             var picker = new JavaCandidatePickerWindow(candidates);
@@ -1675,16 +1692,16 @@ public partial class SettingsPage : UserControl
                 var entry = _owner.ConfigService.RegisterJava(picker.SelectedPath, major, "Scanned");
                 _owner.ConfigService.Save();
                 RunWithoutDirtyTracking(RefreshJavaList);
-                StatusText.Text = $"已添加扫描到的 Java：{entry.Name}";
+                StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_ae0dd139ef370d02", "已添加扫描到的 Java：{0}", (entry.Name));
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            if (IsLoaded) StatusText.Text = "Java 全盘扫描已取消，可再次点击重试。";
+            if (IsLoaded) StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_3b611fc9ebce764b", "Java 全盘扫描已取消，可再次点击重试。");
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("全盘扫描失败，可以重试或浏览选择 Java。", ex.ToString(), "扫描失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_d4f52ddd26572835", "全盘扫描失败，可以重试或浏览选择 Java。"), ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_71f343e430828b5a", "扫描失败"));
         }
         finally
         {
@@ -1710,19 +1727,19 @@ public partial class SettingsPage : UserControl
     private async void AddJavaByBrowse_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button button || !button.IsEnabled) return;
-        var dialog = new OpenFileDialog { Filter = "javaw.exe|javaw.exe|所有文件|*.*", Title = "选择要添加到 Java 列表的 javaw.exe" };
+        var dialog = new OpenFileDialog { Filter = Loc.T("Str_Java_ExecutableFilter", "Java 程序|javaw.exe;java.exe|可执行文件|*.exe"), Title = Loc.T("Str_Java_ChooseExecutable", "选择 Java 程序") };
         FilePickerExperience.Prepare(dialog, "settings-java");
         if (dialog.ShowDialog() != true) return;
         FilePickerExperience.Remember(dialog, "settings-java");
         var originalContent = button.Content;
         button.IsEnabled = false;
-        button.Content = "读取 Java 版本…";
+        button.Content = XCL2.App.Services.Loc.T("Str_Legacy_c79560f2718e8530", "读取 Java 版本…");
         var cancellation = _pageLoadCancellation?.Token ?? CancellationToken.None;
         try { await AddJavaPathToListAsync(dialog.FileName, cancellation); }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("添加 Java 失败，请检查文件路径后重试。", ex.ToString(), "添加 Java 失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_bd2e206dc92ac873", "添加 Java 失败，请检查文件路径后重试。"), ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_0b405401de3700b7", "添加 Java 失败"));
         }
         finally
         {
@@ -1734,19 +1751,10 @@ public partial class SettingsPage : UserControl
     /// <summary>有界异步读取 java -version；不能在 UI 线程先 ReadToEnd 再等待退出。</summary>
     private async Task AddJavaPathToListAsync(string javawPath, CancellationToken cancellation)
     {
-        var javaExe = Path.Combine(Path.GetDirectoryName(javawPath) ?? "", "java.exe");
-        int? majorVersion = null;
-        if (File.Exists(javaExe))
-        {
-            try
-            {
-                var output = await Task.Run(() => JavaProcessProbe.ReadVersionOutputAsync(javaExe,
-                    TimeSpan.FromSeconds(5), cancellation), cancellation);
-                if (!string.IsNullOrWhiteSpace(output)) majorVersion = JavaService.ParseJavaMajorVersion(output);
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex) { LauncherLogService.AppendLine("[Java 探测] " + ex.Message); }
-        }
+        javawPath = JavaEnvironmentPaths.ResolveExecutable(javawPath)
+            ?? throw new FileNotFoundException("找不到所选 Java 程序。", javawPath);
+        var version = await Task.Run(() => JavaProcessProbe.ReadVersionAsync(javawPath, cancellation), cancellation);
+        var majorVersion = JavaVersionOutputPolicy.ParseMajorValue(version);
         cancellation.ThrowIfCancellationRequested();
         if (!IsLoaded) return;
         var entry = _owner.ConfigService.RegisterJava(javawPath, majorVersion, "Manual");
@@ -1754,20 +1762,20 @@ public partial class SettingsPage : UserControl
         RunWithoutDirtyTracking(RefreshJavaList);
         var added = JavaListBox.Items.Cast<JavaListItem>().FirstOrDefault(item => item.Entry?.Id == entry.Id);
         if (added != null) JavaListBox.SelectedItem = added;
-        StatusText.Text = majorVersion.HasValue ? $"已添加到 Java 列表：{entry.Name}" : $"已添加 {entry.Name}；未能在 5 秒内识别版本，可手动确认此 Java。";
+        StatusText.Text = majorVersion.HasValue ? XCL2.App.Services.Loc.F("Str_Legacy_5c48e42eedcaa4b0", "已添加到 Java 列表：{0}", (entry.Name)) : Loc.F("Str_Java_AddedUnknownVersion", "已添加 {0}，暂时无法确认版本。可在 Java 可用后刷新列表。", entry.Name);
     }
 
     private void RenameJava_Click(object sender, RoutedEventArgs e)
     {
         if (JavaListBox.SelectedItem is not JavaListItem { Entry: { } entry })
         {
-            MessageBoxDialog.ShowInfo("请先在列表里选中要重命名的一项。");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_38ea753f133acdb7", "请先在列表里选中要重命名的一项。"));
             return;
         }
 
         var renameDialog = new RenameInstanceDialog(entry.Name,
             name => _owner.ConfigService.Config.InstalledJavas.Any(j => j.Id != entry.Id && j.Name == name),
-            title: "重命名 Java");
+            title: XCL2.App.Services.Loc.T("Str_Legacy_853a10c252a31fb6", "重命名 Java"));
         if (OverlayDialogService.ShowModal(renameDialog) == true)
         {
             entry.Name = renameDialog.NewName;
@@ -1780,15 +1788,13 @@ public partial class SettingsPage : UserControl
     {
         if (JavaListBox.SelectedItem is not JavaListItem { Entry: { } entry })
         {
-            MessageBoxDialog.ShowInfo("请先在列表里选中要移除的一项。");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_a02ac4a1ddd2ea87", "请先在列表里选中要移除的一项。"));
             return;
         }
 
         var confirm = MessageBoxDialog.ShowConfirm(
-            $"确定要从 Java 列表移除「{entry.Name}」吗？\n\n" +
-            "注意：这只是从列表里移除这条记录，不会删除实际的 Java 文件；\n" +
-            "如果有版本/服务器实例正引用这一条，移除后它们会自动回退到自动探测逻辑。",
-            "确认移除");
+            XCL2.App.Services.Loc.F("Str_Legacy_b05a0b27577cfc97", "确定要从 Java 列表移除「{0}」吗？\n\n注意：这只是从列表里移除这条记录，不会删除实际的 Java 文件；\n如果有版本/服务器实例正引用这一条，移除后它们会自动回退到自动探测逻辑。", (entry.Name)),
+            XCL2.App.Services.Loc.T("Str_Legacy_edaefc4e2e97eec4", "确认移除"));
         if (!confirm) return;
 
         var cfg = _owner.ConfigService.Config;
@@ -1799,7 +1805,7 @@ public partial class SettingsPage : UserControl
 
         _owner.ConfigService.Save();
         RefreshJavaList();
-        StatusText.Text = "已从 Java 列表移除。";
+        StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_6f2a655da54059bb", "已从 Java 列表移除。");
     }
 
     /// <summary>「阅读协议」：以只读模式打开 AgreementsWindow，只能浏览《用户协议》《隐私协议》
@@ -1823,9 +1829,8 @@ public partial class SettingsPage : UserControl
     private void Deregister_Click(object sender, RoutedEventArgs e)
     {
         var confirmed = MessageBoxDialog.ShowConfirm(
-            "注销后，下次启动本软件将需要重新阅读并同意协议才能继续使用。\n\n" +
-            "确定要现在注销吗？软件会随即退出。",
-            "注销应用");
+            XCL2.App.Services.Loc.T("Str_Legacy_0846a929680be74f", "注销后，下次启动本软件将需要重新阅读并同意协议才能继续使用。\n\n确定要现在注销吗？软件会随即退出。"),
+            XCL2.App.Services.Loc.T("Str_Legacy_a65bbd2637d51b2c", "注销应用"));
         if (!confirmed) return;
 
         var cfg = _owner.ConfigService.Config;
@@ -1849,6 +1854,9 @@ public partial class SettingsPage : UserControl
         
         cfg.AdvancedMode = false;
         cfg.WindowsCompatibilityMode = WindowsCompatibilityMode.Auto;
+        cfg.WindowsCompatibilityTarget = WindowsCompatibilityTarget.Windows7;
+        cfg.SuppressMissingJavaPrompt = false;
+        cfg.PreferredJavaPackageKind = "Jdk";
         cfg.UiSkin = "White";
         cfg.IsDarkMode = false;
         cfg.RegistryFeatureEnabled = true;
@@ -1870,6 +1878,7 @@ public partial class SettingsPage : UserControl
         cfg.MemoryOptimizationTiming = MemoryOptimizationTiming.BeforeGameLaunch;
         cfg.WindowWidth = 854;
         cfg.WindowHeight = 480;
+        ResetWindowProcessPreferences(cfg);
         cfg.Source = DownloadSource.Official;
         cfg.GameLanguage = "zh_cn";
         cfg.GameVersionTypeLabel = "XCL2";
@@ -1902,15 +1911,22 @@ public partial class SettingsPage : UserControl
         cfg.TextOpacityPercent = 100;
         cfg.AutoStartOnBoot = false;
         cfg.AutoStartBehavior = AutoStartLaunchBehavior.ShowWindow;
-        cfg.CustomBackgroundFrostPercent = 65;
+        cfg.CustomBackgroundFrostPercent = 0;
+        cfg.RefractiveGlassEnabled = cfg.SettingsLiquidGlassEnabled = cfg.PageGlassEnabled = cfg.DialogGlassEnabled = false;
+        cfg.PagePointerLightEnabled = cfg.CardPointerLightEnabled = true;
+        cfg.PointerLightStrengthPercent = 50;
+        cfg.MaterialBlurRadius = 12;
+        cfg.SettingsGlassTransparencyPercent = 38;
+        cfg.GlassRefractionPercent = 55;
+        cfg.SettingsGlassLightPercent = 55;
         cfg.CustomAccentColor = null;
         cfg.PopupUseCustomAppearance = false;
         cfg.PopupOpacityPercent = 92;
-        cfg.PopupFrostPercent = 40;
+        cfg.PopupFrostPercent = 0;
         cfg.PopupTextOpacityPercent = 100;
         cfg.DrawerUseCustomAppearance = false;
         cfg.DrawerOpacityPercent = 92;
-        cfg.DrawerFrostPercent = 40;
+        cfg.DrawerFrostPercent = 0;
         cfg.DrawerTextOpacityPercent = 100;
         cfg.MouseWheelSensitivityPercent = ScrollWheelBehavior.DefaultSensitivityPercent;
         cfg.MaxDownloadThreads = 8;
@@ -1926,7 +1942,7 @@ public partial class SettingsPage : UserControl
         _owner.NavigateToSettings();
         
         // 提示用户
-        ToastService.ShowSuccess("已恢复到默认设置");
+        ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_e0b57f3b64ce8847", "已恢复到默认设置"));
     }
 
     /// <summary>供 MainWindow 在"切换页面时有未保存改动"的三选一确认里选了"是"时调用，
@@ -1938,6 +1954,12 @@ public partial class SettingsPage : UserControl
     #region 设置搜索
 
     private DispatcherTimer? _searchDebounceTimer;
+
+    internal void FocusSettingsSearch()
+    {
+        SettingsSearchBox.Focus();
+        SettingsSearchBox.SelectAll();
+    }
 
     /// <summary>
     /// 设置搜索：每敲一个字符防抖 300ms，然后在 SettingsRootPanel 整棵可视化树里查找
@@ -1953,21 +1975,29 @@ public partial class SettingsPage : UserControl
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        _searchDebounceTimer?.Stop();
-        _searchDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-        _searchDebounceTimer.Tick += (_, _) =>
+        if (_searchDebounceTimer == null)
         {
-            _searchDebounceTimer!.Stop();
-            RunSettingsSearch(SettingsSearchBox.Text?.Trim() ?? "");
-        };
+            _searchDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
+            _searchDebounceTimer.Tick += (_, _) =>
+            {
+                _searchDebounceTimer.Stop();
+                RunSettingsSearch(SettingsSearchBox.Text.Trim());
+            };
+        }
+        _searchDebounceTimer.Stop();
+        SettingsMatchPicker.Visibility = Visibility.Collapsed;
+        SettingsSearchPrevBtn.IsEnabled = SettingsSearchNextBtn.IsEnabled = false;
         _searchDebounceTimer.Start();
     }
 
     private void RunSettingsSearch(string keyword)
     {
+        _lastSettingsSearchKeyword = keyword;
         ClearSettingsSearchHighlight();
         _searchMatches.Clear();
         _searchMatchIndex = -1;
+        SettingsMatchPicker.ItemsSource = null;
+        SettingsMatchPicker.Visibility = Visibility.Collapsed;
 
         if (string.IsNullOrEmpty(keyword))
         {
@@ -1976,7 +2006,7 @@ public partial class SettingsPage : UserControl
             return;
         }
 
-        CollectSettingsSearchMatches(SettingsRootPanel, keyword, _searchMatches);
+        CollectSettingsSearchMatches(SettingsRootPanel, ExperienceSearchState.Keywords(keyword), _searchMatches);
 
         // 被「隐藏设置项」藏起来的条目不参与跳转：跳过去也是跳到一个 Collapsed 元素上，
         // 屏幕上什么都不会发生，用户只会觉得"上/下按钮坏了"。F10 临时显示期间它们会
@@ -1985,15 +2015,13 @@ public partial class SettingsPage : UserControl
 
         if (_searchMatches.Count == 0)
         {
-            SettingsSearchResultText.Text = "没有找到匹配的设置项";
+            SettingsSearchResultText.Text = Loc.T("Str_Settings_SearchEmpty", "没有找到匹配的设置项");
             UpdateSearchNavButtons();
             return;
         }
 
-        foreach (var match in _searchMatches)
-        {
-            HighlightSettingsSearchMatch(match);
-        }
+        SettingsMatchPicker.ItemsSource = _searchMatches.Select(SettingsResultLabel).ToArray();
+        SettingsMatchPicker.Visibility = _searchMatches.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
 
         // 搜索本身仍然自动定位到第一个命中项，跟以前的行为一致；区别只是现在记住了
         // "当前是第几个"，后面点「上/下」可以在全部命中项之间来回跳。
@@ -2003,7 +2031,14 @@ public partial class SettingsPage : UserControl
     /// <summary>当前关键词的全部命中项，以及"现在停在第几个"。两个「上/下」按钮就靠这两个
     /// 状态在命中项之间循环移动。</summary>
     private readonly List<FrameworkElement> _searchMatches = new();
+    private string _lastSettingsSearchKeyword = "";
     private int _searchMatchIndex = -1;
+
+    private void SettingsMatchPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var next = SettingsMatchPicker.SelectedIndex;
+        if (next >= 0 && next != _searchMatchIndex) GoToSettingsSearchMatch(next);
+    }
 
     private void SettingsSearchPrev_Click(object sender, RoutedEventArgs e) => StepSettingsSearchMatch(-1);
 
@@ -2024,6 +2059,8 @@ public partial class SettingsPage : UserControl
     {
         if (index < 0 || index >= _searchMatches.Count) return;
         _searchMatchIndex = index;
+        SettingsMatchPicker.SelectedIndex = index;
+        ClearSettingsSearchHighlight();
 
         var target = _searchMatches[index];
         for (DependencyObject? parent = System.Windows.LogicalTreeHelper.GetParent(target); parent != null;
@@ -2036,12 +2073,7 @@ public partial class SettingsPage : UserControl
             target.BringIntoView();
         }), DispatcherPriority.Loaded);
 
-        // 当前这一项额外加粗一点高亮，跟其它同样命中但不是"当前项"的区分开——否则一页上
-        // 好几处都亮着金色，点了"下"之后根本看不出跳到哪了。
-        for (var i = 0; i < _searchMatches.Count; i++)
-            ApplySearchHighlightStrength(_searchMatches[i], isCurrent: i == index);
-
-        SettingsSearchResultText.Text = $"第 {index + 1} / {_searchMatches.Count} 项";
+        SettingsSearchResultText.Text = Loc.F("Str_Settings_SearchCount", "第 {0} / {1} 项", index + 1, _searchMatches.Count);
         UpdateSearchNavButtons();
     }
 
@@ -2069,22 +2101,35 @@ public partial class SettingsPage : UserControl
 
     /// <summary>Logical controls remain searchable while an expander is closed. Template labels
     /// are excluded, so one setting produces one match instead of duplicate text and shadows.</summary>
-    private static void CollectSettingsSearchMatches(DependencyObject root, string keyword, List<FrameworkElement> result)
+    private static string SettingsResultLabel(FrameworkElement element)
     {
-        foreach (var child in System.Windows.LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        var label = element switch
         {
-            var text = child switch
+            TextBlock text => text.Text,
+            Expander section => section.Header as string,
+            ButtonBase button => button.Content as string,
+            _ => null
+        };
+        if (!string.IsNullOrWhiteSpace(label)) return label;
+        label = System.Windows.Automation.AutomationProperties.GetName(element);
+        return string.IsNullOrWhiteSpace(label) ? element.ToolTip as string ?? "" : label;
+    }
+
+    private static void CollectSettingsSearchMatches(DependencyObject root, string[] words, List<FrameworkElement> result)
+    {
+        var comparer = System.Globalization.CultureInfo.CurrentUICulture.CompareInfo;
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+        {
+            if (child is FrameworkElement element && child is (TextBlock or Control) && !InputExperienceService.GetIsAuxiliary(element))
             {
-                TextBlock block => block.Text,
-                CheckBox check => check.Content as string,
-                RadioButton radio => radio.Content as string,
-                Button button => button.Content as string,
-                Expander expander => expander.Header as string,
-                _ => null
-            };
-            if (!string.IsNullOrEmpty(text) && text.Contains(keyword, StringComparison.OrdinalIgnoreCase) && child is FrameworkElement element)
-                result.Add(element);
-            CollectSettingsSearchMatches(child, keyword, result);
+                var label = SettingsResultLabel(element);
+                var searchable = FeatureSearchMatcher.Normalize(label + " " + (element.ToolTip as string));
+                if (label.Length != 0 && words.All(word => comparer.IndexOf(searchable, word,
+                    System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0))
+                    result.Add(element);
+            }
+            // Option editors may contain file paths, account names or secrets. Index their label only.
+            if (child is not (ItemsControl or TextBox or PasswordBox)) CollectSettingsSearchMatches(child, words, result);
         }
     }
 
@@ -2135,14 +2180,14 @@ public partial class SettingsPage : UserControl
                 var previous = snapshot == null ? null : System.Text.Json.JsonSerializer.Deserialize<AppConfig>(snapshot);
                 if (previous != null) _owner.ConfigService.ReplaceConfigFieldsFrom(previous);
                 _hasUnsavedChanges = true;
-                StatusText.Text = "设置保存失败，编辑内容已保留。请检查配置目录权限、磁盘空间或文件占用后重试。";
+                StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_a76c1df3a8aa7251", "设置保存失败，编辑内容已保留。请检查配置目录权限、磁盘空间或文件占用后重试。");
             }
             else
             {
                 MarkCurrentUiAsSaved();
-                StatusText.Text = "设置已保存，但应用部分效果时失败。请查看错误报告，必要时重启启动器。";
+                StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_b2c836b01207b301", "设置已保存，但应用部分效果时失败。请查看错误报告，必要时重启启动器。");
             }
-            ErrorPresenter.ShowFriendlyError(StatusText.Text, ex.ToString(), "设置保存");
+            ErrorPresenter.ShowFriendlyError(StatusText.Text, ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_1377c65ee464a002", "设置保存"));
             return false;
         }
     }
@@ -2178,6 +2223,8 @@ public partial class SettingsPage : UserControl
         SaveRecoverySettings(cfg);
         SaveSidebarSettings(cfg);
         SaveWindowsCompatibilitySettings(cfg);
+        cfg.PreferredJavaPackageKind = (JavaPackageKindCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "Jdk";
+        cfg.SuppressMissingJavaPrompt = SuppressMissingJavaPromptCheck.IsChecked == true;
         SaveUxOptions(cfg);
         SaveExperienceSettings(cfg);
         cfg.AutoStartOnBoot = AutoStartOnBootCheck.IsChecked == true;
@@ -2205,6 +2252,7 @@ public partial class SettingsPage : UserControl
         SaveMemorySettings(cfg);
         cfg.WindowWidth = int.TryParse(WidthBox.Text, out var w) ? w : cfg.WindowWidth;
         cfg.WindowHeight = int.TryParse(HeightBox.Text, out var h) ? h : cfg.WindowHeight;
+        SaveWindowProcessPreferences(cfg);
         cfg.Source = SourceCombo.SelectedIndex == 1 ? DownloadSource.Official : DownloadSource.BMCLAPI;
         if ((GameLanguageCombo.SelectedItem as ComboBoxItem)?.Tag is string lang) cfg.GameLanguage = lang;
         cfg.GameVersionTypeLabel = GameVersionTypeLabelBox.Text?.Trim() ?? "";
@@ -2288,8 +2336,19 @@ public partial class SettingsPage : UserControl
         cfg.CustomBackgroundVideoSoundEnabled = CustomBackgroundVideoSoundCheck.IsChecked == true;
         if (Enum.TryParse<VideoBackgroundFitMode>((CustomBackgroundVideoFitModeCombo.SelectedItem as ComboBoxItem)?.Tag as string, out var videoFit))
             cfg.CustomBackgroundVideoFitMode = videoFit;
-        cfg.CustomBackgroundFrostPercent = Math.Clamp((int)CustomBackgroundFrostSlider.Value, 25, 100);
-        cfg.WindowOpacityPercent = (int)WindowOpacitySlider.Value;
+        cfg.CustomBackgroundFrostPercent = Math.Clamp((int)CustomBackgroundFrostSlider.Value, 0, 100);
+        cfg.WindowOpacityPercent = 100 - (int)WindowOpacitySlider.Value;
+        cfg.SettingsLiquidGlassEnabled = SettingsGlassCheck.IsChecked == true;
+        cfg.PageGlassEnabled = PageGlassCheck.IsChecked == true;
+        cfg.DialogGlassEnabled = DialogGlassCheck.IsChecked == true;
+        cfg.PagePointerLightEnabled = PageLightCheck.IsChecked == true;
+        cfg.CardPointerLightEnabled = CardLightCheck.IsChecked == true;
+        cfg.PointerLightStrengthPercent = (int)PointerStrengthSlider.Value;
+        cfg.MaterialBlurRadius = (int)MaterialBlurSlider.Value;
+        cfg.SettingsGlassTransparencyPercent = (int)GlassTransparencySlider.Value;
+        cfg.RefractiveGlassEnabled = LiquidOpticsCheck.IsChecked == true;
+        cfg.GlassRefractionPercent = (int)GlassRefractionSlider.Value;
+        cfg.SettingsGlassLightPercent = (int)GlassLightSlider.Value;
 
         cfg.EnableGlobalWindowTransparency = GlobalWindowTransparencyCheck.IsChecked == true;
         cfg.GlobalWindowOpacityPercent = (int)GlobalWindowOpacitySlider.Value;
@@ -2322,8 +2381,8 @@ public partial class SettingsPage : UserControl
         {
             _transparencyReadabilityWarningShown = true;
             _ = Dispatcher.BeginInvoke(new Action(() => MessageBoxDialog.ShowInfo(
-                $"当前配置：面板透明度 {cfg.WindowOpacityPercent}%，整窗透明度 {cfg.GlobalWindowOpacityPercent}%，文字透明度 {cfg.TextOpacityPercent}%。\n\n如果造成有些文字看不清楚，可以在设置里找到“文字透明度设置”进行单独设置。",
-                "透明度可读性提示")), DispatcherPriority.Background);
+                XCL2.App.Services.Loc.F("Str_Legacy_a3c5e4292be3865c", "当前配置：面板透明度 {0}%，整窗透明度 {1}%，文字透明度 {2}%。\n\n如果造成有些文字看不清楚，可以在设置里找到“文字透明度设置”进行单独设置。", (100 - cfg.WindowOpacityPercent), (cfg.GlobalWindowOpacityPercent), (cfg.TextOpacityPercent)),
+                XCL2.App.Services.Loc.T("Str_Legacy_134d50c225ce2861", "透明度可读性提示"))), DispatcherPriority.Background);
         }
 
         cfg.PopupUseCustomAppearance = PopupCustomAppearanceCheck.IsChecked == true;
@@ -2344,7 +2403,6 @@ public partial class SettingsPage : UserControl
             cfg.ServerPageJarDropTarget = srvJar;
         if (Enum.TryParse<DropJarTarget>(TagOf(DefaultJarDropCombo), out var defJar))
             cfg.DefaultJarDropTarget = defJar;
-        cfg.IsolateResourcePacksByDefault = IsolateResourcePacksCheck.IsChecked == true;
 
         cfg.EnableMultiThreadDownload = MultiThreadDownloadCheck.IsChecked == true;
         if (cfg.EnableMultiThreadDownload && int.TryParse(ThreadCountBox.Text, out var threads))
@@ -2492,12 +2550,12 @@ public partial class SettingsPage : UserControl
         ApplySettingsItemVisibility();
         RefreshSettingsHideStatusText();
         if (cfg.HiddenSettingKeys.Count > 0)
-            ToastService.ShowInfo($"已隐藏 {cfg.HiddenSettingKeys.Count} 项设置，在设置页按 F10 可临时显示出来");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_5bf41098d46e6a67", "已隐藏 {0} 项设置，在设置页按 F10 可临时显示出来", (cfg.HiddenSettingKeys.Count)));
         else if (hadHiddenBefore)
-            ToastService.ShowInfo("已取消全部设置项隐藏");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_7a6a0b3047a56f32", "已取消全部设置项隐藏"));
 
         RefreshRegistryStatusText();
-        StatusText.Text = "设置已保存。";
+        StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_8a60dbc711b3911c", "设置已保存。");
         _hasUnsavedChanges = false;
         // 如果用户是通过页面底部“保存设置”或离页/关闭确认保存，而不是点操作卡里的“保存”，
         // 旧的“设置已修改”卡片也应立即消失，避免保存后还挂着一张过期提示。
@@ -2522,16 +2580,15 @@ public partial class SettingsPage : UserControl
         var cfg = _owner.ConfigService.Config;
         if (!cfg.RegistryFeatureEnabled)
         {
-            RegistryStatusText.Text = "注册表功能当前已关闭，只使用 config.json。";
+            RegistryStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_eb19b34739f92552", "注册表功能当前已关闭，只使用 config.json。");
             return;
         }
 
         var (existsInHklm, existsInHkcu) = RegistryConfigService.CheckExistence();
         var isAdmin = RegistryConfigService.IsRunningAsAdministrator();
-        var where = existsInHklm ? "HKEY_LOCAL_MACHINE（全设备）" : existsInHkcu ? "HKEY_CURRENT_USER（当前用户）" : "尚未写入";
+        var where = existsInHklm ? XCL2.App.Services.Loc.T("Str_Legacy_f434f8c080247ef5", "HKEY_LOCAL_MACHINE（全设备）") : existsInHkcu ? XCL2.App.Services.Loc.T("Str_Legacy_94c930d11499f7ce", "HKEY_CURRENT_USER（当前用户）") : XCL2.App.Services.Loc.T("Str_Legacy_c0e5b709c83a3bc2", "尚未写入");
         RegistryStatusText.Text =
-            $"当前生效来源：{where}；当前进程{(isAdmin ? "以管理员身份运行" : "为普通权限")}" +
-            (cfg.UseMachineWideRegistry && !isAdmin ? "（已勾选全设备，但这次未提权，本次保存会写入当前用户分支）。" : "。");
+            XCL2.App.Services.Loc.F("Str_Legacy_98963dd4d5abe15a", "当前生效来源：{0}；当前进程{1}{2}", (where), ((isAdmin ? "以管理员身份运行" : "为普通权限")), ((cfg.UseMachineWideRegistry && !isAdmin ? "（已勾选全设备，但这次未提权，本次保存会写入当前用户分支）。" : "。")));
     }
 
     /// <summary>"更新配置文件"：把新版本引入的设置默认值补丁进当前配置，不覆盖用户已改的字段。
@@ -2539,7 +2596,7 @@ public partial class SettingsPage : UserControl
     private void UpdateConfigDefaults_Click(object sender, RoutedEventArgs e)
     {
         var patched = _owner.ConfigService.PatchDefaults();
-        StatusText.Text = patched > 0 ? $"已补丁 {patched} 项新增的默认设置。" : "配置文件已经是最新，没有需要补丁的项。";
+        StatusText.Text = patched > 0 ? XCL2.App.Services.Loc.F("Str_Legacy_0412b22703082d4c", "已补丁 {0} 项新增的默认设置。", (patched)) : XCL2.App.Services.Loc.T("Str_Legacy_621c11d2520ab6d2", "配置文件已经是最新，没有需要补丁的项。");
         RefreshRegistryStatusText();
     }
 
@@ -2550,14 +2607,14 @@ public partial class SettingsPage : UserControl
         var content = _owner.ConfigService.ExportRegistryFile();
         if (content == null)
         {
-            MessageBoxDialog.ShowInfo("当前没有可导出的 XCL2 注册表内容（可能注册表功能已关闭，或还从未写入过）。");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_68c0e358bee9178e", "当前没有可导出的 XCL2 注册表内容（可能注册表功能已关闭，或还从未写入过）。"));
             return;
         }
 
         var dialog = new SaveFileDialog
         {
-            Title = "导出注册表",
-            Filter = "注册表文件|*.reg|所有文件|*.*",
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_a833e93318c9c76c", "导出注册表"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_be856ca38f54507e", "注册表文件|*.reg|所有文件|*.*"),
             FileName = $"XCL2_{DateTime.Now:yyyyMMdd_HHmmss}.reg"
         };
         FilePickerExperience.Prepare(dialog, "settings-reg-export");
@@ -2568,11 +2625,11 @@ public partial class SettingsPage : UserControl
         {
 
             File.WriteAllText(dialog.FileName, content, System.Text.Encoding.Unicode);
-            MessageBoxDialog.ShowSuccess($"注册表已导出到：\n{dialog.FileName}");
+            MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_bffa1381ec8cae04", "注册表已导出到：\n{0}", (dialog.FileName)));
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"导出失败：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_58e224a7d6653f9d", "导出失败：{0}", (ex.Message)));
         }
     }
 
@@ -2581,8 +2638,8 @@ public partial class SettingsPage : UserControl
     {
         var dialog = new SaveFileDialog
         {
-            Title = "导出所有配置",
-            Filter = "XCL2 配置归档|*.xclconfig.json|所有文件|*.*",
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_464452d3c383bb65", "导出所有配置"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_63647e2e661a90ed", "XCL2 配置归档|*.xclconfig.json|所有文件|*.*"),
             FileName = $"XCL2_配置备份_{DateTime.Now:yyyyMMdd_HHmmss}.xclconfig.json"
         };
         FilePickerExperience.Prepare(dialog, "settings-config-export");
@@ -2592,11 +2649,11 @@ public partial class SettingsPage : UserControl
         try
         {
             File.WriteAllText(dialog.FileName, _owner.ConfigService.ExportAllConfig());
-            MessageBoxDialog.ShowSuccess($"所有配置已导出到：\n{dialog.FileName}\n\n（不含账户登录凭据，账户需要在新环境重新登录）");
+            MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_a19556bd7e0841e7", "所有配置已导出到：\n{0}\n\n（不含账户登录凭据，账户需要在新环境重新登录）", (dialog.FileName)));
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"导出失败：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_58e224a7d6653f9d", "导出失败：{0}", (ex.Message)));
         }
     }
 
@@ -2604,7 +2661,7 @@ public partial class SettingsPage : UserControl
     /// <see cref="ImportConfigArchiveFile"/>。</summary>
     private void ImportConfig_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = "导入配置", Filter = "XCL2 配置归档|*.json;*.xclconfig.json|所有文件|*.*" };
+        var dialog = new OpenFileDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_05ff00c844aa4fa0", "导入配置"), Filter = XCL2.App.Services.Loc.T("Str_Legacy_d631b8d1ffa8d2f3", "XCL2 配置归档|*.json;*.xclconfig.json|所有文件|*.*") };
         FilePickerExperience.Prepare(dialog, "settings-import");
         if (dialog.ShowDialog() != true) return;
         FilePickerExperience.Remember(dialog, "settings-import");
@@ -2636,19 +2693,19 @@ public partial class SettingsPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"无法读取文件：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_cc918982b609dd0c", "无法读取文件：{0}", (ex.Message)));
             return;
         }
 
         var confirmed = MessageBoxDialog.ShowConfirm(
-            "导入会恢复文件中的普通设置，并恢复本机已登记游戏目录下的实例设置。\n本机的账户、AI 配置与授权、可执行程序与启动参数、网络来源、安全选项和文件位置将保留；需要更改时请单独配置。\n\n确定要导入吗？",
-            "导入配置");
+            XCL2.App.Services.Loc.T("Str_Legacy_73d7cf34814e00e8", "导入会恢复文件中的普通设置，并恢复本机已登记游戏目录下的实例设置。\n本机的账户、AI 配置与授权、可执行程序与启动参数、网络来源、安全选项和文件位置将保留；需要更改时请单独配置。\n\n确定要导入吗？"),
+            XCL2.App.Services.Loc.T("Str_Legacy_05ff00c844aa4fa0", "导入配置"));
         if (!confirmed) return;
 
         try
         {
             var restoredInstances = _owner.ConfigService.ImportAllConfig(json);
-            MessageBoxDialog.ShowSuccess($"配置已导入，另外恢复了 {restoredInstances} 个实例的单独设置。\n部分设置需要重新打开设置页/重启启动器才能完全生效。");
+            MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_8bcb5593cf863c82", "配置已导入，另外恢复了 {0} 个实例的单独设置。\n部分设置需要重新打开设置页/重启启动器才能完全生效。", (restoredInstances)));
             _owner.RefreshGuestModeState();
             _owner.RefreshSidebar();
             _owner.ApplyFeatureVisibility();
@@ -2656,7 +2713,7 @@ public partial class SettingsPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"导入失败：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_36ab52217a1c3339", "导入失败：{0}", (ex.Message)));
         }
     }
 
@@ -2671,36 +2728,35 @@ public partial class SettingsPage : UserControl
     private void DisableRegistry_Click(object sender, RoutedEventArgs e)
     {
         RunDangerousOperation(
-            "关闭注册表功能",
-            "关闭后，启动器只使用 config.json，不再读写注册表。已经写入的注册表项不会被自动删除。",
+            XCL2.App.Services.Loc.T("Str_Legacy_82dc91b4b368d265", "关闭注册表功能"),
+            XCL2.App.Services.Loc.T("Str_Legacy_734eac9590fd78f3", "关闭后，启动器只使用 config.json，不再读写注册表。已经写入的注册表项不会被自动删除。"),
             () =>
             {
                 _owner.ConfigService.DisableRegistryFeature();
                 UseMachineWideRegistryCheck.IsEnabled = false;
                 RefreshRegistryStatusText();
-                StatusText.Text = "注册表功能已关闭。";
+                StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_70e990ad09780f57", "注册表功能已关闭。");
             });
     }
 
     private void DeleteRegistry_Click(object sender, RoutedEventArgs e)
     {
         RunDangerousOperation(
-            "删除所有新增的启动器注册表项",
-            "将删除 HKEY_LOCAL_MACHINE 和 HKEY_CURRENT_USER 下的 SOFTWARE\\XCL2 键（仅此一个键，不影响其它任何注册表内容）。此操作不可撤销。",
+            XCL2.App.Services.Loc.T("Str_Legacy_45a6410944dd7f5b", "删除所有新增的启动器注册表项"),
+            XCL2.App.Services.Loc.T("Str_Legacy_8a171177b6bdc34c", "将删除 HKEY_LOCAL_MACHINE 和 HKEY_CURRENT_USER 下的 SOFTWARE\\XCL2 键（仅此一个键，不影响其它任何注册表内容）。此操作不可撤销。"),
             () =>
             {
                 var (hklm, hkcu) = _owner.ConfigService.DeleteAllRegistryEntries();
                 RefreshRegistryStatusText();
-                StatusText.Text = (hklm || hkcu) ? "注册表项已删除。" : "没有找到可删除的注册表项。";
+                StatusText.Text = (hklm || hkcu) ? XCL2.App.Services.Loc.T("Str_Legacy_816f1ede0ebe6c09", "注册表项已删除。") : XCL2.App.Services.Loc.T("Str_Legacy_9b1de79266d490fe", "没有找到可删除的注册表项。");
             });
     }
 
     private void ClearTraces_Click(object sender, RoutedEventArgs e)
     {
         RunDangerousOperation(
-            "清除本机痕迹",
-            "将删除 XCL2 的注册表项，以及本机的 xcl2 数据目录（配置、账户、日志、下载缓存的 Java 等全部内容）。" +
-            "不会删除任何 .minecraft 游戏目录或其它文件。执行后启动器会立即退出。此操作不可撤销。",
+            XCL2.App.Services.Loc.T("Str_Legacy_4df00b7e59dc0158", "清除本机痕迹"),
+            XCL2.App.Services.Loc.T("Str_Legacy_3dcc874853969e2a", "将删除 XCL2 的注册表项，以及本机的 xcl2 数据目录（配置、账户、日志、下载缓存的 Java 等全部内容）。不会删除任何 .minecraft 游戏目录或其它文件。执行后启动器会立即退出。此操作不可撤销。"),
             () =>
             {
                 try
@@ -2710,7 +2766,7 @@ public partial class SettingsPage : UserControl
                 }
                 catch (Exception ex)
                 {
-                    MessageBoxDialog.ShowError($"清除痕迹时出现问题，部分内容可能未能删除：{ex.Message}");
+                    MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_96bdd7ece3ebe23c", "清除痕迹时出现问题，部分内容可能未能删除：{0}", (ex.Message)));
                 }
             });
     }
@@ -2718,22 +2774,21 @@ public partial class SettingsPage : UserControl
 /// <summary>
     /// 打开 AI 助手设置面板（内嵌在窗口内，不再是 Win32 窗口）。
     /// </summary>
+    private void AiFloatingSettingsBtn_Click(object sender, RoutedEventArgs e) => _owner.OpenAiFloatingSettings(_owner);
+
     private void AiAssistantSettingsBtn_Click(object sender, RoutedEventArgs e)
     {
         var settingsPanel = new AiAssistantSettingsPanel(_owner.AiAssistantConfig);
         settingsPanel.Saved += (_, config) =>
         {
-            _owner.AiAssistantConfig = config;
-            _owner.AiAssistantService.UpdateConfig(_owner.AiAssistantConfig);
-            _owner.PersistAiAssistantConfig();
-            _owner.UpdateAiFloatingButtonVisibility();
+            _owner.SaveAiAssistantConfig(config);
         };
         OverlayDialogService.ShowModal(settingsPanel);
     }
 
     /// <summary>
     /// "实验性功能"统一入口：第一次打开（cfg.ExperimentalFeaturesUnlocked 还是 false）先弹
-    /// ExperimentalGateWindow 强制等待 10 秒确认；确认过一次之后该标记会持久化保存，
+    /// ExperimentalGateWindow 强制等待 5 秒确认；确认过一次之后该标记会持久化保存，
     /// 后续再点直接打开 ExperimentalFeaturesWindow，不需要重复罚站。
     /// 用户在网关窗口点"取消"或者直接关掉窗口（Confirmed 仍为 false）时，什么都不做、
     /// 也不会污染 ExperimentalFeaturesUnlocked，下次点击还是会重新走一遍网关。
@@ -2806,7 +2861,7 @@ public partial class SettingsPage : UserControl
             (BackdropMaterialCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "Mica", out var parsed)
             ? parsed : Win11EffectsService.BackdropMaterial.Mica;
         Win11EffectsService.SetEnabled(Win11EffectsCheck.IsChecked == true, material);
-        ThemeService.ApplyWindowTransparency(WindowTransparencyCheck.IsChecked == true, (int)WindowOpacitySlider.Value);
+        ThemeService.ApplyWindowTransparency(WindowTransparencyCheck.IsChecked == true, 100 - (int)WindowOpacitySlider.Value);
         ThemeService.ApplyGlobalWindowTransparency(GlobalWindowTransparencyCheck.IsChecked == true, (int)GlobalWindowOpacitySlider.Value);
         // ApplyWindowTransparency 会触发一次全局背景刷新；设置页若有尚未保存的磨砂度预览，
         // 这里必须用滑块当前值再覆盖回来，避免切换 Mica/Acrylic/透明开关时磨砂度瞬间跳回旧配置。
@@ -2820,17 +2875,20 @@ public partial class SettingsPage : UserControl
     private void CustomBackgroundFrostSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (CustomBackgroundFrostValueText == null) return;
-        var percent = Math.Clamp((int)e.NewValue, 25, 100);
+        var percent = Math.Clamp((int)e.NewValue, 0, 100);
         CustomBackgroundFrostValueText.Text = $"{percent}%";
         if (_suppressDirtyTracking) return;
         _owner.PreviewCustomBackgroundFrost(percent);
     }
 
-    /// <summary>透明度滑块拖动时只更新旁边的百分比文字，实际生效同样要等点"保存设置"。</summary>
+    /// <summary>实时预览面板透明度，配置仍按不透明度保存。</summary>
     private void WindowOpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (WindowOpacityValueText == null) return;
         WindowOpacityValueText.Text = $"{(int)e.NewValue}%";
+        if (_suppressDirtyTracking) return;
+        ThemeService.ApplyWindowTransparency(WindowTransparencyCheck.IsChecked == true, 100 - (int)e.NewValue);
+        _owner.PreviewCustomBackgroundFrost((int)CustomBackgroundFrostSlider.Value);
     }
 
     /// <summary>亮度滑块拖动时立即预览效果（跟面板/整窗透明度滑块的即时预览体验一致），
@@ -3022,6 +3080,7 @@ public partial class SettingsPage : UserControl
         AccentRText.Text = ((int)AccentRSlider.Value).ToString();
         AccentGText.Text = ((int)AccentGSlider.Value).ToString();
         AccentBText.Text = ((int)AccentBSlider.Value).ToString();
+        if (AccentSpectrum != null) AccentSpectrum.SelectedColor = color;
     }
 
     private void SetAccentPickerColor(System.Windows.Media.Color color)
@@ -3037,6 +3096,7 @@ public partial class SettingsPage : UserControl
             AccentGText.Text = color.G.ToString();
             AccentBText.Text = color.B.ToString();
             AccentPickerPreview.Background = new System.Windows.Media.SolidColorBrush(color);
+            if (AccentSpectrum != null) AccentSpectrum.SelectedColor = color;
         }
         finally { _suppressAccentPickerSync = false; }
     }
@@ -3057,7 +3117,7 @@ public partial class SettingsPage : UserControl
         }
         catch
         {
-            MessageBoxDialog.ShowWarning("颜色格式无效，请填写例如 #4C9AFF。", "输入有误");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_0d4240c4083af81b", "颜色格式无效，请填写例如 #4C9AFF。"), XCL2.App.Services.Loc.T("Str_Cs_Invalid_Input", "输入有误"));
         }
     }
 
@@ -3080,7 +3140,7 @@ public partial class SettingsPage : UserControl
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = "图片、GIF 或视频|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.mp4;*.wmv;*.webm;*.avi",
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_ff19eda18db1ef47", "图片、GIF 或视频|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.mp4;*.wmv;*.webm;*.avi"),
             Multiselect = true
         };
         FilePickerExperience.Prepare(dialog, "settings-background");
@@ -3088,8 +3148,8 @@ public partial class SettingsPage : UserControl
         FilePickerExperience.Remember(dialog, "settings-background");
         if (dialog.FileNames.Any(p => new[] { ".gif", ".mp4", ".wmv", ".webm", ".avi" }.Contains(Path.GetExtension(p).ToLowerInvariant())) &&
             !MessageBoxDialog.ShowConfirm(
-                "GIF 动图和视频背景属于实验性功能，可能不稳定，也会增加启动器内存占用。一般不建议启用它。是否启动？",
-                "实验性功能")) return;
+                XCL2.App.Services.Loc.T("Str_Legacy_9450494ebe119312", "GIF 动图和视频背景属于实验性功能，可能不稳定，也会增加启动器内存占用。一般不建议启用它。是否启动？"),
+                XCL2.App.Services.Loc.T("Str_Nav_Experimental", "实验性功能"))) return;
 
         var cfg = _owner.ConfigService.Config;
         var dir = Path.Combine(App.DataDir, "backgrounds");
@@ -3109,7 +3169,7 @@ public partial class SettingsPage : UserControl
                 // 多选一次导入好几张时序号也能保证互不重名。
                 var ext = Path.GetExtension(sourceFile).ToLowerInvariant();
                 if (ext is not ".png" and not ".jpg" and not ".jpeg" and not ".bmp" and not ".gif" and not ".mp4" and not ".wmv" and not ".webm" and not ".avi")
-                    throw new InvalidOperationException("不支持的图片或视频文件格式。");
+                    throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_c6a8ce307a799b54", "不支持的图片或视频文件格式。"));
                 copiedPath = Path.Combine(dir, $"custom-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{imported.Count}{ext}");
                 File.Copy(sourceFile, copiedPath, overwrite: false);
 
@@ -3117,7 +3177,7 @@ public partial class SettingsPage : UserControl
                 // 真正能套到窗口上才算导入成功，否则用户会遇到"列表里躺着一条永远显示不出来
                 // 的候选，轮到它那天背景就空了"这种莫名其妙的状态。
                 if (!ApplyBackgroundImage(copiedPath))
-                    throw new InvalidOperationException("图片无法被 WPF 解码或无法应用到主窗口。");
+                    throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_49c88c47ace4aab1", "图片无法被 WPF 解码或无法应用到主窗口。"));
 
                 imported.Add(copiedPath);
             }
@@ -3138,7 +3198,7 @@ public partial class SettingsPage : UserControl
             // 视觉上跟用户的预期一致：刚导完看到的就是刚导进来的图。
             cfg.CustomBackgroundImagePath = imported[^1];
             cfg.CustomBackgroundDeselected = false;
-            cfg.CustomBackgroundFrostPercent = Math.Clamp((int)CustomBackgroundFrostSlider.Value, 25, 100);
+            cfg.CustomBackgroundFrostPercent = Math.Clamp((int)CustomBackgroundFrostSlider.Value, 0, 100);
             _owner.PreviewCustomBackgroundFrost(cfg.CustomBackgroundFrostPercent);
 
             AppearanceRotationService.NormalizeBackgroundCandidates(cfg);
@@ -3148,11 +3208,11 @@ public partial class SettingsPage : UserControl
         }
 
         if (failed.Count == 0)
-            ToastService.ShowSuccess($"已导入 {imported.Count} 张背景图片");
+            ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_28964c2ca60399e5", "已导入 {0} 张背景图片", (imported.Count)));
         else if (imported.Count > 0)
-            MessageBoxDialog.ShowWarning($"已导入 {imported.Count} 张，另有 {failed.Count} 张失败：\n" + string.Join("\n", failed), "背景图片");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_46c64a66e32cfea5", "已导入 {0} 张，另有 {1} 张失败：\n{2}", (imported.Count), (failed.Count), (string.Join("\n", failed))), XCL2.App.Services.Loc.T("Str_Legacy_ab17444e546816a0", "背景图片"));
         else
-            MessageBoxDialog.ShowError("导入背景图片失败：\n" + string.Join("\n", failed), "背景图片");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_6478c07e2a271927", "导入背景图片失败：\n{0}", (string.Join("\n", failed))), XCL2.App.Services.Loc.T("Str_Legacy_ab17444e546816a0", "背景图片"));
     }
 
     /// <summary>把列表里当前选中的那一张从候选池移除，并删掉启动器复制的那份副本
@@ -3161,7 +3221,7 @@ public partial class SettingsPage : UserControl
     {
         if (CustomBackgroundCandidateList.SelectedItem is not ListBoxItem { Tag: string path })
         {
-            MessageBoxDialog.ShowInfo("请先在列表里选中要移除的那一张背景图片。", "提示");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_464c886948334b84", "请先在列表里选中要移除的那一张背景图片。"), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
             return;
         }
 
@@ -3175,7 +3235,7 @@ public partial class SettingsPage : UserControl
         try { File.Delete(path); } catch { }
 
         ApplyResolvedBackground();
-        ToastService.ShowSuccess("已移除这一张背景图片");
+        ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_90e2a439c6980b72", "已移除这一张背景图片"));
     }
 
     /// <summary>清空整个候选池，恢复成"没有背景图片"的样子。</summary>
@@ -3184,7 +3244,7 @@ public partial class SettingsPage : UserControl
         var cfg = _owner.ConfigService.Config;
         if (cfg.CustomBackgroundImageCandidates.Count == 0 && string.IsNullOrWhiteSpace(cfg.CustomBackgroundImagePath))
         {
-            ToastService.ShowInfo("当前没有任何背景图片");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_484e7338bef216ef", "当前没有任何背景图片"));
             return;
         }
 
@@ -3199,7 +3259,7 @@ public partial class SettingsPage : UserControl
         cfg.BackgroundRotationIndex = 0;
 
         ApplyResolvedBackground();
-        ToastService.ShowSuccess("窗口背景已清除");
+        ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_2df47e0d73b9d913", "窗口背景已清除"));
     }
 
     /// <summary>三个新按钮（重命名/打开位置/预览）共用的"取当前选中的候选图片路径"，
@@ -3207,7 +3267,7 @@ public partial class SettingsPage : UserControl
     private string? TryGetSelectedBackgroundPath()
     {
         if (CustomBackgroundCandidateList.SelectedItem is ListBoxItem { Tag: string path }) return path;
-        MessageBoxDialog.ShowInfo("请先在列表里选中一张背景图片。", "提示");
+        MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_b701641ae8b9d7d9", "请先在列表里选中一张背景图片。"), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
         return null;
     }
 
@@ -3225,7 +3285,7 @@ public partial class SettingsPage : UserControl
             isNameTaken: candidate =>
                 !string.Equals(candidate, nameWithoutExt, StringComparison.OrdinalIgnoreCase) &&
                 File.Exists(Path.Combine(dir, candidate + ext)),
-            title: "重命名背景图片");
+            title: XCL2.App.Services.Loc.T("Str_Legacy_1e409b47111bad2a", "重命名背景图片"));
 
         if (OverlayDialogService.ShowModal(dlg) != true) return;
 
@@ -3233,7 +3293,7 @@ public partial class SettingsPage : UserControl
         var newNameRaw = dlg.NewName;
         if (newNameRaw.IndexOfAny(invalidChars) >= 0)
         {
-            MessageBoxDialog.ShowWarning("文件名不能包含 \\ / : * ? \" < > | 这些字符。", "重命名失败");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_bb55b7a12dcbfaea", "文件名不能包含 \\ / : * ? \" < > | 这些字符。"), XCL2.App.Services.Loc.T("Str_Legacy_b4b3e1e4e5bacf75", "重命名失败"));
             return;
         }
 
@@ -3254,13 +3314,13 @@ public partial class SettingsPage : UserControl
 
             _owner.ConfigService.Save();
             RunWithoutDirtyTracking(RefreshBackgroundCandidateUi);
-            ToastService.ShowSuccess("已重命名");
+            ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_246823a22a10ae39", "已重命名"));
         }
         catch (Exception ex)
         {
             // 最常见的失败原因：文件此刻正被某个 BitmapImage 占着（比如它正好是当前背景，
             // 缓存策略是 OnDemand 而不是 OnLoad）。不强行处理，只是如实告诉用户重试。
-            MessageBoxDialog.ShowError($"重命名失败：{ex.Message}", "背景图片");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_074ad6cd49b795bb", "重命名失败：{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Legacy_ab17444e546816a0", "背景图片"));
         }
     }
 
@@ -3271,20 +3331,18 @@ public partial class SettingsPage : UserControl
 
         if (!File.Exists(path))
         {
-            MessageBoxDialog.ShowWarning("这张图片的副本文件已经不存在了，可能被手动删除过。", "背景图片");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_2c14f43f10d913cb", "这张图片的副本文件已经不存在了，可能被手动删除过。"), XCL2.App.Services.Loc.T("Str_Legacy_ab17444e546816a0", "背景图片"));
             return;
         }
 
         try
         {
-            // /select, 后面必须是完整路径且不能有多余的引号转义问题：Explorer 对该参数
-            // 的解析比较挑剔，直接把整个 "/select,\"path\"" 当一个参数传最稳妥。
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            ShellLocationService.SelectFile(path);
         }
         catch (Exception ex)
         {
             ErrorPresenter.LogTechnicalDetail($"[打开背景图片所在位置失败] {path}\n{ex}");
-            MessageBoxDialog.ShowWarning("无法打开文件资源管理器。", "背景图片");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_06d7da7d0d4831d9", "无法打开文件资源管理器。"), XCL2.App.Services.Loc.T("Str_Legacy_ab17444e546816a0", "背景图片"));
         }
     }
 
@@ -3297,7 +3355,7 @@ public partial class SettingsPage : UserControl
 
         if (!File.Exists(path))
         {
-            MessageBoxDialog.ShowWarning("这张图片的副本文件已经不存在了，可能被手动删除过。", "背景图片");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_2c14f43f10d913cb", "这张图片的副本文件已经不存在了，可能被手动删除过。"), XCL2.App.Services.Loc.T("Str_Legacy_ab17444e546816a0", "背景图片"));
             return;
         }
 
@@ -3318,7 +3376,7 @@ public partial class SettingsPage : UserControl
 
         if (!ApplyBackgroundImage(path))
         {
-            MessageBoxDialog.ShowWarning("这张背景图片已经无法读取，可能文件被删除或损坏了。", "背景图片");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_4e2f02aee2abeb65", "这张背景图片已经无法读取，可能文件被删除或损坏了。"), XCL2.App.Services.Loc.T("Str_Legacy_ab17444e546816a0", "背景图片"));
             return;
         }
 
@@ -3350,7 +3408,7 @@ public partial class SettingsPage : UserControl
         cfg.CustomBackgroundDeselected = true;
         cfg.CustomBackgroundImagePath = null;
         ApplyResolvedBackground();
-        ToastService.ShowInfo("已取消选择，当前不使用背景图片");
+        ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_8698cb12777e416d", "已取消选择，当前不使用背景图片"));
     }
 
     /// <summary>背景轮换模式进入统一设置保存流程；这里只显示对应的附加设置。</summary>
@@ -3396,7 +3454,7 @@ public partial class SettingsPage : UserControl
         if (!BackgroundRotationModeCombo.IsEnabled || ParseRotationMode(BackgroundRotationModeCombo) != AppearanceRotationMode.CustomInterval)
         { SetSettingError(BackgroundRotationIntervalBox, null); OnSettingsEdited(); return; }
         var valid = SettingsInputValidation.TryNumber(BackgroundRotationIntervalBox.Text, 1, int.MaxValue, true, out _);
-        SetSettingError(BackgroundRotationIntervalBox, valid ? null : "请输入大于 0 的整数分钟。");
+        SetSettingError(BackgroundRotationIntervalBox, valid ? null : XCL2.App.Services.Loc.T("Str_Legacy_ab46921a87105de2", "请输入大于 0 的整数分钟。"));
         if (!valid) NotifySettingErrors(focusFirst: false);
         OnSettingsEdited();
     }
@@ -3407,7 +3465,7 @@ public partial class SettingsPage : UserControl
         if (!BackgroundRotationModeCombo.IsEnabled || ParseRotationMode(BackgroundRotationModeCombo) != AppearanceRotationMode.FixedTime)
         { SetSettingError(BackgroundRotationFixedTimeBox, null); OnSettingsEdited(); return; }
         var valid = SettingsInputValidation.TryClock(BackgroundRotationFixedTimeBox.Text, out _);
-        SetSettingError(BackgroundRotationFixedTimeBox, valid ? null : "请输入 24 小时时刻，例如 08:30 或 23:59。");
+        SetSettingError(BackgroundRotationFixedTimeBox, valid ? null : XCL2.App.Services.Loc.T("Str_Legacy_6e2e3772fc985efe", "请输入 24 小时时刻，例如 08:30 或 23:59。"));
         if (!valid) NotifySettingErrors(focusFirst: false);
         OnSettingsEdited();
     }
@@ -3449,21 +3507,21 @@ public partial class SettingsPage : UserControl
         BackgroundRotationFixedTimePanel.IsEnabled = canRotate;
         BackgroundRotationHintText.Text = candidates.Count switch
         {
-            0 => "还没有导入任何背景图片/视频。导入后可以选择固定用某一个，或者按时间自动轮换。",
-            1 => "只有一个背景（图片或视频），会直接使用它；再导入至少一个之后，自动轮换才有意义。",
+            0 => XCL2.App.Services.Loc.T("Str_Legacy_feb74fcd3b73ef18", "还没有导入任何背景图片/视频。导入后可以选择固定用某一个，或者按时间自动轮换。"),
+            1 => XCL2.App.Services.Loc.T("Str_Legacy_e80c8e8decb46d1c", "只有一个背景（图片或视频），会直接使用它；再导入至少一个之后，自动轮换才有意义。"),
             _ => ParseRotationMode(BackgroundRotationModeCombo) switch
             {
                 AppearanceRotationMode.Daily =>
-                    $"共 {candidates.Count} 个，每天按列表顺序自动换下一个（跨过零点时自动生效，不用重启启动器）。",
+                    XCL2.App.Services.Loc.F("Str_Legacy_ca19e2687ea5e555", "共 {0} 个，每天按列表顺序自动换下一个（跨过零点时自动生效，不用重启启动器）。", (candidates.Count)),
                 AppearanceRotationMode.Minutely =>
-                    $"共 {candidates.Count} 个，每隔 1 分钟自动换下一个。",
+                    XCL2.App.Services.Loc.F("Str_Legacy_cd0ca5f38c2f2d4e", "共 {0} 个，每隔 1 分钟自动换下一个。", (candidates.Count)),
                 AppearanceRotationMode.Hourly =>
-                    $"共 {candidates.Count} 个，每隔 1 小时自动换下一个。",
+                    XCL2.App.Services.Loc.F("Str_Legacy_0e64e0bd929543fe", "共 {0} 个，每隔 1 小时自动换下一个。", (candidates.Count)),
                 AppearanceRotationMode.CustomInterval =>
-                    $"共 {candidates.Count} 个，每隔 {Math.Max(1, cfg.BackgroundRotationIntervalMinutes)} 分钟自动换下一个。",
+                    XCL2.App.Services.Loc.F("Str_Legacy_c0208c4e17039112", "共 {0} 个，每隔 {1} 分钟自动换下一个。", (candidates.Count), (Math.Max(1, cfg.BackgroundRotationIntervalMinutes))),
                 AppearanceRotationMode.FixedTime =>
-                    $"共 {candidates.Count} 个，每天 {(string.IsNullOrWhiteSpace(cfg.BackgroundRotationFixedTime) ? "00:00" : cfg.BackgroundRotationFixedTime)} 自动换下一个。",
-                _ => $"共 {candidates.Count} 个，固定使用列表里选中的那一个。"
+                    XCL2.App.Services.Loc.F("Str_Legacy_e0ecb55fd654e94b", "共 {0} 个，每天 {1} 自动换下一个。", (candidates.Count), ((string.IsNullOrWhiteSpace(cfg.BackgroundRotationFixedTime) ? "00:00" : cfg.BackgroundRotationFixedTime))),
+                _ => XCL2.App.Services.Loc.F("Str_Legacy_7083b0de5c454bde", "共 {0} 个，固定使用列表里选中的那一个。", (candidates.Count))
             }
         };
         RefreshBackgroundRotationExtraPanels();
@@ -3476,8 +3534,8 @@ public partial class SettingsPage : UserControl
         if (!_backgroundOptionControlsInitialized)
             RunWithoutDirtyTracking(() => CustomBackgroundVideoSoundCheck.IsChecked = cfg.CustomBackgroundVideoSoundEnabled);
         CustomBackgroundVideoSoundCheck.ToolTip = isCurrentVideo
-            ? "开启后视频壁纸会带上它自己的原始音轨播放；关闭则跟以前一样静音循环播放。"
-            : "当前背景不是视频文件，该开关暂时用不上；选中一个视频壁纸后即可开启声音。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_16cf7cd000773445", "开启后视频壁纸会带上它自己的原始音轨播放；关闭则跟以前一样静音循环播放。")
+            : XCL2.App.Services.Loc.T("Str_Legacy_dcbb61ad3642edb4", "当前背景不是视频文件，该开关暂时用不上；选中一个视频壁纸后即可开启声音。");
 
         // 缩放方式下拉框同理：先按当前配置选中对应项，再决定是否可用。
         if (!_backgroundOptionControlsInitialized)
@@ -3585,18 +3643,18 @@ public partial class SettingsPage : UserControl
         var mode = ParseRotationMode(UiSkinRotationModeCombo);
         // 固定模式只能选一个颜色，仍允许先切到轮换模式、再选第二个候选。
         UiSkinRotationModeCombo.IsEnabled = true;
-        UiSkinCandidateLabel.Text = mode == AppearanceRotationMode.Fixed ? "固定配色" : "参与轮换的配色";
+        UiSkinCandidateLabel.Text = mode == AppearanceRotationMode.Fixed ? XCL2.App.Services.Loc.T("Str_Legacy_fadfba968f880107", "固定配色") : XCL2.App.Services.Loc.T("Str_Legacy_6be995ed50ca8bc5", "参与轮换的配色");
         UiSkinCandidateList.ToolTip = mode == AppearanceRotationMode.Fixed
-            ? "固定模式只使用一个颜色；选择新颜色会自动取消上一个。"
-            : "点击可多选；至少两个配色才会每天轮换。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_b315f9f5c3492f39", "固定模式只使用一个颜色；选择新颜色会自动取消上一个。")
+            : XCL2.App.Services.Loc.T("Str_Legacy_c219b1336e6dbe07", "点击可多选；至少两个配色才会每天轮换。");
         UiSkinRotationHintText.Text = candidates.Count switch
         {
-            _ when mode == AppearanceRotationMode.Fixed => "固定模式只使用一个配色，选择新颜色会自动取消上一个；切换到“每天自动轮换”可多选。",
-            0 => "还没有选择参与轮换的配色。至少选择两个后才会开始每天轮换。",
-            1 => "只选择了一个配色，还不会轮换；再选择一个即可开始每天轮换。",
+            _ when mode == AppearanceRotationMode.Fixed => XCL2.App.Services.Loc.T("Str_Legacy_84dc9b7e5d5faddd", "固定模式只使用一个配色，选择新颜色会自动取消上一个；切换到“每天自动轮换”可多选。"),
+            0 => XCL2.App.Services.Loc.T("Str_Legacy_b15498bb3052e07c", "还没有选择参与轮换的配色。至少选择两个后才会开始每天轮换。"),
+            1 => XCL2.App.Services.Loc.T("Str_Legacy_3ec606bb24afa0e5", "只选择了一个配色，还不会轮换；再选择一个即可开始每天轮换。"),
             _ when mode == AppearanceRotationMode.Daily =>
-                $"共 {candidates.Count} 个配色，每天按列表顺序自动换下一个。只换色系，不影响深浅色（深浅由下面的“自动循环 / 跟随系统”决定）。",
-            _ => $"已勾选 {candidates.Count} 个候选配色，但当前是“固定”模式，暂时不会自动切换。"
+                XCL2.App.Services.Loc.F("Str_Legacy_e9b17da9f45c789d", "共 {0} 个配色，每天按列表顺序自动换下一个。只换色系，不影响深浅色（深浅由下面的“自动循环 / 跟随系统”决定）。", (candidates.Count)),
+            _ => XCL2.App.Services.Loc.F("Str_Legacy_8fac2fcd1232a71c", "已勾选 {0} 个候选配色，但当前是“固定”模式，暂时不会自动切换。", (candidates.Count))
         };
     }
 
@@ -3631,9 +3689,7 @@ public partial class SettingsPage : UserControl
     private void WinUi3DesignCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (!_suppressDirtyTracking && WinUi3DesignCheck.IsChecked == true)
-            MessageBoxDialog.ShowInfo("WinUI 3 新设计点击「保存设置」后立即生效，不需要重启启动器：" +
-                "窗口圆角在 Windows 11 (22000+) 上生效，Windows 10 上会静默跳过；界面字体切换为 Segoe UI Variable，" +
-                "在任意受支持的 Windows 版本上都会立即看到变化。", "提示");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_20b15d8810866b23", "WinUI 3 新设计点击「保存设置」后立即生效，不需要重启启动器：窗口圆角在 Windows 11 (22000+) 上生效，Windows 10 上会静默跳过；界面字体切换为 Segoe UI Variable，在任意受支持的 Windows 版本上都会立即看到变化。"), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
     }
 
     /// <summary>
@@ -3753,8 +3809,8 @@ public partial class SettingsPage : UserControl
                 Name = $"Animation_{kind}_Intensity", Width = 220, Minimum = 0, Maximum = kind == AnimationKind.Transparency ? 70 : 100,
                 TickFrequency = 5, IsSnapToTickEnabled = true, IsMoveToPointEnabled = true,
                 Value = option.IntensityPercent, Tag = kind, ToolTip = kind == AnimationKind.Transparency
-                    ? "触屏按键窗口与下拉菜单从此不透明度渐入至 100%。范围 0%～70%，默认关闭，开启初值 30%；遵循动画总开关与减少动态效果。"
-                    : $"{label}强度（0% 等同关闭）"
+                    ? XCL2.App.Services.Loc.T("Str_Legacy_ebd3492758062d41", "触屏按键窗口与下拉菜单从此不透明度渐入至 100%。范围 0%～70%，默认关闭，开启初值 30%；遵循动画总开关与减少动态效果。")
+                    : XCL2.App.Services.Loc.F("Str_Legacy_452fce8c391d91d0", "{0}强度（0% 等同关闭）", (label))
             };
             var value = new TextBlock
             {
@@ -3862,7 +3918,7 @@ public partial class SettingsPage : UserControl
         PreviewAnimationSettings();
         OnSettingsEdited();
         if (showTip)
-            ToastService.ShowInfo("这会降低 CPU 以及内存的占用，但是可能会变得有视觉污染");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_7404007f73779737", "这会降低 CPU 以及内存的占用，但是可能会变得有视觉污染"));
     }
 
     private void NoAnimationOptimizationCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -3882,12 +3938,7 @@ public partial class SettingsPage : UserControl
 
     private void TouchModeCheck_Checked(object sender, RoutedEventArgs e)
     {
-        if (_suppressDirtyTracking) return;
-        MessageBoxDialog.ShowWarning(
-            "触屏模式目前是实验性功能，靠底层鼠标钩子和虚拟按键悬浮层模拟键鼠输入，"
-            + "在不同设备、不同 Windows 版本上可能出现视角异常、按键无响应、悬浮层不跟随等问题，"
-            + "还没有经过大规模验证。\n\n如果游戏中出现异常，可以随时回到这里关闭该开关，"
-            + "或使用悬浮层右上角的「隐藏」按钮临时穿透触摸。",
-            "实验性功能提示");
+        if (!_suppressDirtyTracking && !TouchUseTerms.Ensure(_owner.ConfigService))
+            TouchModeCheck.IsChecked = false;
     }
 }

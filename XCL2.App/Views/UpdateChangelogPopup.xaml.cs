@@ -16,7 +16,7 @@ public partial class UpdateChangelogPopup : OverlayDialogControl
     {
         InitializeComponent();
         _owner = owner;
-        SubtitleText.Text = $"XCL 已更新到最新版本，以下是版本 {GitHubReleaseNotesService.CurrentVersionString()} 的更新内容：";
+        SubtitleText.Text = XCL2.App.Services.Loc.F("Str_Legacy_3ee1d0bc075176ed", "XCL 已更新到最新版本，以下是版本 {0} 的更新内容：", (GitHubReleaseNotesService.CurrentVersionString()));
         Loaded += async (_, _) => await LoadNotesAsync();
     }
 
@@ -26,13 +26,12 @@ public partial class UpdateChangelogPopup : OverlayDialogControl
         {
             var entry = await GitHubReleaseNotesService.FetchCurrentVersionNotesAsync();
             NotesText.Text = entry == null
-                ? "GitHub 上暂未找到与当前程序版本一致的 Release 说明，可以稍后在「XCL 更新日志」里手动查看。"
+                ? XCL2.App.Services.Loc.T("Str_Legacy_2251af1f085e1f58", "GitHub 上暂未找到与当前程序版本一致的 Release 说明，可以稍后在「XCL 更新日志」里手动查看。")
                 : entry.Body;
         }
         catch (Exception ex)
         {
-            NotesText.Text = "获取更新日志失败（可能是网络问题或 GitHub API 限流）：" + ex.Message +
-                              "\n可以稍后在「XCL 更新日志」面板里重试。";
+            NotesText.Text = XCL2.App.Services.Loc.F("Str_Legacy_6cfbccc4dbb4424f", "获取更新日志失败（可能是网络问题或 GitHub API 限流）：{0}\n可以稍后在「XCL 更新日志」面板里重试。", (ex.Message));
         }
     }
 
@@ -48,7 +47,7 @@ public partial class UpdateChangelogPopup : OverlayDialogControl
         }
         catch
         {
-            MessageBoxDialog.ShowWarning($"没能调起系统浏览器，你可以手动复制该地址打开：\n{url}", "更新日志");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_1036fa382216c6ee", "没能调起系统浏览器，你可以手动复制该地址打开：\n{0}", (url)), XCL2.App.Services.Loc.T("Str_Legacy_245d6a7af55e2a6d", "更新日志"));
         }
     }
 

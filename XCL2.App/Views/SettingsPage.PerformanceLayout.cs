@@ -19,9 +19,9 @@ public partial class SettingsPage
         InitializePerformanceTemplateHelp();
         _performanceClickThroughCheck = new CheckBox
         {
-            Name = "PerformanceOverlayClickThroughCheck", Content = "鼠标穿透悬浮窗",
+            Name = "PerformanceOverlayClickThroughCheck", Content = XCL2.App.Services.Loc.T("Str_Legacy_00f3d4bca3acfc58", "鼠标穿透悬浮窗"),
             Margin = new Thickness(0, 0, 20, 6),
-            ToolTip = "默认关闭，可直接拖动悬浮窗主体或右键设置。开启穿透后才显示右上角小齿轮，点击打开设置，按住拖动可移动位置；其余区域的点击交给后方窗口。"
+            ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_01fd9cbf918b379b", "默认关闭，可直接拖动悬浮窗主体或右键设置。开启穿透后才显示右上角小齿轮，点击打开设置，按住拖动可移动位置；其余区域的点击交给后方窗口。")
         };
         if (PerformanceOverlayTopmostCheck.Parent is Panel options) options.Children.Insert(0, _performanceClickThroughCheck);
         PerformanceTemplateFieldCombo.ItemsSource = PerformanceOverlayTemplateFormatter.Fields;
@@ -92,7 +92,7 @@ public partial class SettingsPage
         var maxAge = TimeSpan.FromMilliseconds(PerformanceOverlaySettings.RefreshMilliseconds(draft) * 2 + 1000);
         if (!PerformanceOverlayService.IsPolling || sample == null || DateTimeOffset.UtcNow - sample.SampledAt > maxAge) sample = null;
         var result = PerformanceOverlayTemplateFormatter.Format(sample, draft);
-        PerformanceTemplatePreviewText.Text = string.IsNullOrWhiteSpace(result.Text) ? "未选择显示内容" : result.Text;
+        PerformanceTemplatePreviewText.Text = string.IsNullOrWhiteSpace(result.Text) ? XCL2.App.Services.Loc.T("Str_Legacy_14a2c1af6255338e", "未选择显示内容") : result.Text;
         PerformanceTemplatePreviewText.ToolTip = result.ToolTip;
         PerformanceTemplateWarningText.Text = result.Warning ?? "";
         PerformanceTemplateWarningText.Visibility = result.Warning == null ? Visibility.Collapsed : Visibility.Visible;
@@ -102,8 +102,8 @@ public partial class SettingsPage
         PerformanceTemplatePreviewFrame.Width = PerformanceOverlaySettings.WindowWidth(draft);
         PerformanceTemplatePreviewText.FontSize = PerformanceOverlaySettings.FontSize(draft);
         PerformanceTemplateSampleText.Text = sample == null
-            ? "暂无有效采样：字段显示“暂不可用”，不填入模拟占用。开启悬浮窗后会显示当前数据。"
-            : $"使用 {sample.SampledAt.LocalDateTime:HH:mm:ss} 的真实采样；预览省略标题与底部状态说明。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_0e3aab09f9b63138", "暂无有效采样：字段显示“暂不可用”，不填入模拟占用。开启悬浮窗后会显示当前数据。")
+            : XCL2.App.Services.Loc.F("Str_Legacy_a539dc7f02a48e70", "使用 {0:HH:mm:ss} 的真实采样；预览省略标题与底部状态说明。", (sample.SampledAt.LocalDateTime));
     }
 
     private void PerformanceSingleLine_Click(object sender, RoutedEventArgs e)
@@ -147,7 +147,7 @@ public partial class SettingsPage
     {
         var start = PerformanceOverlayTemplateBox.SelectionStart;
         var available = PerformanceOverlayTemplateFormatter.MaximumTemplateLength - (PerformanceOverlayTemplateBox.Text.Length - PerformanceOverlayTemplateBox.SelectionLength);
-        if (field.Placeholder.Length > available) { ToastService.ShowInfo("模板最多 4096 个字符，请先删去部分内容。"); return; }
+        if (field.Placeholder.Length > available) { ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_ab6384f203a2c2c0", "模板最多 4096 个字符，请先删去部分内容。")); return; }
         SelectComboByTag(PerformanceOverlayLayoutModeCombo, "Template");
         PerformanceOverlayTemplateBox.SelectedText = field.Placeholder;
         PerformanceOverlayTemplateBox.CaretIndex = Math.Min(start + field.Placeholder.Length, PerformanceOverlayTemplateBox.Text.Length);
@@ -178,17 +178,17 @@ public partial class SettingsPage
         foreach (var help in PerformanceTemplateEditorPanel.Children.OfType<TextBlock>())
         {
             if (!help.Text.StartsWith("字段自带名称", StringComparison.Ordinal)) continue;
-            help.Text = "可以直接输入自己的文字；输入或插入字段会启用自定义模板。普通字段带名称与单位，带 _value 的字段只显示数值和单位，可自行写名称。未勾选的项目留空；未知字段按原文保留并提示。用 {{ 和 }} 显示花括号，不执行表达式。";
+            help.Text = XCL2.App.Services.Loc.T("Str_Legacy_2cc68ff602861309", "可以直接输入自己的文字；输入或插入字段会启用自定义模板。普通字段带名称与单位，带 _value 的字段只显示数值和单位，可自行写名称。未勾选的项目留空；未知字段按原文保留并提示。用 {{ 和 }} 显示花括号，不执行表达式。");
         }
         var content = new StackPanel();
         var example = new TextBlock
         {
-            Text = "例如：我的电脑 · CPU {system_cpu_value}\n内存 {memory_used_value} / {memory_total_value}\n字段内容来自实际采样；关闭的项目不会因插入字段而开启。",
+            Text = XCL2.App.Services.Loc.T("Str_Legacy_a113c6b4d4133655", "例如：我的电脑 · CPU {system_cpu_value}\n内存 {memory_used_value} / {memory_total_value}\n字段内容来自实际采样；关闭的项目不会因插入字段而开启。"),
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 8)
         };
         example.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         content.Children.Add(example);
-        var search = new TextBox { Margin = new Thickness(0, 0, 0, 8), ToolTip = "搜索字段名称或说明", MaxLength = 80 };
+        var search = new TextBox { Margin = new Thickness(0, 0, 0, 8), ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_5309f9d441ca10fe", "搜索字段名称或说明"), MaxLength = 80 };
         InputExperienceService.SetIsAuxiliary(search, true);
         content.Children.Add(search);
         var fieldList = new StackPanel();
@@ -205,19 +205,19 @@ public partial class SettingsPage
                     Content = new TextBlock { Text = field.Label, TextWrapping = TextWrapping.Wrap },
                     HorizontalContentAlignment = HorizontalAlignment.Left,
                     Padding = new Thickness(8, 5, 8, 5), Margin = new Thickness(0, 0, 0, 4),
-                    ToolTip = "在模板光标处插入 " + field.Placeholder
+                    ToolTip = XCL2.App.Services.Loc.F("Str_Legacy_d6952109e8c26a11", "在模板光标处插入 {0}", (field.Placeholder))
                 };
                 insert.SetResourceReference(StyleProperty, "SecondaryButton");
                 insert.Click += (_, _) => InsertPerformanceField(field);
                 fieldList.Children.Add(insert);
             }
-            if (fieldList.Children.Count == 0) fieldList.Children.Add(new TextBlock { Text = "没有匹配的字段。" });
+            if (fieldList.Children.Count == 0) fieldList.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_b8f90291eb7a5895", "没有匹配的字段。") });
         }
         search.TextChanged += (_, e) => { RefreshHelp(); e.Handled = true; };
         RefreshHelp();
         PerformanceTemplateEditorPanel.Children.Add(new Expander
         {
-            Header = "字段帮助 · 搜索并点击插入", Content = content, Margin = new Thickness(0, 0, 0, 12)
+            Header = XCL2.App.Services.Loc.T("Str_Legacy_dc705db603617888", "字段帮助 · 搜索并点击插入"), Content = content, Margin = new Thickness(0, 0, 0, 12)
         });
     }
 }

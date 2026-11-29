@@ -65,7 +65,7 @@ public partial class MicrosoftLoginWindow : OverlayDialogControl
         if (query.TryGetValue("error", out var error) && !string.IsNullOrEmpty(error))
         {
             query.TryGetValue("error_description", out var desc);
-            Settle(null, new AuthStepException("获取登录令牌", desc ?? error));
+            Settle(null, new AuthStepException(XCL2.App.Services.Loc.T("Str_Legacy_ac9aa701dc81083a", "获取登录令牌"), desc ?? error));
             return;
         }
 

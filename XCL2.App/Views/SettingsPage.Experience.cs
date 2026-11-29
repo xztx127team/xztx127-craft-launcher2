@@ -19,7 +19,7 @@ public partial class SettingsPage
     private void InitializeExperienceSettings(AppConfig cfg)
     {
         var section = new StackPanel();
-        var note = new TextBlock { Text = "低频功能在对应页面菜单中使用；这里仅设置行为。新设置遵循本页的保存、自动保存与撤销规则。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), FontSize = 12 };
+        var note = new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_c6395e42a2f6dd5e", "低频功能在对应页面菜单中使用；这里仅设置行为。新设置遵循本页的保存、自动保存与撤销规则。"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), FontSize = 12 };
         note.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         section.Children.Add(note);
         var properties = typeof(AppConfig).GetProperties(BindingFlags.Public | BindingFlags.Instance)
@@ -32,18 +32,21 @@ public partial class SettingsPage
             foreach (var (property, preference) in group)
             {
                 var attribute = preference!;
+                var label = ExperienceText(property, ExperiencePreferenceTextPart.Label, attribute.Label);
+                var descriptionText = ExperienceText(property, ExperiencePreferenceTextPart.Description, attribute.Description);
+                var unit = ExperienceText(property, ExperiencePreferenceTextPart.Unit, attribute.Unit);
                 var control = CreateExperienceControl(property, attribute, property.GetValue(cfg));
                 control.Name = "Experience_" + property.Name;
-                control.ToolTip = attribute.Description.Length == 0 ? attribute.Label : attribute.Description;
+                control.ToolTip = descriptionText.Length == 0 ? label : descriptionText;
                 if (control is CheckBox) body.Children.Add(control);
                 else
                 {
-                    body.Children.Add(new TextBlock { Text = attribute.Label + (attribute.Unit.Length == 0 ? "" : $"（{attribute.Unit}）"), Margin = new Thickness(0, 0, 0, 4), TextWrapping = TextWrapping.Wrap });
+                    body.Children.Add(new TextBlock { Text = unit.Length == 0 ? label : Loc.F("Str_Experience_LabelWithUnit", "{0}（{1}）", label, unit), Margin = new Thickness(0, 0, 0, 4), TextWrapping = TextWrapping.Wrap });
                     body.Children.Add(control);
                 }
                 if (attribute.Description.Length > 0)
                 {
-                    var description = new TextBlock { Text = attribute.Description, TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 0, 0, 10) };
+                    var description = new TextBlock { Text = descriptionText, TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 0, 0, 10) };
                     description.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
                     body.Children.Add(description);
                 }
@@ -58,9 +61,16 @@ public partial class SettingsPage
                     precise.Unchecked += (_, _) => RefreshPreciseSliderEditors(validateDraft: true);
                 }
             }
-            section.Children.Add(new Expander { Header = group.Key, IsExpanded = false, Content = body, Margin = new Thickness(0, 0, 0, 8) });
+            var groupProperty = group.First().Property;
+            section.Children.Add(new Expander
+            {
+                Name = "ExperienceGroup_" + ExperiencePreferenceTextCatalog.KeyFor(groupProperty.Name, ExperiencePreferenceTextPart.Group),
+                Tag = group.Key, // Source identity is never replaced by its translated display label.
+                Header = ExperienceText(groupProperty, ExperiencePreferenceTextPart.Group, group.Key),
+                IsExpanded = false, Content = body, Margin = new Thickness(0, 0, 0, 8)
+            });
         }
-        var clear = new Button { Content = "清除文件选择目录记录", HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 4, 0, 0) };
+        var clear = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_c612df71543c1558", "清除文件选择目录记录"), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 4, 0, 0) };
         clear.Click += (_, _) =>
         {
             FilePickerExperience.Clear();
@@ -69,11 +79,11 @@ public partial class SettingsPage
                 var original = JsonSerializer.Deserialize<AppConfig>(_preAutoSaveSnapshotJson);
                 if (original != null) { original.Ux50PickerDirectories?.Clear(); _preAutoSaveSnapshotJson = JsonSerializer.Serialize(original); }
             }
-            clear.Content = "目录记录已清除";
+            clear.Content = XCL2.App.Services.Loc.T("Str_Legacy_2e058b3daee8cbf0", "目录记录已清除");
         };
         section.Children.Add(clear);
-        var groupRoot = new Expander { Name = "ExperienceDetailsGroup", Header = "体验细节", IsExpanded = false, Content = section, Margin = new Thickness(0, 0, 0, 16) };
-        var help = new MenuItem { Header = "设置离线帮助" };
+        var groupRoot = new Expander { Name = "ExperienceDetailsGroup", Header = XCL2.App.Services.Loc.T("Str_Legacy_f4f45026507244f8", "体验细节"), IsExpanded = false, Content = section, Margin = new Thickness(0, 0, 0, 16) };
+        var help = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_04f1e6c83f39bbfc", "设置离线帮助") };
         help.Click += (_, _) => OfflineHelpService.Show("settings");
         groupRoot.ContextMenu = new ContextMenu();
         groupRoot.ContextMenu.Items.Add(help);
@@ -90,13 +100,16 @@ public partial class SettingsPage
 
     private static bool IsExperienceType(Type type) => type == typeof(bool) || type == typeof(int) || type == typeof(double) || type == typeof(string) || type.IsEnum;
 
+    private static string ExperienceText(PropertyInfo property, ExperiencePreferenceTextPart part, string source)
+        => source.Length == 0 ? "" : Loc.T(ExperiencePreferenceTextCatalog.KeyFor(property.Name, part), source);
+
     private static FrameworkElement CreateExperienceControl(PropertyInfo property, ExperiencePreferenceAttribute preference, object? value)
     {
-        if (property.PropertyType == typeof(bool)) return new CheckBox { Content = preference.Label, IsChecked = value is true, Margin = new Thickness(0, 0, 0, 8) };
+        if (property.PropertyType == typeof(bool)) return new CheckBox { Content = ExperienceText(property, ExperiencePreferenceTextPart.Label, preference.Label), IsChecked = value is true, Margin = new Thickness(0, 0, 0, 8) };
         if (property.PropertyType.IsEnum)
         {
             var combo = new ComboBox { MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 180, Margin = new Thickness(0, 0, 0, 10) };
-            foreach (var option in Enum.GetValues(property.PropertyType)) combo.Items.Add(new ComboBoxItem { Content = ExperienceEnumLabel(option), Tag = option });
+            foreach (var option in Enum.GetValues(property.PropertyType)) combo.Items.Add(new ComboBoxItem { Content = ExperienceEnumLabel(property, option), Tag = option });
             combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, value));
             return combo;
         }
@@ -119,10 +132,12 @@ public partial class SettingsPage
         return text;
     }
 
-    private static string ExperienceEnumLabel(object option)
+    private static string ExperienceEnumLabel(PropertyInfo property, object option)
     {
-        var member = option.GetType().GetMember(option.ToString() ?? "").FirstOrDefault();
-        return member?.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()?.Description ?? option.ToString() ?? "";
+        var memberName = Enum.GetName(option.GetType(), option) ?? option.ToString() ?? "";
+        var member = option.GetType().GetMember(memberName).FirstOrDefault();
+        var source = member?.GetCustomAttribute<System.ComponentModel.DescriptionAttribute>()?.Description ?? memberName;
+        return Loc.T(ExperiencePreferenceTextCatalog.EnumKeyFor(property.Name, memberName), source);
     }
 
     private bool TryReadExperienceValue(ExperienceEditor editor, out object? value)
@@ -169,12 +184,22 @@ public partial class SettingsPage
         foreach (var editor in _experienceEditors)
         {
             if (!IsExperienceEditorActive(editor) || TryReadExperienceValue(editor, out _)) { SetSettingError(editor.Control, null); continue; }
-            var expected = editor.Property.PropertyType == typeof(string)
-                ? (editor.Property.Name == nameof(AppConfig.LauncherCloseShortcut) ? "请点击输入框录入有效组合键，或按 Backspace 清除。"
-                    : editor.Property.Name is "Ux50DownloadQuietStart" or "Ux50DownloadQuietEnd" ? "请输入 24 小时时刻，例如 8:30 或 08:30。" : "文字长度不能超过 1024 个字符。")
-                : "请输入有效值" + (double.IsNaN(editor.Preference.Minimum) ? "" : $"，最小 {editor.Preference.Minimum}")
-                    + (double.IsNaN(editor.Preference.Maximum) ? "" : $"，最大 {editor.Preference.Maximum}") + "。";
-            SetSettingError(editor.Control, $"{editor.Preference.Label}：{expected}");
+            string expected;
+            if (editor.Property.PropertyType == typeof(string))
+                expected = editor.Property.Name == nameof(AppConfig.LauncherCloseShortcut)
+                    ? Loc.T("Str_Experience_ValidationShortcut", "请点击输入框录入有效组合键，或按 Backspace 清除。")
+                    : editor.Property.Name is "Ux50DownloadQuietStart" or "Ux50DownloadQuietEnd"
+                        ? Loc.T("Str_Experience_ValidationTime", "请输入 24 小时时刻，例如 8:30 或 08:30。")
+                        : Loc.T("Str_Experience_ValidationLength", "文字长度不能超过 1024 个字符。");
+            else if (!double.IsNaN(editor.Preference.Minimum) && !double.IsNaN(editor.Preference.Maximum))
+                expected = Loc.F("Str_Legacy_7efa61a68bb69bdc", "请输入 {0}–{1} 之间的有效数值。", editor.Preference.Minimum, editor.Preference.Maximum);
+            else if (!double.IsNaN(editor.Preference.Minimum))
+                expected = Loc.F("Str_Experience_ValidationMinimum", "请输入不小于 {0} 的有效数值。", editor.Preference.Minimum);
+            else if (!double.IsNaN(editor.Preference.Maximum))
+                expected = Loc.F("Str_Experience_ValidationMaximum", "请输入不大于 {0} 的有效数值。", editor.Preference.Maximum);
+            else expected = Loc.T("Str_Experience_ValidationNumber", "请输入有效数值。");
+            var label = ExperienceText(editor.Property, ExperiencePreferenceTextPart.Label, editor.Preference.Label);
+            SetSettingError(editor.Control, Loc.F("Str_Experience_ValidationLabel", "{0}：{1}", label, expected));
             valid = false;
         }
         return ValidateMemoryInputs() && valid;
@@ -235,7 +260,7 @@ public partial class SettingsPage
             var row = new Grid { Margin = margin, HorizontalAlignment = HorizontalAlignment.Left };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var editor = new TextBox { Width = 76, Padding = new Thickness(5, 3, 5, 3), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Text = slider.Value.ToString("0.###", CultureInfo.CurrentCulture), Visibility = _owner.ConfigService.Config.Ux50InputPreciseSliders ? Visibility.Visible : Visibility.Collapsed, ToolTip = $"范围 {slider.Minimum}–{slider.Maximum}；Enter 应用，Esc 撤销本次输入。" };
+            var editor = new TextBox { Width = 76, Padding = new Thickness(5, 3, 5, 3), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Text = slider.Value.ToString("0.###", CultureInfo.CurrentCulture), Visibility = _owner.ConfigService.Config.Ux50InputPreciseSliders ? Visibility.Visible : Visibility.Collapsed, ToolTip = XCL2.App.Services.Loc.F("Str_Legacy_71356e387796080a", "范围 {0}–{1}；Enter 应用，Esc 撤销本次输入。", (slider.Minimum), (slider.Maximum)) };
             InputExperienceService.SetIsAuxiliary(editor, true);
             var syncing = false;
             void Sync() { syncing = true; editor.Text = slider.Value.ToString("0.###", CultureInfo.CurrentCulture); syncing = false; }
@@ -245,7 +270,7 @@ public partial class SettingsPage
                 if (!IsPreciseSettingActive(slider, editor)) { SetSettingError(editor, null); return; }
                 if (!SettingsInputValidation.TryNumber(editor.Text, slider.Minimum, slider.Maximum, false, out var value))
                 {
-                    SetSettingError(editor, $"请输入 {slider.Minimum}–{slider.Maximum} 之间的有效数值。");
+                    SetSettingError(editor, XCL2.App.Services.Loc.F("Str_Legacy_7efa61a68bb69bdc", "请输入 {0}–{1} 之间的有效数值。", (slider.Minimum), (slider.Maximum)));
                     NotifySettingErrors(focusFirst: false);
                     return; // Preserve the invalid draft even after scrolling or focus loss.
                 }

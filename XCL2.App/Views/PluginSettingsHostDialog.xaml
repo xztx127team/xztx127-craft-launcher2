@@ -25,8 +25,8 @@
        点保存也不会报错，只是单纯提示"已保存"——因为它们要么已经是实时落盘，要么本来就
        没有可保存的输入。 -->
   <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-   <Button Content="保存" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Click="Save_Click"/>
-   <Button Content="取消" Click="Close_Click"/>
+   <Button Content="{DynamicResource Str_Common_Save}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0" Click="Save_Click"/>
+   <Button Content="{DynamicResource Str_Lang_Cancel}" Click="Close_Click"/>
   </StackPanel>
  </Grid>
 </local:OverlayDialogControl>

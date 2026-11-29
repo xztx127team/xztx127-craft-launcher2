@@ -14,17 +14,27 @@
         <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
             <TextBlock x:Name="DiagnosticIcon" Text="✖" FontSize="26" FontFamily="Segoe UI Emoji" VerticalAlignment="Top"
                        Margin="0,0,12,0" Foreground="{DynamicResource DangerBrush}"/>
-            <TextBlock x:Name="TitleText" Text="游戏崩溃了" FontSize="16" FontWeight="Bold"
+            <TextBlock x:Name="TitleText" Text="{DynamicResource Str_Legacy_483dc2e2013d02ca}" FontSize="16" FontWeight="Bold"
                        VerticalAlignment="Center" TextWrapping="Wrap"/>
         </StackPanel>
 
         <Border x:Name="OpenGlRepairSection" Visibility="Collapsed" Margin="0,0,0,10"
                 BorderThickness="1" BorderBrush="{DynamicResource DividerBrush}" CornerRadius="8" Padding="10">
             <StackPanel>
-                <TextBlock Text="OpenGL 驱动修复" FontWeight="Bold" FontSize="14" Margin="0,0,0,6"/>
-                <TextBlock x:Name="OpenGlRepairMessage" TextWrapping="Wrap" MaxHeight="250"/>
+                <TextBlock Text="{DynamicResource Str_Legacy_3064409197a85596}" FontWeight="Bold" FontSize="14" Margin="0,0,0,6"/>
+                <TextBlock x:Name="OpenGlRepairMessage" TextWrapping="Wrap"/>
+                <TextBlock x:Name="OpenGlEvidenceExcerpt" FontFamily="Consolas" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                <Expander Header="{DynamicResource Str_Ui_Details}" Margin="0,6,0,0">
+                    <TextBlock x:Name="OpenGlRepairDetails" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                </Expander>
                 <TextBlock x:Name="OpenGlEvidencePath" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                <Button Content="一键尝试安装显卡驱动（Windows Update）" Margin="0,10,0,0"
+                <StackPanel x:Name="SoftwareRetryPanel" Visibility="Collapsed" Margin="0,10,0,0">
+                    <Button x:Name="SoftwareRetryButton" HorizontalAlignment="Left" Padding="12,8"
+                            Content="{DynamicResource Str_GlRetry_Action}" Click="SoftwareRetry_Click"/>
+                    <TextBlock Text="{DynamicResource Str_GlRetry_Hint}" TextWrapping="Wrap" Margin="0,5,0,0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </StackPanel>
+                <Button Content="{DynamicResource Str_Legacy_f410f0da3591be38}" Margin="0,10,0,0"
                         Padding="12,8" Click="InstallOpenGlDriver_Click"/>
                 <local:DriverDownloadLinks/>
             </StackPanel>
@@ -37,7 +47,7 @@
         <Border x:Name="AnalysisSection" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0"
                 Margin="0,12,0,0" Padding="0,12,0,0" Visibility="Collapsed">
             <StackPanel>
-                <TextBlock Text="自动分析" FontSize="13" FontWeight="Bold" Margin="0,0,0,4"/>
+                <TextBlock Text="{DynamicResource Str_Legacy_a06f27c0bde5e618}" FontSize="13" FontWeight="Bold" Margin="0,0,0,4"/>
                 <TextBlock x:Name="AnalysisSourceText" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                            Margin="0,0,0,6" TextWrapping="Wrap"/>
                 <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto">
@@ -46,9 +56,9 @@
             </StackPanel>
         </Border>
 
-        <Expander x:Name="MoreErrorsExpander" Header="显示更多报错与警告 · 深度日志扫描" Margin="0,14,0,0" Expanded="MoreErrors_Expanded">
+        <Expander x:Name="MoreErrorsExpander" Header="{DynamicResource Str_Legacy_aa325cc42ccf55c1}" Margin="0,14,0,0" Expanded="MoreErrors_Expanded">
             <StackPanel>
-                <TextBlock Text="按日志等级列出线索并附修复建议；游戏仍运行时全部作为警告。相同消息会合并。" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,8"/>
+                <TextBlock Text="{DynamicResource Str_Legacy_6737e67589c3c137}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,8"/>
                 <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto">
                     <TextBlock x:Name="MoreErrorsText" FontSize="12" TextWrapping="Wrap" LineHeight="19"/>
                 </ScrollViewer>
@@ -57,22 +67,25 @@
         <Grid Margin="0,12,0,0">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <TextBlock x:Name="ErrorCodeText" Text="错误编号：XCL-GAME-EXIT" FontSize="12" VerticalAlignment="Center"/>
-            <Button Grid.Column="1" Content="复制说明" Padding="10,5" Click="CopyExplanation_Click"/>
-            <Button x:Name="AnalyzeCrashWithAiButton" Grid.Row="1" Content="AI 分析" Padding="14,8" Margin="0,14,0,0"
-                    HorizontalAlignment="Left" ToolTip="提交本次崩溃日志给已配置的 AI 服务分析"
+            <TextBlock x:Name="ErrorCodeText" Text="{DynamicResource Str_Legacy_ed95dc6fd74375c6}" FontSize="12" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Content="{DynamicResource Str_Legacy_9d0810cef0df4885}" Padding="10,5" Click="CopyExplanation_Click"/>
+            <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,12,0,0" HorizontalAlignment="Right">
+            <Button x:Name="AnalyzeCrashWithAiButton" Content="{DynamicResource Str_Crash_SendToAi}" Padding="14,8" Margin="0,2,8,4"
+                    HorizontalAlignment="Left" ToolTip="{DynamicResource Str_Legacy_d7cd8c9165e63a5a}"
                     Style="{DynamicResource SecondaryButton}" Click="AnalyzeCrashWithAi_Click"/>
-            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="8,14,0,0" HorizontalAlignment="Right">
-                <Button Content="日志与修复 ▾" Padding="12,8" Margin="0,0,8,0" Click="OpenTools_Click">
+                <Button Content="{DynamicResource Str_Legacy_e68947ea452628e0}" Padding="12,8" Margin="0,0,8,0" Click="OpenTools_Click">
                     <Button.ContextMenu><ContextMenu>
-                        <MenuItem x:Name="ExportLogButton" Header="预览并导出诊断包…" Click="ExportLog_Click"/>
-                        <MenuItem x:Name="OpenInNotepadButton" Header="在记事本查看脱敏日志" Click="OpenInNotepad_Click"/>
+                        <MenuItem Header="{DynamicResource Str_Legacy_3fcd80ea9fb006fc}" Click="UploadLogShare_Click"/>
+                        <MenuItem Header="{DynamicResource Str_Legacy_6f819739396ff9b2}" Click="LogShareHistory_Click"/>
                         <Separator/>
-                        <MenuItem x:Name="InstallDirectXButton" Header="补全 DirectX 运行库…" Click="InstallDirectX_Click"/>
+                        <MenuItem x:Name="ExportLogButton" Header="{DynamicResource Str_Legacy_56a06bf65a696028}" Click="ExportLog_Click"/>
+                        <MenuItem x:Name="OpenInNotepadButton" Header="{DynamicResource Str_Legacy_3a1ea3418353f78e}" Click="OpenInNotepad_Click"/>
+                        <Separator/>
+                        <MenuItem x:Name="InstallDirectXButton" Header="{DynamicResource Str_Legacy_f0433abd71a6ed4c}" Click="InstallDirectX_Click"/>
                     </ContextMenu></Button.ContextMenu>
                 </Button>
-                <Button Content="关闭" Padding="20,8" IsDefault="True" Style="{DynamicResource PrimaryButton}" Click="Close_Click"/>
-            </StackPanel>
+                <Button Content="{DynamicResource Str_Common_Close}" Padding="20,8" IsDefault="True" Style="{DynamicResource PrimaryButton}" Click="Close_Click"/>
+            </WrapPanel>
         </Grid>
     </StackPanel>
     </ScrollViewer>

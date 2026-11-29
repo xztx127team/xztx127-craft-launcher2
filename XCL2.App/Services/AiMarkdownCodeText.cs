@@ -43,7 +43,7 @@ internal static class AiMarkdownCodeText
         return true;
     }
 
-    private static bool TryOpeningFence(string line, out char marker, out int width, out string language)
+    internal static bool TryOpeningFence(string line, out char marker, out int width, out string language)
     {
         var trimmed = FenceContent(line);
         marker = trimmed.Length > 0 ? trimmed[0] : '\0';
@@ -56,7 +56,7 @@ internal static class AiMarkdownCodeText
         return marker != '`' || !language.Contains('`');
     }
 
-    private static bool IsClosingFence(string line, char marker, int width)
+    internal static bool IsClosingFence(string line, char marker, int width)
     {
         var trimmed = FenceContent(line).TrimEnd(' ', '\t');
         int count = 0;

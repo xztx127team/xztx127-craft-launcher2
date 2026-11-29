@@ -7,11 +7,23 @@ internal static class WorldCatalog
     internal static string[] GameRoots()
     {
         var roots = new List<string>();
-        foreach (var folder in ConfigService.Active?.Config.Folders.Select(f => f.Path).ToArray() ?? Array.Empty<string>())
+        var config = ConfigService.Active?.Config;
+        foreach (var folder in config?.Folders.Select(f => f.Path).ToArray() ?? Array.Empty<string>())
         {
             roots.Add(folder);
             var versions = Path.Combine(folder, "versions");
-            try { if (Directory.Exists(versions)) { WorldArchiveService.RejectLinks(versions); roots.AddRange(Directory.EnumerateDirectories(versions).Take(2000)); } }
+            try
+            {
+                if (Directory.Exists(versions))
+                {
+                    WorldArchiveService.RejectLinks(versions);
+                    foreach (var versionDir in Directory.EnumerateDirectories(versions).Take(2000))
+                    {
+                        try { roots.Add(InstanceDirectoryPaths.CategoryParent(config!, folder, Path.GetFileName(versionDir), "saves")); }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+                    }
+                }
+            }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }

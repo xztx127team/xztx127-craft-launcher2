@@ -66,8 +66,8 @@
             </Grid.RowDefinitions>
 
             <StackPanel Grid.Row="0" Margin="0,0,0,20">
-                <TextBlock Text="更多" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                <TextBlock Text="简洁模式下，以下功能从侧边栏收起，可以在这里找到" FontSize="14"
+                <TextBlock Text="{DynamicResource Str_Nav_More}" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBlock Text="{DynamicResource Str_Legacy_476471b57113b582}" FontSize="14"
                            Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
             </StackPanel>
 
@@ -77,8 +77,8 @@
                         <Border Style="{StaticResource TileIconBadge}" Background="{DynamicResource TileBadgeBlueBrush}">
                             <TextBlock Text="&#127760;" Style="{StaticResource TileIconText}"/>
                         </Border>
-                        <TextBlock Text="联机大厅" Style="{StaticResource TileTitleText}"/>
-                        <TextBlock Text="多人游戏、陶瓦联机、局域网" Style="{StaticResource TileDescText}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_b51e5a3ff87eba3b}" Style="{StaticResource TileTitleText}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_c5440d0df72d3d8c}" Style="{StaticResource TileDescText}"/>
                     </StackPanel>
                 </Button>
 
@@ -87,8 +87,8 @@
                         <Border Style="{StaticResource TileIconBadge}" Background="{DynamicResource TileBadgeIndigoBrush}">
                             <TextBlock Text="&#129513;" Style="{StaticResource TileIconText}"/>
                         </Border>
-                        <TextBlock Text="Mod 管理" Style="{StaticResource TileTitleText}"/>
-                        <TextBlock Text="本地 Mod 管理" Style="{StaticResource TileDescText}"/>
+                        <TextBlock Text="{DynamicResource Str_Nav_ModManager}" Style="{StaticResource TileTitleText}"/>
+                        <TextBlock Text="{DynamicResource Str_Ui_Local_Mod_Management}" Style="{StaticResource TileDescText}"/>
                     </StackPanel>
                 </Button>
 
@@ -97,8 +97,8 @@
                         <Border Style="{StaticResource TileIconBadge}" Background="{DynamicResource TileBadgePurpleBrush}">
                             <TextBlock Text="&#128423;" Style="{StaticResource TileIconText}"/>
                         </Border>
-                        <TextBlock Text="服务器管理" Style="{StaticResource TileTitleText}"/>
-                        <TextBlock Text="开服、服务器管理" Style="{StaticResource TileDescText}"/>
+                        <TextBlock Text="{DynamicResource Str_Home_Tile_ServerManager_Title}" Style="{StaticResource TileTitleText}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_7769a015ba4ffcbc}" Style="{StaticResource TileDescText}"/>
                     </StackPanel>
                 </Button>
 
@@ -107,8 +107,8 @@
                         <Border Style="{StaticResource TileIconBadge}" Background="{DynamicResource TileBadgeOrangeBrush}">
                             <TextBlock Text="&#128230;" Style="{StaticResource TileIconText}"/>
                         </Border>
-                        <TextBlock Text="百宝箱" Style="{StaticResource TileTitleText}"/>
-                        <TextBlock Text="工具箱、计算器、数据包转换、结构查询、便签" Style="{StaticResource TileDescText}"/>
+                        <TextBlock Text="{DynamicResource Str_Nav_Toolbox}" Style="{StaticResource TileTitleText}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_da7c947224ccc3b5}" Style="{StaticResource TileDescText}"/>
                     </StackPanel>
                 </Button>
 
@@ -117,8 +117,8 @@
                         <Border Style="{StaticResource TileIconBadge}" Background="{DynamicResource TileBadgeGreenBrush}">
                             <TextBlock Text="&#128337;" Style="{StaticResource TileIconText}"/>
                         </Border>
-                        <TextBlock Text="基岩版启动" Style="{StaticResource TileTitleText}"/>
-                        <TextBlock Text="Bedrock 基岩版" Style="{StaticResource TileDescText}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_fccc7931da2bff2c}" Style="{StaticResource TileTitleText}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_bd22bc27cd9f8c22}" Style="{StaticResource TileDescText}"/>
                     </StackPanel>
                 </Button>
 
@@ -127,8 +127,8 @@
                         <Border Style="{StaticResource TileIconBadge}" Background="{DynamicResource SideBrush}">
                             <TextBlock Text="&#8505;" Style="{StaticResource TileIconText}" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </Border>
-                        <TextBlock Text="鸣谢与帮助" Style="{StaticResource TileTitleText}"/>
-                        <TextBlock Text="关于、帮助、赞助、开源仓库" Style="{StaticResource TileDescText}"/>
+                        <TextBlock Text="{DynamicResource Str_Nav_AboutHelp}" Style="{StaticResource TileTitleText}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_ddfe62195ec27191}" Style="{StaticResource TileDescText}"/>
                     </StackPanel>
                 </Button>
 
@@ -137,8 +137,8 @@
                         <Border Style="{StaticResource TileIconBadge}" Background="{DynamicResource TileBadgeBlueBrush}">
                             <TextBlock Text="&#128220;" Style="{StaticResource TileIconText}"/>
                         </Border>
-                        <TextBlock Text="日志" Style="{StaticResource TileTitleText}"/>
-                        <TextBlock Text="崩溃日志、报错" Style="{StaticResource TileDescText}"/>
+                        <TextBlock Text="{DynamicResource Str_Nav_Logs}" Style="{StaticResource TileTitleText}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_af27b46511d03578}" Style="{StaticResource TileDescText}"/>
                     </StackPanel>
                 </Button>
 
@@ -147,8 +147,8 @@
                         <Border Style="{StaticResource TileIconBadge}" Background="{DynamicResource TileBadgeIndigoBrush}">
                             <TextBlock Text="&#129302;" Style="{StaticResource TileIconText}"/>
                         </Border>
-                        <TextBlock Text="AI 助手" Style="{StaticResource TileTitleText}"/>
-                        <TextBlock Text="智能助手、聊天" Style="{StaticResource TileDescText}"/>
+                        <TextBlock Text="{DynamicResource Str_Nav_AiAssistant}" Style="{StaticResource TileTitleText}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_5dc0ab0fa35083a6}" Style="{StaticResource TileDescText}"/>
                     </StackPanel>
                 </Button>
 
@@ -157,8 +157,8 @@
                         <Border Style="{StaticResource TileIconBadge}" Background="{DynamicResource TileBadgeOrangeBrush}">
                             <TextBlock Text="&#129514;" Style="{StaticResource TileIconText}"/>
                         </Border>
-                        <TextBlock Text="实验性功能" Style="{StaticResource TileTitleText}"/>
-                        <TextBlock Text="实验室、测试功能" Style="{StaticResource TileDescText}"/>
+                        <TextBlock Text="{DynamicResource Str_Nav_Experimental}" Style="{StaticResource TileTitleText}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_54e001495e2cefb5}" Style="{StaticResource TileDescText}"/>
                     </StackPanel>
                 </Button>
             </UniformGrid>

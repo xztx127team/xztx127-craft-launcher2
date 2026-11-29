@@ -21,6 +21,8 @@ public sealed partial class PluginEventService : IDisposable
     public IDisposable Subscribe<TEvent>(Func<TEvent, CancellationToken, ValueTask> callback) where TEvent : PluginNotification
     {
         ArgumentNullException.ThrowIfNull(callback);
+        if (_context.Remote is { } remote)
+            return _context.Track(remote.Subscribe("events.subscribe", new { @event = typeof(TEvent).Name }, callback));
         _ = _context.Host;
         _context.Permissions.Demand(PermissionFor(typeof(TEvent)));
         var listener = new Listener(typeof(TEvent), (notification, ct) => callback((TEvent)notification, ct));

@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Windows;
 using System.Windows.Controls;
 using XCL2.App.Services;
+using XCL2.App.Models;
 using XCL2.App.Services.Plugins;
 
 namespace XCL2.App.Views;
@@ -9,37 +10,131 @@ namespace XCL2.App.Views;
 internal sealed class PluginPermissionsDialog : OverlayDialogControl
 {
     internal ImmutableArray<string> Granted { get; private set; } = ImmutableArray<string>.Empty;
-    internal PluginPermissionsDialog(PluginMetadata metadata, IEnumerable<string> granted)
+    internal PluginExecutionMode SelectedExecutionMode { get; private set; } = PluginExecutionMode.Sandbox;
+    internal bool DeviceConfirmed { get; private set; }
+    internal bool EnableAfterSave { get; private set; }
+
+    internal PluginPermissionsDialog(PluginMetadata metadata, IEnumerable<string> granted,
+        PluginExecutionMode executionMode = PluginExecutionMode.Sandbox, PluginPermissionReview? review = null,
+        IEnumerable<string>? warnings = null, bool offerEnableAfterSave = false)
     {
-        Width = 620;
-        var root = new StackPanel { Margin = new Thickness(20) };
-        root.Children.Add(new TextBlock { Text = Loc.F("Str_Plugin_AuthorizeTitle", "{0} · 插件授权", metadata.Name), FontSize = 20, Margin = new Thickness(0, 0, 0, 12) });
-        root.Children.Add(new TextBlock { Text = Loc.T("Str_Plugin_TrustBoundary", "仅安装可信来源的插件。DLL 与启动器拥有相同系统权限；授权只限制宿主 API 的访问。撤销后立即停止该权限的新调用，已写入的文件不会自动恢复。"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) });
+        Width = 740; MaxHeight = 800;
+        var previous = granted.ToHashSet(StringComparer.Ordinal);
+        review ??= PluginAuthorizationPolicy.Review(metadata.Permissions, Array.Empty<string>(), previous, previous);
+        var root = new Grid { Margin = new Thickness(22) };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var header = new StackPanel();
+        var title = Text(Loc.F("Str_Plugin_Review_Title", "{0} · 插件权限", metadata.Name), 21); title.FontWeight = FontWeights.Bold; header.Children.Add(title);
+        header.Children.Add(Text(Loc.T("Str_Plugin_Mode_Choice", "选择运行方式：沙盒为默认，直接运行不会自动启用。宿主接口权限仍按下方勾选授权。直接运行仍限制子进程，不授予管理员权限。")));
+        var runMode = new ComboBox { Margin = new Thickness(0, 5, 0, 5) };
+        runMode.Items.Add(Loc.T("Str_Plugin_Mode_Restricted", "受限权限运行（AppContainer 沙盒）"));
+        runMode.Items.Add(Loc.T("Str_Plugin_Mode_Device", "直接在设备上运行（当前用户，无沙盒隔离）"));
+        runMode.SelectedIndex = executionMode == PluginExecutionMode.DeviceUserProcess ? 1 : 0;
+        header.Children.Add(runMode);
+        header.Children.Add(Text(Loc.T("Str_Plugin_Review_DeviceUpgradePolicy", "升级后保留仍需要的普通读取授权；修改、文件、网络、账户等权限必须重新确认。宿主接口权限与运行方式独立，直接运行时不能限制插件的系统访问。"), 11, true));
+        var summary = Text(""); summary.FontWeight = FontWeights.SemiBold; header.Children.Add(summary);
+        root.Children.Add(header);
+        var search = new TextBox { Margin = new Thickness(0, 10, 0, 10), Padding = new Thickness(10, 7, 10, 7),
+            ToolTip = Loc.T("Str_Plugin_Review_Search", "搜索权限名称、分类或说明") };
+        System.Windows.Automation.AutomationProperties.SetName(search, Loc.T("Str_Plugin_Review_Search", "搜索权限名称、分类或说明"));
+        Grid.SetRow(search, 1); root.Children.Add(search);
+        var panel = new StackPanel();
         var choices = new List<(string Permission, CheckBox Box)>();
-        var list = new StackPanel();
-        foreach (var permission in metadata.Permissions)
+        var groups = new List<(Expander View, List<(string Search, CheckBox Box)> Rows)>();
+        foreach (var group in review.Required.Select(PluginPermissionCatalog.Get).GroupBy(d => d.Category))
         {
-            var available = PluginPermissionService.IsAvailable(permission);
-            var box = new CheckBox
+            var content = new StackPanel();
+            var rows = new List<(string Search, CheckBox Box)>();
+            foreach (var descriptor in group.OrderBy(d => d.Risk).ThenBy(d => d.Permission, StringComparer.Ordinal))
             {
-                Content = permission + " — " + PluginPermissionText.Describe(permission) + (available ? "" : "（当前宿主不可用）"),
-                IsChecked = available && granted.Contains(permission, StringComparer.Ordinal),
-                IsEnabled = available,
-                Margin = new Thickness(0, 4, 0, 4)
-            };
-            choices.Add((permission, box)); list.Children.Add(box);
+                var permission = descriptor.Permission;
+                var available = PluginExecutionPolicy.IsPermissionAvailable(permission, PluginExecutionMode.Sandbox);
+                var state = review.Reapproval.Contains(permission, StringComparer.Ordinal) ? Loc.T("Str_Plugin_Review_Reapproval", "升级后重新确认") :
+                    review.Retained.Contains(permission, StringComparer.Ordinal) ? Loc.T("Str_Plugin_Review_Retained", "已保留") :
+                    review.Added.Contains(permission, StringComparer.Ordinal) ? Loc.T("Str_Plugin_Review_Added", "新增申请") : Loc.T("Str_Plugin_Review_Pending", "尚未授权");
+                var description = PluginPermissionText.Describe(permission);
+                var riskLabel = PluginExecutionPolicy.IsCodeAffectingCapability(permission)
+                    ? Loc.T("Str_Plugin_Risk_CodeExecution", "代码执行（已阻止）") : descriptor.RiskLabel;
+                var label = Text(permission + " · " + riskLabel + " · " + state +
+                    (available ? "" : " · " + Loc.T("Str_Plugin_Review_Unavailable", "沙盒中不可用")) + "\n" + description);
+                if (!available || descriptor.Risk >= PluginPermissionRisk.Sensitive) label.SetResourceReference(TextBlock.ForegroundProperty, "WarningTextBrush");
+                var box = new CheckBox { Content = label, IsChecked = available && review.Retained.Contains(permission, StringComparer.Ordinal),
+                    IsEnabled = available, Margin = new Thickness(6, 4, 6, 4), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+                choices.Add((permission, box)); rows.Add((permission + " " + group.First().CategoryLabel + " " + description + " " + state, box)); content.Children.Add(box);
+            }
+            var section = new Expander { Header = group.First().CategoryLabel + " · " + rows.Count, Content = content, IsExpanded = true, Margin = new Thickness(0, 4, 0, 6) };
+            panel.Children.Add(section); groups.Add((section, rows));
         }
-        if (choices.Count == 0) list.Children.Add(new TextBlock { Text = Loc.T("Str_Plugin_NoPermissions", "未请求额外权限，保存后可加载。") });
-        root.Children.Add(new ScrollViewer { Content = list, MaxHeight = 350, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-        var clear = new Button { Content = Loc.T("Str_Plugin_RevokeAll", "全部取消"), Margin = new Thickness(4), Padding = new Thickness(12, 6, 12, 6) };
-        clear.Click += (_, _) => { foreach (var choice in choices) choice.Box.IsChecked = false; };
-        var cancel = new Button { Content = Loc.T("Str_Cancel", "取消"), Margin = new Thickness(4), Padding = new Thickness(12, 6, 12, 6) };
-        cancel.Click += (_, _) => CloseWith(false);
-        var save = new Button { Content = Loc.T("Str_Plugin_SavePermissions", "保存授权"), Margin = new Thickness(4), Padding = new Thickness(12, 6, 12, 6) };
-        save.Click += (_, _) => { Granted = choices.Where(c => c.Box.IsChecked == true).Select(c => c.Permission).ToImmutableArray(); CloseWith(true); };
-        buttons.Children.Add(clear); buttons.Children.Add(cancel); buttons.Children.Add(save); root.Children.Add(buttons);
-        Content = root;
+        if (choices.Count == 0) panel.Children.Add(Text(Loc.T("Str_Plugin_Review_NoRequests", "此插件未申请额外宿主权限。")));
+        var noResults = Text(Loc.T("Str_Plugin_Review_NoResults", "没有匹配的权限。")); noResults.Visibility = Visibility.Collapsed; panel.Children.Add(noResults);
+        if (review.Removed.Length > 0)
+            panel.Children.Add(new Expander { Header = Loc.F("Str_Plugin_Review_Removed", "升级后已移除的权限 · {0}", review.Removed.Length),
+                Content = Text(string.Join("\n", review.Removed.Select(p => p + " — " + PluginPermissionText.Describe(p)))), Margin = new Thickness(0, 8, 0, 8) });
+        if (review.Undeclared.Length > 0) panel.Children.Add(Text(Loc.F("Str_Plugin_Review_Undeclared", "清单未声明、扫描发现的申请：{0}", string.Join("、", review.Undeclared)), 11, true));
+        var notes = warnings?.Where(w => !string.IsNullOrWhiteSpace(w)).Distinct(StringComparer.Ordinal).ToArray() ?? Array.Empty<string>();
+        if (notes.Length > 0) panel.Children.Add(new Expander { Header = Loc.T("Str_Plugin_Review_ScanDetails", "权限扫描详情"), Content = Text(string.Join("\n", notes)), Margin = new Thickness(0, 8, 0, 8) });
+        panel.Children.Add(Text(Loc.T("Str_Plugin_Review_BlockedCalls", "未声明、未批准或沙盒禁止的调用会被拒绝。安装程序执行、修改启动参数、下载拦截、自定义版本清单、加载器来源及任意宿主控件代码不向沙盒插件开放。"), 11, true));
+        var scroll = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, MaxHeight = 490 };
+        Grid.SetRow(scroll, 2); root.Children.Add(scroll);
+        void RefreshSummary()
+        {
+            summary.Text = Loc.F("Str_Plugin_Review_Summary", "申请 {0} 项 · 已选 {1} 项 · 新增 {2} 项 · 升级重审 {3} 项 · 移除 {4} 项", review.Required.Length, choices.Count(c => c.Box.IsChecked == true), review.Added.Length, review.Reapproval.Length, review.Removed.Length);
+        }
+        foreach (var choice in choices) { choice.Box.Checked += (_, _) => RefreshSummary(); choice.Box.Unchecked += (_, _) => RefreshSummary(); }
+        search.TextChanged += (_, _) =>
+        {
+            var query = search.Text.Trim(); var visible = 0;
+            foreach (var group in groups)
+            {
+                var any = false;
+                foreach (var row in group.Rows)
+                {
+                    var match = query.Length == 0 || row.Search.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+                    row.Box.Visibility = match ? Visibility.Visible : Visibility.Collapsed; any |= match; if (match) visible++;
+                }
+                group.View.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+                if (query.Length != 0 && any) group.View.IsExpanded = true;
+            }
+            noResults.Visibility = visible == 0 && choices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        };
+        var footer = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+        var selection = new WrapPanel();
+        var readOnly = Button(Loc.T("Str_Plugin_Review_ReadOnly", "仅选择普通读取权限"));
+        readOnly.Click += (_, _) => { foreach (var choice in choices) choice.Box.IsChecked = choice.Box.IsEnabled && PluginPermissionCatalog.Get(choice.Permission).Risk == PluginPermissionRisk.Read; };
+        var clear = Button(Loc.T("Str_Plugin_Review_Clear", "全部取消")); clear.Click += (_, _) => { foreach (var choice in choices) choice.Box.IsChecked = false; };
+        selection.Children.Add(readOnly); selection.Children.Add(clear); footer.Children.Add(selection);
+        var enable = new CheckBox { Content = Text(Loc.T("Str_Plugin_Mode_Enable", "保存后按所选方式启用插件")), IsChecked = false,
+            Visibility = offerEnableAfterSave ? Visibility.Visible : Visibility.Collapsed, Margin = new Thickness(4, 4, 0, 4) };
+        footer.Children.Add(enable);
+        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = Button(Loc.T("Str_Common_Cancel", "取消")); cancel.Click += (_, _) => CloseWith(false);
+        var save = Button(Loc.T("Str_Plugin_Review_Save", "保存权限")); save.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
+        save.Click += (_, _) =>
+        {
+            Granted = choices.Where(c => c.Box.IsChecked == true && c.Box.IsEnabled).Select(c => c.Permission).ToImmutableArray();
+            var mode = runMode.SelectedIndex == 1 ? PluginExecutionMode.DeviceUserProcess : PluginExecutionMode.Sandbox;
+            if (mode == PluginExecutionMode.DeviceUserProcess &&
+                MessageBox.Show(Loc.F("Str_Plugin_Mode_DeviceConfirm", "插件「{0}」将以当前 Windows 用户权限在设备上运行。它可以直接访问该用户可访问的文件、网络及其他资源；宿主权限勾选无法限制这些直接访问。仅在信任插件及其来源时继续。是否确认？", metadata.Name), Loc.T("Str_Plugin_Mode_DeviceConfirmTitle", "确认解除插件沙盒隔离"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                return;
+            DeviceConfirmed = mode == PluginExecutionMode.DeviceUserProcess;
+            SelectedExecutionMode = mode; EnableAfterSave = offerEnableAfterSave && enable.IsChecked == true; CloseWith(true);
+        };
+        buttons.Children.Add(cancel); buttons.Children.Add(save); footer.Children.Add(buttons); Grid.SetRow(footer, 3); root.Children.Add(footer);
+        RefreshSummary(); Content = root;
+    }
+    private static TextBlock Text(string value, double size = 12, bool secondary = false)
+    {
+        var text = new TextBlock { Text = value, TextWrapping = TextWrapping.Wrap, FontSize = size, Margin = new Thickness(0, 3, 0, 3) };
+        text.SetResourceReference(TextBlock.ForegroundProperty, secondary ? "TextSecondaryBrush" : "TextPrimaryBrush"); return text;
+    }
+    private static Button Button(string title)
+    {
+        var button = new Button { Content = title, Margin = new Thickness(4), Padding = new Thickness(12, 7, 12, 7) };
+        button.SetResourceReference(FrameworkElement.StyleProperty, "SecondaryButton"); return button;
     }
 }
 
@@ -48,19 +143,19 @@ internal static class PluginPermissionText
     internal static string Describe(string permission) => Loc.T("Str_Plugin_Permission_" + permission.Replace('.', '_'), permission switch
     {
         "downloads.control" => "暂停、继续、取消和清理宿主通用下载队列中的任务",
-        "instances.write" => "隐藏、重命名、修改隔离设置，以及安装和补全已登记目录中的实例",
-        "mods.write" => "启用或禁用已登记实例中的模组",
+        "instances.write" => "严格沙盒中禁用：不能改写、重命名、补全实例或切换游戏隔离目录",
+        "mods.write" => "严格沙盒中禁用：不能启用或禁用沙盒外游戏中的可执行模组",
         "resources.read" => "通过宿主查询原版游戏版本、Modrinth、CurseForge 和插件资源来源",
-        "resources.install" => "把选中资源或原版版本安装、补全到已登记实例；明确选择时可替换已有资源",
+        "resources.install" => "严格沙盒中禁用：不能把模组、资源或游戏版本安装到沙盒外",
         "java.read" => "读取已登记 Java 的路径、版本和优先级",
-        "java.select" => "从已登记 Java 中设置全局或实例默认运行时",
-        "launcher.control" => "选择账户与实例、请求启动和取消正在准备的启动",
-        "settings.write" => "修改外观、透明度、内存、下载源及回调等待设置",
+        "java.select" => "严格沙盒中禁用：不能切换沙盒外的 Java 可执行程序",
+        "launcher.control" => "查看状态、选择账户与实例、取消正在准备的启动；插件不得发起沙盒外游戏启动",
+        "settings.write" => "修改外观、透明度、内存、内置下载源及回调等待；不能修改隔离目录、Java 路径、JVM 参数或运行环境",
         "ui.window" => "定制窗口标题、尺寸、置顶、侧栏和窗口状态",
         "projects.read" => "读取用户选择的项目，搜索与分段读取文件",
-        "projects.write" => "预览后修改项目文件并保存回滚备份",
+        "projects.write" => "仅修改宿主受保护目录中的插件项目草稿；外部项目只读，不能覆盖启动配置或可执行文件",
         "tasks.manage" => "保存、更新及恢复本插件的任务步骤和断点",
-        "ui.preview" => "修改原生 WinUI 3 预览卡片、标题、颜色和密度",
+        "ui.preview" => "修改界面预览的卡片、标题、颜色和密度",
         "worlds.read" => "读取已配置目录中的 Java 存档设置",
         "worlds.write" => "用户逐次确认并自动备份后修改存档",
         "accounts.read" => "读取账户名称与 UUID，不含凭据",
@@ -70,21 +165,21 @@ internal static class PluginPermissionText
         "settings.read" => "读取设置白名单",
         "environment.read" => "读取启动器版本、语言和数据目录",
         "events.lifecycle" => "订阅启动和退出通知",
-        "launch.modify" => "修改启动参数、环境变量或取消启动",
-        "downloads.intercept" => "改写公开下载地址或取消下载",
+        "launch.modify" => "严格沙盒中禁用：不能修改启动参数、环境变量或注入游戏进程",
+        "downloads.intercept" => "严格沙盒中禁用：下载地址改写不能保证后续请求的隔离验证",
         "instances.validate" => "校验或取消实例创建",
         "network" => "使用宿主的网络请求",
-        "providers.download" => "注册版本清单和下载镜像",
+        "providers.download" => "严格沙盒中禁用：版本清单和下载镜像不能保证后续请求的隔离验证",
         "providers.mod" => "注册 Mod 来源",
-        "providers.loader" => "注册加载器安装器",
+        "providers.loader" => "严格沙盒中禁用：不能注册在沙盒外写入或执行代码的加载器",
         "auth.provider" => "注册登录方式，凭据由宿主管理",
         "files.instances.read" => "通过宿主读取实例文件",
-        "files.instances.write" => "通过宿主写入实例文件",
+        "files.instances.write" => "严格沙盒中禁用：不能写入实例文件、启动配置或可执行代码",
         "files.external.read" => "读取用户单独选择的背景文件",
-        "files.external.write" => "保留权限：当前没有通用外部写入接口",
-        "process.install" => "在安装流程中运行安装程序",
+        "files.external.write" => "严格沙盒中禁用：不能写入任意外部文件",
+        "process.install" => "严格沙盒中禁用：不能运行外部安装程序",
         "ui.basic" => "注册弹窗、扩展区及插件配置面板",
-        "ui.components" => "修改现有控件树和渲染扩展",
+        "ui.components" => "严格沙盒中禁用：不能向宿主注入任意控件或渲染代码",
         "ui.navigation" => "注册独立导航页并跳转启动器页面",
         "ui.instanceActions" => "添加实例操作",
         "ui.settings" => "注册插件设置项",

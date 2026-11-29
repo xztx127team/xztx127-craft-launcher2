@@ -161,7 +161,7 @@ public partial class LogsPage : UserControl
             });
             DiagnosticsExportDialog.Show(entries);
         }
-        catch (Exception ex) { ToastService.ShowWarning("准备诊断失败：" + DiagnosticRedactionService.Sanitize(ex.Message, 1000)); }
+        catch (Exception ex) { ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_aaa3d9ca17903360", "准备诊断失败：{0}", (DiagnosticRedactionService.Sanitize(ex.Message, 1000)))); }
     }
 
     private void ApplyVisibility()
@@ -230,9 +230,7 @@ public partial class LogsPage : UserControl
             // 但我们手上还留着它退出前的日志快照——继续展示这份内容，不清空，
             // 并且在末尾加一行明显的提示，说明这是"进程已结束时的最后日志"而不是实时输出，
             // 避免用户误以为游戏还在运行。
-            SetLogViewSource(GameLogBox, _lastKnownLogSnapshot.TrimEnd('\r', '\n') + Environment.NewLine +
-                Environment.NewLine +
-                $"==== [{_lastKnownLogVersionId}] 进程已退出，以上为退出前的最后日志（点击上方\"清空本视图内的日志\"可清空此视图） ====", initial: true);
+            SetLogViewSource(GameLogBox, XCL2.App.Services.Loc.F("Str_Legacy_15a58c22c6839d2e", "{0}{1}{2}==== [{3}] 进程已退出，以上为退出前的最后日志（点击上方\"清空本视图内的日志\"可清空此视图） ====", (_lastKnownLogSnapshot.TrimEnd('\r', '\n')), (Environment.NewLine), (Environment.NewLine), (_lastKnownLogVersionId)), initial: true);
         }
         else
         {
@@ -294,7 +292,7 @@ public partial class LogsPage : UserControl
 
         if (string.IsNullOrWhiteSpace(raw))
         {
-            MessageBoxDialog.ShowInfo("当前没有可提交的游戏日志。请先启动游戏，或保留一次已退出游戏的日志快照。", "AI 日志分析");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_5e27bca863370256", "当前没有可提交的游戏日志。请先启动游戏，或保留一次已退出游戏的日志快照。"), XCL2.App.Services.Loc.T("Str_Legacy_ce634bec466d5ca3", "AI 日志分析"));
             return;
         }
 
@@ -310,19 +308,19 @@ public partial class LogsPage : UserControl
     private (string? raw, string source) GetCurrentGameLogRawAndSource()
     {
         string? raw = null;
-        string source = "当前游戏日志";
+        string source = XCL2.App.Services.Loc.T("Str_Legacy_a498df7f5d90a971", "当前游戏日志");
 
         if (ProcessCombo.SelectedItem is GameProcessInfo info)
         {
             lock (info.OutputBuffer) raw = info.OutputBuffer.ToString();
-            source = $"当前游戏日志 - {info.VersionId}";
+            source = XCL2.App.Services.Loc.F("Str_Legacy_7e0b9a78ade6eba3", "当前游戏日志 - {0}", (info.VersionId));
         }
         else if (!string.IsNullOrWhiteSpace(_lastKnownLogSnapshot))
         {
             raw = _lastKnownLogSnapshot;
             source = string.IsNullOrWhiteSpace(_lastKnownLogVersionId)
-                ? "最近一次游戏日志"
-                : $"最近一次游戏日志 - {_lastKnownLogVersionId}";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_7dceed573d305a0e", "最近一次游戏日志")
+                : XCL2.App.Services.Loc.F("Str_Legacy_fb2844382d61148b", "最近一次游戏日志 - {0}", (_lastKnownLogVersionId));
         }
 
         return (raw, source);
@@ -341,12 +339,12 @@ public partial class LogsPage : UserControl
     {
         if (!TryReadLauncherCrashLog(out var raw, out var error))
         {
-            MessageBoxDialog.ShowError(error!, "AI 日志分析");
+            MessageBoxDialog.ShowError(error!, XCL2.App.Services.Loc.T("Str_Legacy_ce634bec466d5ca3", "AI 日志分析"));
             return;
         }
         if (raw == null)
         {
-            MessageBoxDialog.ShowInfo("当前没有启动器异常日志可提交。", "AI 日志分析");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_5b9ed9835fe2bbe5", "当前没有启动器异常日志可提交。"), XCL2.App.Services.Loc.T("Str_Legacy_ce634bec466d5ca3", "AI 日志分析"));
             return;
         }
 
@@ -376,7 +374,7 @@ public partial class LogsPage : UserControl
         }
         catch (Exception ex)
         {
-            error = "读取启动器日志失败：" + ex.Message;
+            error = XCL2.App.Services.Loc.F("Str_Legacy_43b39c41eca578ba", "读取启动器日志失败：{0}", (ex.Message));
             return false;
         }
     }
@@ -386,7 +384,7 @@ public partial class LogsPage : UserControl
         if (CopySelectedLog(LauncherLogBox, sender as FrameworkElement)) return;
         if (!TryReadLauncherCrashLog(out var raw, out var error))
         {
-            MessageBoxDialog.ShowError(error!, "复制日志");
+            MessageBoxDialog.ShowError(error!, XCL2.App.Services.Loc.T("Str_Legacy_39a425861be9f3a1", "复制日志"));
             return;
         }
         CopyLogTextToClipboard(raw, sender as FrameworkElement);
@@ -396,12 +394,12 @@ public partial class LogsPage : UserControl
     {
         if (!_owner.AiAssistantConfig.AllowCrashLogReading)
         {
-            MessageBoxDialog.ShowWarning("请先在 AI 助手设置中开启“允许把日志/崩溃内容发给 AI 分析”，再提交崩溃报告。", "AI 日志分析");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_0ff7f60bf6cf698c", "请先在 AI 助手设置中开启“允许把日志/崩溃内容发给 AI 分析”，再提交崩溃报告。"), XCL2.App.Services.Loc.T("Str_Legacy_ce634bec466d5ca3", "AI 日志分析"));
             return;
         }
         if (string.IsNullOrWhiteSpace(RawLogView(CrashRawBox)))
         {
-            MessageBoxDialog.ShowInfo("请先选择一个崩溃报告。", "AI 日志分析");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_20f8ec6266344935", "请先选择一个崩溃报告。"), XCL2.App.Services.Loc.T("Str_Legacy_ce634bec466d5ca3", "AI 日志分析"));
             return;
         }
 
@@ -424,7 +422,7 @@ public partial class LogsPage : UserControl
     {
         if (string.IsNullOrWhiteSpace(_lastInjectionScanSnapshot))
         {
-            MessageBoxDialog.ShowInfo("请先选择游戏进程并执行一次“扫描”。", "AI 注入分析");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_7ab11052b9fa887d", "请先选择游戏进程并执行一次“扫描”。"), XCL2.App.Services.Loc.T("Str_Legacy_974571f1965fc479", "AI 注入分析"));
             return;
         }
 
@@ -441,7 +439,7 @@ public partial class LogsPage : UserControl
     {
         if (string.IsNullOrWhiteSpace(_lastInjectionScanSnapshot))
         {
-            MessageBoxDialog.ShowInfo("请先选择游戏进程并执行一次“扫描”。", "复制日志");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_7ab11052b9fa887d", "请先选择游戏进程并执行一次“扫描”。"), XCL2.App.Services.Loc.T("Str_Legacy_39a425861be9f3a1", "复制日志"));
             return;
         }
         CopyLogTextToClipboard(_lastInjectionScanSnapshot, sender as FrameworkElement);
@@ -460,7 +458,7 @@ public partial class LogsPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError("汇总日志失败：" + ex.Message, "AI 日志分析");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_9afa153c2852480c", "汇总日志失败：{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Legacy_ce634bec466d5ca3", "AI 日志分析"));
         }
     }
 
@@ -477,7 +475,7 @@ public partial class LogsPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError("汇总日志失败：" + ex.Message, "复制日志");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_9afa153c2852480c", "汇总日志失败：{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Legacy_39a425861be9f3a1", "复制日志"));
         }
     }
 
@@ -490,7 +488,7 @@ public partial class LogsPage : UserControl
     {
         if (string.IsNullOrWhiteSpace(text))
         {
-            ToastService.ShowWarning("没有可复制的日志内容。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_52cd529effe313bb", "没有可复制的日志内容。"));
             return;
         }
 
@@ -499,11 +497,11 @@ public partial class LogsPage : UserControl
             Clipboard.SetText(DiagnosticRedactionService.Sanitize(text));
             if (ConfigService.Active?.Config.Ux50InputLocalCopyFeedback == true && feedbackSource?.IsVisible == true)
                 InputExperienceService.ShowCopied(feedbackSource);
-            else ToastService.ShowSuccess("已复制脱敏后的日志。");
+            else ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_818ee39d24a517fa", "已复制脱敏后的日志。"));
         }
         catch
         {
-            ToastService.ShowWarning("复制失败，剪贴板可能正被其它程序占用。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_2bca0eb98e1efbd9", "复制失败，剪贴板可能正被其它程序占用。"));
         }
     }
 
@@ -511,13 +509,13 @@ public partial class LogsPage : UserControl
     {
         if (isCrashLogContext && !_owner.AiAssistantConfig.AllowCrashLogReading)
         {
-            MessageBoxDialog.ShowWarning("请先在 AI 助手设置中开启“允许把日志/崩溃内容发给 AI 分析”。", "AI 日志分析");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_64b79061769941cb", "请先在 AI 助手设置中开启“允许把日志/崩溃内容发给 AI 分析”。"), XCL2.App.Services.Loc.T("Str_Legacy_ce634bec466d5ca3", "AI 日志分析"));
             return;
         }
 
         if (string.IsNullOrWhiteSpace(rawText))
         {
-            MessageBoxDialog.ShowInfo("没有可提交的日志内容。", "AI 日志分析");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_f43963e36ff96cb4", "没有可提交的日志内容。"), XCL2.App.Services.Loc.T("Str_Legacy_ce634bec466d5ca3", "AI 日志分析"));
             return;
         }
 
@@ -779,6 +777,11 @@ public partial class LogsPage : UserControl
             return;
         }
 
+        if (info.IsInProcessJvm)
+        {
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_b6867eb1a68846a9", "内嵌 JVM 与启动器共享进程，不能把启动器的 DLL 当作游戏注入检测结果。请在独立进程模式下进行注入扫描。"), XCL2.App.Services.Loc.T("Str_Legacy_6e07b9352adcbc01", "内嵌 JVM"));
+            return;
+        }
         var result = _injectionScan.Scan(info.Process);
         _lastInjectionScanSnapshot = BuildInjectionScanSnapshot(info, result);
         ModuleListView.ItemsSource = result.Modules

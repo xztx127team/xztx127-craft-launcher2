@@ -18,10 +18,16 @@ public sealed partial class PluginUiService : IDisposable
     public CancellationToken Stopping => _stopping.Token;
     internal PluginContext Context => _context;
     internal IEnumerable<object> Entries => _entries.Values;
-    private Dispatcher Dispatcher => Application.Current?.Dispatcher
-        ?? throw new InvalidOperationException("启动器 UI 尚未创建。");
+    private readonly Dispatcher _dispatcher;
+    private Dispatcher Dispatcher => _dispatcher;
 
-    internal PluginUiService(PluginContext context) { _context = context; }
+    internal PluginUiService(PluginContext context)
+    {
+        _context = context;
+        // The isolated worker owns an STA dispatcher without constructing the
+        // launcher's Application. Capture it here, never on a callback thread.
+        _dispatcher = Application.Current?.Dispatcher ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
+    }
 
     internal void Invoke(Action action)
     {
@@ -44,12 +50,15 @@ public sealed partial class PluginUiService : IDisposable
 
     public Task RunOnUiAsync(Action action)
     {
+        RequireInProcessUi("RunOnUiAsync");
         ArgumentNullException.ThrowIfNull(action);
+        if (Dispatcher.CheckAccess()) { EnsureActive(); action(); return Task.CompletedTask; }
         return Dispatcher.InvokeAsync(() => { EnsureActive(); action(); }).Task;
     }
 
     public IDisposable RegisterDialog(PluginDialogDefinition definition)
     {
+        RequireInProcessUi("RegisterDialog");
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentException.ThrowIfNullOrWhiteSpace(definition.Title);
         ArgumentNullException.ThrowIfNull(definition.CreateContent);
@@ -60,6 +69,8 @@ public sealed partial class PluginUiService : IDisposable
 
     public IDisposable RegisterButton(PluginButtonDefinition definition)
     {
+        if (_context.Remote is { } remote) return RegisterRemoteButton(remote, definition);
+
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentException.ThrowIfNullOrWhiteSpace(definition.Text);
         ArgumentException.ThrowIfNullOrWhiteSpace(definition.Target);
@@ -69,6 +80,8 @@ public sealed partial class PluginUiService : IDisposable
 
     public IDisposable RegisterOption(PluginOptionDefinition definition)
     {
+        if (_context.Remote is { } remote) return RegisterRemoteOption(remote, "ui.registerOption", definition);
+
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentException.ThrowIfNullOrWhiteSpace(definition.Title);
         ArgumentException.ThrowIfNullOrWhiteSpace(definition.Target);
@@ -91,6 +104,7 @@ public sealed partial class PluginUiService : IDisposable
 
     public IDisposable RegisterPanel(PluginPanelDefinition definition)
     {
+        RequireInProcessUi("RegisterPanel");
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentException.ThrowIfNullOrWhiteSpace(definition.Target);
         ArgumentNullException.ThrowIfNull(definition.CreateContent);
@@ -119,6 +133,13 @@ public sealed partial class PluginUiService : IDisposable
 
     public IDisposable SubscribeDialogs(Action<PluginDialogEvent> observer)
     {
+        if (_context.Remote is { } remote)
+        {
+            ArgumentNullException.ThrowIfNull(observer);
+            return _context.Track(remote.Subscribe<PluginDialogEvent>("ui.subscribeDialogs", null,
+                (notification, token) => new ValueTask(InvokeRemoteUiAsync(() => { observer(notification); return Task.CompletedTask; }, token))));
+        }
+
         ArgumentNullException.ThrowIfNull(observer);
         return Invoke<IDisposable>(() =>
         {
@@ -143,6 +164,8 @@ public sealed partial class PluginUiService : IDisposable
 
     public Task<bool?> ShowDialogAsync(string id, object? parameter = null)
     {
+        if (_context.Remote is { } remote) return remote.RequestAsync<bool?>("ui.showDialog", new { id, parameter }, _context.Stopping);
+
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         return Invoke(() =>
         {
@@ -154,10 +177,12 @@ public sealed partial class PluginUiService : IDisposable
     }
 
     public Task<bool?> ShowMessageAsync(string title, string message)
-        => ShowPromptAsync(title, message, false);
+        => _context.Remote is { } remote ? remote.RequestAsync<bool?>("ui.showMessage", new { title, message }, _context.Stopping)
+            : ShowPromptAsync(title, message, false);
 
     public async Task<bool> ConfirmAsync(string title, string message)
-        => await ShowPromptAsync(title, message, true) == true;
+        => _context.Remote is { } remote ? await remote.RequestAsync<bool>("ui.confirm", new { title, message }, _context.Stopping).ConfigureAwait(false)
+            : await ShowPromptAsync(title, message, true) == true;
 
     private Task<bool?> ShowPromptAsync(string title, string message, bool confirm) => Invoke(() =>
     {

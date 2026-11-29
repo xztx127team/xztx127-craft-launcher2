@@ -113,7 +113,7 @@ public static partial class WorldMapReader
     public static int FloorDiv(int value, int divisor) => value >= 0 ? value / divisor : (value + 1) / divisor - 1;
     private sealed class PreviewLimitException(string message) : IOException(message) { }
 
-    private sealed record DecodedSection(int Y, string[] Palette, long[]? Data, int Bits, bool Padded)
+    internal sealed record DecodedSection(int Y, string[] Palette, long[]? Data, int Bits, bool Padded)
     {
         public string BlockAt(int x, int y, int z)
         {
@@ -125,7 +125,7 @@ public static partial class WorldMapReader
 
     private static bool IsAir(string block) => block is "minecraft:air" or "minecraft:cave_air" or "minecraft:void_air";
 
-    private static IEnumerable<DecodedSection> DecodeSections(NbtTag root, int chunkX, int chunkZ, CancellationToken cancellationToken = default)
+    internal static IEnumerable<DecodedSection> DecodeSections(NbtTag root, int chunkX, int chunkZ, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var chunk = root.Get("Level") ?? root;

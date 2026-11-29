@@ -7,22 +7,22 @@ public static class Loc
     /// <summary>
     /// 取本地化字符串。key 查不到时返回 fallback（一般传中文原文）。
     ///
-    /// 注意这里用 Application.Current.TryFindResource 而不是 FindResource：
-    /// 后者查不到会抛 ResourceReferenceKeyNotFoundException，
-    /// 而"key 还没建"在分批翻译期间是**正常状态**，不该抛异常。
+    /// 优先读取本地化服务的不可变快照，后台任务无需访问 WPF Dispatcher 对象。
+    /// 仅在 UI 线程查询其它应用资源；缺失资源时使用明确的原文，不抛异常。
     /// </summary>
     public static string T(string key, string fallback)
     {
+        if (LocalizationService.TryGetString(key, out var translated)) return translated;
+        // Startup and application-specific resources are only consulted on the dispatcher thread.
+        // Worker callbacks must not fall back to Chinese merely because WPF resource lookup is thread-bound.
         try
         {
-            if (Application.Current?.TryFindResource(key) is string s && !string.IsNullOrEmpty(s))
-                return s;
+            var app = Application.Current;
+            if (app != null && app.Dispatcher.CheckAccess()
+                && app.TryFindResource(key) is string value && !string.IsNullOrEmpty(value))
+                return value;
         }
-        catch
-        {
-            // 极早期（Application 还没建好）或资源字典异常时静默回退，
-            // 绝不能因为取一句文案失败就把主流程带崩。
-        }
+        catch { }
         return fallback;
     }
 

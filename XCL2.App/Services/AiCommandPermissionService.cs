@@ -22,15 +22,15 @@ public static class AiCommandPermissionService
 
     private sealed record Inspection(Operation Operations, bool UsesPython, bool SafePython);
     private const Operation Unknown = Operation.Other | Operation.ShellCommand;
-    private const string NoWorkspace = "系统：工作目录为「无」或已经不可用时不能执行命令或操作电脑。请在 AI 助手设置中选择有效工作目录，或开启「完全访问 / 默许所有 Shell 指令」。";
+
 
     public static string? GetAccessDenial(AiAssistantConfig? config, string? action, string? path, AiWorkMode? workMode = null)
     {
-        if (config == null) return "系统：AI 助手权限设置不可用，未执行。";
+        if (config == null || !config.Enabled || config.EffectivePseudoAiMode) return "系统：AI 助手权限设置不可用，未执行。";
         var name = (action ?? "").Trim().ToLowerInvariant();
         if ((workMode ?? AiWorkModeContext.ResolveCurrentMode(config.WorkMode)) == AiWorkMode.Chat)
             return name == "read_log" && config.AllowCrashLogReading ? null : AiWorkModePolicy.ChatDeniedMessage;
-        if (name == "run_command") return CommandsWithoutWorkspaceDenied(config) ? NoWorkspace : null;
+        if (name == "run_command") return null; // Actual command is checked and approved separately.
         if (name is "list_workspace" or "read_workspace_file" or "read_file_range" or "list_project_files"
             or "search_project" or "write_workspace_file" or "create_workspace_file" or "patch_workspace_file"
             or "delete_workspace_file" or "create_directory" or "delete_directory" or "request_directory"
@@ -55,7 +55,6 @@ public static class AiCommandPermissionService
             "key_press" or "keyboard" or "keyboard_input" or "keyboard_type" => Operation.Keyboard,
             _ => Operation.Other
         };
-        if (HasComputerOperation(operations) && CommandsWithoutWorkspaceDenied(config)) return NoWorkspace;
         var permissions = config.CommandPermissions ?? new AiCommandPermissions();
         if (!permissions.Post) return Denied("Post 工具");
         return GetOperationDenial(permissions, operations);
@@ -64,6 +63,23 @@ public static class AiCommandPermissionService
     /// <summary>完整字符串比较保留命令的大小写、内部空白和引号，避免改变脚本/字符串的语义。</summary>
     public static string GetCommandKey(string? shell, string? command) =>
         NormalizeShell(shell) + "|" + (command ?? "").Trim();
+
+    /// <summary>Local classification is descriptive, never a substitute for an OS sandbox.</summary>
+    public static string DescribeCommandCapabilities(string? shell, string command, string? workingDir)
+    {
+        var inspection = InspectCommand(shell, command, workingDir);
+        var labels = new List<string>();
+        foreach (var (operation, label) in new[]
+        {
+            (Operation.Read, Loc.T("Str_AiPermission_Read", "读取")), (Operation.Create, Loc.T("Str_AiPermission_Create", "新建")), (Operation.Modify, Loc.T("Str_AiPermission_Modify", "修改")),
+            (Operation.Delete, Loc.T("Str_AiPermission_Delete", "删除")), (Operation.RunPython, Loc.T("Str_AiPermission_Python", "Python 执行")),
+            (Operation.OpenWindow, Loc.T("Str_AiPermission_OpenWindow", "打开窗口")), (Operation.CloseWindow, Loc.T("Str_AiPermission_CloseWindow", "关闭窗口")),
+            (Operation.MouseMove, Loc.T("Str_AiPermission_MouseMove", "鼠标移动")), (Operation.MouseClick, Loc.T("Str_AiPermission_MouseClick", "鼠标点击")),
+            (Operation.MouseRightClick, Loc.T("Str_AiPermission_MouseRightClick", "鼠标右键")), (Operation.Keyboard, Loc.T("Str_AiPermission_Keyboard", "键盘输入"))
+        }) if (inspection.Operations.HasFlag(operation)) labels.Add(label);
+        if ((inspection.Operations & Unknown) != 0) labels.Add(Loc.T("Str_AiPermission_Unknown", "未识别 / 复合脚本：可能读写文件、联网或启动进程"));
+        return labels.Count == 0 ? Loc.T("Str_AiPermission_UnknownScope", "无法确认具体操作范围") : string.Join("、", labels);
+    }
 
     public static string? GetCommandDenial(AiAssistantConfig? config, string? shell, string? command, string? workingDir, AiWorkMode? workMode = null)
     {
@@ -94,11 +110,12 @@ public static class AiCommandPermissionService
     /// <summary>单次 Shell 审批也不能覆盖工作模式、目录、精确禁止和关闭的电脑操作能力。</summary>
     public static string? GetCommandApprovalDenial(AiAssistantConfig? config, string? shell, string? command, string? workingDir, AiWorkMode? workMode = null)
     {
-        if (config == null) return "系统：AI 助手权限设置不可用，未执行。";
+        if (config == null || !config.Enabled || config.EffectivePseudoAiMode) return "系统：AI 助手权限设置不可用，未执行。";
         var mode = workMode ?? AiWorkModeContext.ResolveCurrentMode(config.WorkMode);
         if (!AiWorkModePolicy.Allows(mode, "run_command")) return AiWorkModePolicy.GetDeniedMessage(mode);
         if (string.IsNullOrWhiteSpace(command)) return "系统：命令不能为空，未执行。";
-        if (CommandsWithoutWorkspaceDenied(config)) return NoWorkspace;
+        if (string.IsNullOrWhiteSpace(workingDir) || !Path.IsPathFullyQualified(workingDir) || !Directory.Exists(workingDir))
+            return "系统：Shell 启动目录不可用，未执行。";
         var permissions = config.CommandPermissions ?? new AiCommandPermissions();
         var inspection = InspectCommand(shell, command, workingDir);
         var computerDenial = GetOperationDenial(permissions, ComputerOperations(inspection.Operations));
@@ -136,9 +153,15 @@ public static class AiCommandPermissionService
         return true;
     }
 
-    private static bool CommandsWithoutWorkspaceDenied(AiAssistantConfig config) =>
-        (string.IsNullOrWhiteSpace(config.WorkingDirectory) || !Directory.Exists(config.WorkingDirectory))
-        && !config.FullDiskAccess && !config.AllowAllShellCommands;
+    internal static string ResolveShellDirectory(AiAssistantConfig? config)
+    {
+        var configured = config?.WorkingDirectory;
+        if (!string.IsNullOrWhiteSpace(configured) && Path.IsPathFullyQualified(configured) && Directory.Exists(configured))
+            return Path.GetFullPath(configured);
+        // The launcher or an uploaded project is never implicitly an approved workspace.
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        return system;
+    }
 
     // This gate must not probe the filesystem: even File.Exists on a UNC path can
     // initiate Windows network authentication before the ordinary tool confirmation.
@@ -193,7 +216,6 @@ public static class AiCommandPermissionService
 
     private static Operation ComputerOperations(Operation operations) => operations &
         (Operation.MouseMove | Operation.MouseClick | Operation.MouseRightClick | Operation.Keyboard | Operation.OpenWindow | Operation.CloseWindow);
-    private static bool HasComputerOperation(Operation operations) => ComputerOperations(operations) != Operation.None;
 
     private static string NormalizeShell(string? shell) => (shell ?? "powershell").Trim().ToLowerInvariant() switch
     {

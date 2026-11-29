@@ -31,12 +31,12 @@ public partial class PluginSettingsHostDialog : OverlayDialogControl
             }
             catch (Exception ex)
             {
-                MessageBoxDialog.ShowWarning($"保存配置失败：{ex.Message}", "保存配置");
+                MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_913672e5b2ad325d", "保存配置失败：{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Legacy_70f3a6068cbe88cc", "保存配置"));
                 return;
             }
         }
 
-        ToastService.ShowSuccess("配置已保存。");
+        ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_523ac2ec336fcc21", "配置已保存。"));
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseWith(null);

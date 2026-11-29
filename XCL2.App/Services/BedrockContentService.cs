@@ -526,7 +526,7 @@ public class BedrockContentService
         var psi = new ProcessStartInfo(exe)
         {
             WorkingDirectory = installDir,   // bedrock_server.exe 按相对路径读 server.properties/世界数据，必须在这里起
-            UseShellExecute = true,
+            UseShellExecute = false,
         };
         var proc = Process.Start(psi);
         return proc ?? throw new InvalidOperationException("启动基岩版服务端进程失败。");
@@ -760,7 +760,7 @@ public class BedrockContentService
         try
         {
             var (exitCode, output) = await RunPowershellAsync(
-                "-NoProfile -ExecutionPolicy Bypass -Command \"Get-AppxPackage | Select-Object Name, Version | ConvertTo-Csv -NoTypeInformation\"", ct);
+                "Get-AppxPackage | Select-Object Name, Version | ConvertTo-Csv -NoTypeInformation", ct);
             if (exitCode == 0 && !string.IsNullOrWhiteSpace(output))
                 ParseAppxPackageCsv(output, installed);
         }
@@ -823,7 +823,9 @@ public class BedrockContentService
                         await src.CopyToAsync(dst, ct);
                     }
 
-                    var (exitCode, error) = await RunPowershellAsync($"-NoProfile -Command \"Add-AppxPackage -Path '{tmpFile.Replace("'", "''")}'\"", ct, isInstaller: true);
+                    var (exitCode, error) = await RunPowershellAsync(
+                        "$ErrorActionPreference = 'Stop'; Add-AppxPackage -Path $env:XCL2_APPX_DEPENDENCY_PATH", ct,
+                        isInstaller: true, packagePath: tmpFile);
                     if (exitCode != 0)
                         throw new InvalidOperationException($"{name} 安装失败：{error.Trim()}");
                     else
@@ -984,8 +986,8 @@ public class BedrockContentService
         return result;
     }
 
-    private static async Task<(int ExitCode, string Output)> RunPowershellAsync(string arguments,
-        CancellationToken ct = default, bool isInstaller = false)
+    private static async Task<(int ExitCode, string Output)> RunPowershellAsync(string script,
+        CancellationToken ct = default, bool isInstaller = false, string? packagePath = null)
     {
         ct.ThrowIfCancellationRequested();
         var item = DownloadQueueService.Instance.CurrentItem;
@@ -995,15 +997,11 @@ public class BedrockContentService
 
         async Task<(int ExitCode, string Output)> RunProcessAsync()
         {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = arguments,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            };
+            var psi = WindowsToolLaunch.PowerShell(script);
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            psi.CreateNoWindow = true;
+            if (packagePath != null) psi.Environment["XCL2_APPX_DEPENDENCY_PATH"] = Path.GetFullPath(packagePath);
             using var process = Process.Start(psi);
             if (process == null) return (1, "无法启动 PowerShell");
 

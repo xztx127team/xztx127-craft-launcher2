@@ -3,7 +3,7 @@ using XCL2.Preview;
 
 namespace XCL2.App.Services.Plugins;
 
-/// <summary>API 2.0 native WinUI preview contributions. No WPF controls or arbitrary XAML cross processes.</summary>
+/// <summary>提供预览卡片与外观，由启动器主界面呈现已授权插件的数据。</summary>
 public sealed class PluginPreviewService
 {
     private readonly PluginContext _context;
@@ -13,6 +13,7 @@ public sealed class PluginPreviewService
     internal PluginPreviewService(PluginContext context) { _context = context; }
     public IDisposable RegisterCard(string id, string title, string description, string destination = "worlds", string accent = "#1BD96A")
     {
+        if (_context.Remote is { } remote) return _context.Track(remote.RegisterRemote("preview.registerCard", new { id, title, description, destination, accent }));
         Demand(); Validate(id, title, description, accent);
         if (destination is not ("home" or "instances" or "worlds" or "settings" or "ai" or "downloads" or "plugins")) throw new ArgumentException("不支持的预览导航目标。");
         var key = _context.PluginId + ":" + id;
@@ -27,19 +28,21 @@ public sealed class PluginPreviewService
     }
     public void UpdateCard(string id, string title, string description, string accent = "#1BD96A")
     {
+        if (_context.Remote is { } remote) { remote.Request<bool>("preview.updateCard", new { id, title, description, accent }); return; }
         Demand(); Validate(id, title, description, accent); var key = _context.PluginId + ":" + id;
         lock (Gate)
         { if (!Cards.TryGetValue(key, out var value)) throw new KeyNotFoundException(id); Cards[key] = (_context, value.Card with { Title = title, Description = description, Accent = accent }); }
     }
     public IDisposable SetAppearance(string title, string accent = "#1BD96A", bool compact = false)
     {
+        if (_context.Remote is { } remote) return _context.Track(remote.RegisterRemote("preview.setAppearance", new { title, accent, compact }));
         Demand(); Validate("appearance", title, "", accent); var key = _context.PluginId;
         var appearance = new PreviewAppearance(title, accent, compact);
         lock (Gate) Appearances[key] = (_context, appearance);
         return _context.Track(new PluginRegistration(() => { lock (Gate) if (Appearances.TryGetValue(key, out var current) && ReferenceEquals(current.Appearance, appearance)) Appearances.Remove(key); }));
     }
     private void Demand()
-    { _context.Permissions.Demand(PluginPermissionNames.UiPreview); if (ConfigService.Active?.Config.EnablePreviewPluginApi != true) throw new InvalidOperationException("请先由用户在 API 设置中开启 WinUI 3 预览扩展。"); }
+    { _context.Permissions.Demand(PluginPermissionNames.UiPreview); if (ConfigService.Active?.Config.EnablePreviewPluginApi != true) throw new InvalidOperationException("请先由用户在 API 设置中开启界面预览扩展。"); }
     private static void Validate(string id, string title, string description, string accent)
     {
         if (string.IsNullOrWhiteSpace(id) || id.Length > 80 || string.IsNullOrWhiteSpace(title) || title.Length > 80 || description.Length > 1000 || !Regex.IsMatch(accent, "\\A#[0-9A-Fa-f]{6}\\z")) throw new ArgumentException("预览参数无效。");

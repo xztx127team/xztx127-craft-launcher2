@@ -31,10 +31,9 @@ public partial class MainWindow : Window
         new(msg => LauncherLogService.AppendLine("[插件] " + msg));
 
     /// <summary>
-    /// 导入用户选择的插件文件：逐个检查同名冲突并询问处理方式，统一重新扫描；
-    /// 对本次新导入且带公开清单的插件，如果首次启用/权限集合发生变化，则立即引导用户完成授权，
-    /// 授权保存后再扫描一次，让 Provider、事件、UI、Runtime 等注册在这次导入流程里真正生效。
-    /// 用户取消授权时只保留安装文件，不会静默授予权限，插件会以 AuthorizationRequired 状态留在管理页。
+    /// 导入后保持禁用，按当前文件快照审核权限与运行方式，包括旧版和零权限插件。
+    /// 只启动本次被用户明确启用的插件；不重新扫描运行全部插件或触发无关管理员 UAC。
+    /// 取消审核保留安装文件，运行前仍须完成当前内容的授权。
     /// </summary>
     public void ImportPluginFiles(IEnumerable<string> files)
     {
@@ -45,9 +44,8 @@ public partial class MainWindow : Window
         var preview = string.Join("\n", sources.Take(6).Select(path => "• " + Path.GetFileName(path)));
         if (sources.Length > 6) preview += $"\n…以及另外 {sources.Length - 6} 个文件";
         if (!MessageBoxDialog.ShowDangerConfirm(
-                "第三方插件会在启动器进程内运行代码（DLL）或启动独立程序（EXE）。插件 API 的敏感能力会按清单授权，但第三方代码本身仍拥有当前用户进程能够获得的系统权限。\n\n" +
-                "这些插件未经 XCL2 官方验证；请只导入你信任来源的文件。带 plugin.json 的插件随后还会逐项显示并请求 API 权限。\n\n" + preview,
-                "导入第三方插件", "取消", "我已了解风险，继续")) return;
+                XCL2.App.Services.Loc.F("Str_Legacy_36ad33ca913bac57", "DLL 和 EXE 插件只能在 AppContainer 沙盒中运行。若沙盒不可用，启动器会停止启动。每项宿主权限都需要单独审核。\n\n导入后可查看插件申请的权限及匹配结果。审核并启用后插件才会启动，旧插件也需要审核。\n\n{0}", (preview)),
+                XCL2.App.Services.Loc.T("Str_Legacy_ff134c232a2ea0ba", "导入第三方插件"), XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), XCL2.App.Services.Loc.T("Str_Legacy_09fd868c4754ec48", "我已了解风险，继续"))) return;
 
         var importedPaths = new List<string>();
         foreach (var file in sources)
@@ -60,53 +58,87 @@ public partial class MainWindow : Window
                     action = PluginConflictDialog.Choose(Path.GetFileNameWithoutExtension(file), conflict);
                 if (conflict != null && action == Services.Plugins.PluginInstallConflictAction.Cancel) continue;
                 var installed = Plugins.InstallFromFile(file, action);
-                if (installed != null) importedPaths.Add(installed);
+                if (installed != null)
+                {
+                    importedPaths.Add(installed);
+                    Plugins.SetEnabled(installed, false);
+                }
             }
             catch (Exception ex)
             {
                 LauncherLogService.AppendLine($"[插件] 导入 {file} 失败：{ex.Message}");
-                ToastService.ShowWarning($"导入插件失败：{Path.GetFileName(file)}（{ex.Message}）");
+                ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_67a170e605dd231f", "导入插件失败：{0}（{1}）", (Path.GetFileName(file)), (ex.Message)));
             }
         }
         if (importedPaths.Count == 0) return;
 
         Plugins.StartPolicy = ConfigService.Config.PluginLaunchMode;
-        Plugins.ScanAndLoad();
-
-        var authorizationChanged = false;
-        foreach (var installed in importedPaths.Distinct(StringComparer.OrdinalIgnoreCase))
+        try { Plugins.RefreshCatalog(); }
+        catch (Exception ex)
         {
-            var info = Plugins.Plugins.FirstOrDefault(p => p.FilePath.Equals(installed, StringComparison.OrdinalIgnoreCase));
-            if (info?.Metadata is not { IsLegacy: false } metadata ||
-                !info.Diagnostics.Any(d => d.Code == "AuthorizationRequired")) continue;
+            LauncherLogService.AppendLine("[插件] 刷新导入列表失败：" + ex.Message);
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_7dfbc2fbfe88172b", "安装文件已保留，但刷新列表失败。仍可继续逐项审核本次安装的插件。\n\n{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Legacy_a6dd26ed98b58338", "插件列表"));
+        }
 
-            var dialog = new PluginPermissionsDialog(metadata, Plugins.GetGrantedPermissions(installed));
-            if (OverlayDialogService.ShowModal(dialog) != true) continue;
+        var installedPaths = importedPaths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var approvedToStart = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var reviewed = new Dictionary<string, Services.Plugins.PluginMetadata>(StringComparer.OrdinalIgnoreCase);
+        foreach (var installed in installedPaths)
+        {
             try
             {
-                Plugins.SetPermissions(installed, dialog.Granted);
-                authorizationChanged = true;
+                var snapshot = Plugins.GetAuthorizationSnapshot(installed);
+                var dialog = new PluginPermissionsDialog(snapshot.Metadata, snapshot.Review.Retained,
+                    snapshot.ExecutionMode, snapshot.Review, snapshot.Warnings, offerEnableAfterSave: true);
+                if (OverlayDialogService.ShowModal(dialog) != true) continue;
+                Plugins.SetAuthorization(installed, dialog.Granted, dialog.SelectedExecutionMode, snapshot.Fingerprint, dialog.DeviceConfirmed);
+                reviewed[installed] = snapshot.Metadata;
+                if (dialog.EnableAfterSave)
+                {
+                    Plugins.SetEnabled(installed, true);
+                    approvedToStart.Add(installed);
+                }
             }
             catch (Exception ex)
             {
-                LauncherLogService.AppendLine($"[插件] 保存 {metadata.Name} 授权失败：{ex.Message}");
+                LauncherLogService.AppendLine($"[插件] 保存 {Path.GetFileName(installed)} 授权失败：{ex.Message}");
                 MessageBoxDialog.ShowWarning(ex.Message, Loc.T("Str_Plugin_Authorize", "插件授权"));
             }
         }
 
-        // 等全部权限选择结束后只重载一次，避免导入多个有依赖关系的插件时每授权一个就把整套插件反复停启。
-        if (authorizationChanged) Plugins.ScanAndLoad();
-
-        var stillPending = importedPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count(path =>
-            Plugins.Plugins.FirstOrDefault(p => p.FilePath.Equals(path, StringComparison.OrdinalIgnoreCase))?.Diagnostics
-                .Any(d => d.Code == "AuthorizationRequired") == true);
-        ToastService.ShowSuccess(stillPending == 0
-            ? $"已导入并完成注册 {importedPaths.Count} 个插件"
-            : $"已导入 {importedPaths.Count} 个插件；其中 {stillPending} 个等待授权后注册");
+        // Review the entire batch first, then load requested dependencies before their dependents.
+        // Existing sessions participate in dependency checks but are never restarted here.
+        var candidates = Plugins.Plugins.Select(info => new Services.Plugins.PluginLoadCandidate
+        {
+            FilePath = info.FilePath,
+            Metadata = reviewed.TryGetValue(info.FilePath, out var metadata) ? metadata : info.Metadata,
+            WillRun = approvedToStart.Contains(info.FilePath) || info.Enabled && info.LoadError == null && info.Context != null && info.RunningProcess != null
+        }).ToArray();
+        var failures = new List<string>();
+        foreach (var candidate in Services.Plugins.PluginDependencyPlanner.Sort(candidates).Where(item => approvedToStart.Contains(item.FilePath)))
+        {
+            try
+            {
+                if (candidate.Errors.Count > 0) throw new InvalidOperationException(string.Join("；", candidate.Errors.Select(error => error.SafeMessage)));
+                Plugins.QueueReload(candidate.FilePath);
+                var loaded = Plugins.Plugins.FirstOrDefault(info => info.FilePath.Equals(candidate.FilePath, StringComparison.OrdinalIgnoreCase));
+                if (loaded?.LoadError is { } error) throw new InvalidOperationException(error);
+            }
+            catch (Exception ex)
+            {
+                failures.Add(Path.GetFileName(candidate.FilePath) + "：" + ex.Message);
+                LauncherLogService.AppendLine($"[插件] 导入后启动 {candidate.FilePath} 失败：{ex.Message}");
+            }
+        }
+        if (failures.Count > 0)
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_bcfe0b06d56b4d1e", "以下插件未成功启动，未自动改用其他运行方式。依赖插件需先成功运行，再从插件管理中重试。\n\n{0}", (string.Join("\n", failures))), XCL2.App.Services.Loc.T("Str_Legacy_3eb227e0206b810b", "插件导入结果"));
+        var running = Plugins.Plugins.Count(info => installedPaths.Contains(info.FilePath, StringComparer.OrdinalIgnoreCase) && info.LoadError == null && info.RuntimeStatus == "运行中");
+        ToastService.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_b887e08ee202874b", "已导入 {0} 个插件；已保存授权 {1} 个，已请求启动 {2} 个，当前运行中 {3} 个。等待依赖或初始化的状态可在插件管理查看。", (installedPaths.Length), (reviewed.Count), (approvedToStart.Count - failures.Count), (running)));
     }
 
     /// <summary>全局游戏进程注册表，供主页进程控制按钮组、日志面板、崩溃/注入分析共用。</summary>
     public GameProcessManager ProcessManager { get; } = new();
+    public CaptureCoordinator CaptureCoordinator { get; private set; } = null!;
 
     /// <summary>已创建的服务器实例列表（服务端管理模块），AppData 为主存储、json/servers.json 为镜像。</summary>
     public ServerInstanceService ServerInstanceService { get; } = new();
@@ -222,7 +254,12 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        // Layered-window mode is fixed when the HWND is created; load saved
+        // appearance before XAML/interop services can initialize that handle.
+        ConfigService.Load();
         InitializeComponent();
+        InitializeLauncherHelp();
+        InitializeTitleBarAppearance();
         RoundedWindowService.Attach(this, RootWindowGrid);
         DrawerMotionBehavior.Register();
         _ = new WindowPresentationMotion(this, RootWindowGrid, RootWindowScaleTransform,
@@ -236,9 +273,10 @@ public partial class MainWindow : Window
         {
             ContentRendered -= firstFrameOnce;
             FirstFrameRendered?.Invoke(this, EventArgs.Empty);
+            ArmHelpIdleTimer();
             if (ConfigService.Config.BackupInstanceOnStartup)
             {
-                _ = Dispatcher.BeginInvoke(new Action(() => _ = RunLifecycleBackupAsync("启动时备份", showToast: false)),
+                _ = Dispatcher.BeginInvoke(new Action(() => _ = RunLifecycleBackupAsync(XCL2.App.Services.Loc.T("Str_Legacy_0dd2329e2ad2ce0a", "启动时备份"), showToast: false)),
                     DispatcherPriority.Background);
             }
         };
@@ -334,8 +372,8 @@ public partial class MainWindow : Window
             SettingsVisibilityService.TemporaryRevealActive = !SettingsVisibilityService.TemporaryRevealActive;
             settingsPage.ApplySettingsItemVisibility();
             ToastService.ShowInfo(SettingsVisibilityService.TemporaryRevealActive
-                ? "已临时显示被隐藏的设置项，再按一次 F10 恢复隐藏"
-                : "已恢复隐藏");
+                ? XCL2.App.Services.Loc.T("Str_Legacy_a8b9cde3a96f5277", "已临时显示被隐藏的设置项，再按一次 F10 恢复隐藏")
+                : XCL2.App.Services.Loc.T("Str_Legacy_ac6e9cda265f1ff2", "已恢复隐藏"));
             e.Handled = true;
         };
 
@@ -362,15 +400,20 @@ public partial class MainWindow : Window
             e.Handled = true;
         };
 
-        // F3 只切换当前运行会话的置顶状态，不写入配置；关闭并重新启动后恢复设置页中的默认值。
+        // The picker and the launcher shortcut share the same release action for a managed foreground window.
         PreviewKeyDown += (_, e) =>
         {
-            if (App.StartupArgs.DebugMode) return;
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
             if (key != Key.F3) return;
+            if (Keyboard.Modifiers == ModifierKeys.None && !e.IsRepeat && WindowPinService.TryUnpinForeground())
+            {
+                e.Handled = true;
+                return;
+            }
+            if (App.StartupArgs.DebugMode || e.IsRepeat) return;
             Topmost = !Topmost;
             e.Handled = true;
-            ToastService.ShowInfo(Topmost ? "当前会话已置顶" : "当前会话已取消置顶");
+            ToastService.ShowInfo(Topmost ? XCL2.App.Services.Loc.T("Str_Legacy_4b8a915bb52f2aba", "当前会话已置顶") : XCL2.App.Services.Loc.T("Str_Legacy_3f39eae93fbdbf89", "当前会话已取消置顶"));
         };
 
         // Esc 关闭当前最顶层的进程内弹窗（Overlay），跟 Windows 系统对话框的通行习惯
@@ -379,7 +422,9 @@ public partial class MainWindow : Window
         // 而不是只在弹窗自己的可视化树内监听——同一个原因，F11 全屏判断也放在这一层。
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape) return;
+            if (e.Handled || e.Key != Key.Escape) return;
+            // 启动取消先于输入框的 Esc 撤销，避免焦点在输入框时仍继续创建游戏进程。
+            if (TryCancelLaunchByEscape(e)) return;
             // Settings with a close guard must see Esc before input-level revert can discard edits.
             if (OverlayDialogService.TopHandlesDismissal)
             {
@@ -430,7 +475,10 @@ public partial class MainWindow : Window
         // 一脸懵不知道导航栏去哪了"这种体验问题。
         ApplySidebarCollapsedState(collapsed: false);
 
-        ConfigService.Load();
+        CaptureCoordinator = new CaptureCoordinator(this);
+        Closed += (_, _) => CaptureCoordinator.Dispose();
+        InitializeWindowTitlePreferences();
+        _ = new GameWindowPinMonitor(this, ProcessManager, ConfigService);
         InitializeNetworkDebug();
         InputExperienceService.Initialize();
         SearchListExperienceService.Initialize(() => ConfigService.Config, () => ConfigService.Save());
@@ -472,7 +520,7 @@ public partial class MainWindow : Window
         Closed += (_, _) => { try { Plugins.ShutdownAll(); } catch { /* 退出时尽力而为 */ } finally { pluginHost.Dispose(); } };
 
         // 配置真正读进来之后，才第一次按它同步所有"由配置决定显隐"的界面元素：
-        // 功能隐藏（F12 那套）、简洁模式侧边栏、实验性功能按钮的语言门控。
+        // 功能隐藏（F12 那套）、简洁模式侧边栏、实验性功能按钮的显隐。
         // 顺序上必须紧跟 Load()，且必须在 RefreshSidebar()/ShowHome() 之前——那两个
         // 会开始按当前显隐状态铺设界面。
         ApplyConfigDrivenVisibility();
@@ -580,12 +628,11 @@ public partial class MainWindow : Window
         {
             var recovered = ServerInstanceService.Instances.Count > 0;
             MessageBoxDialog.ShowWarning(
-                (recovered
+                XCL2.App.Services.Loc.F("Str_Legacy_4e8660c1c1fee92b", "{0}\n错误详情：{1}", ((recovered
                     ? "服务器列表配置文件（servers.json）读取失败，已自动从备份文件恢复。\n"
                     : "服务器列表配置文件（servers.json）读取失败，且没有可用的备份，服务器列表已重置为空。\n" +
-                      "原有服务器的文件本身没有丢失，可以在「服务端管理」页重新创建实例并指向原目录。\n") +
-                $"\n错误详情：{ServerInstanceService.LastLoadError.Message}",
-                "服务器列表读取异常");
+                      "原有服务器的文件本身没有丢失，可以在「服务端管理」页重新创建实例并指向原目录。\n")), (ServerInstanceService.LastLoadError.Message)),
+                XCL2.App.Services.Loc.T("Str_Legacy_f661869105c6bd5c", "服务器列表读取异常"));
         }
 
         // 访客模式：如果配置里该开关已经打开(比如上次关闭启动器前就是开启状态)，
@@ -735,8 +782,11 @@ public partial class MainWindow : Window
                     if (OverlayDialogService.ShowModal(agreements, dismissOnBackgroundClick: false, dismissOnEsc: false) != true)
                     {
                         ApplyRestrictedModeGating();
+                        if (ConfigService.Config.BasicAgreementAccepted) await OfferFirstSessionHelpAsync();
                         return;
                     }
+                    await OfferFirstSessionHelpAsync();
+                    if (_isWindowClosed) return;
                 }
 
                 if (!ConfigService.Config.FirstRunWizardCompleted)
@@ -750,6 +800,7 @@ public partial class MainWindow : Window
                 await EnsureStartupUpdateGateAsync();
                 if (_isWindowClosed || UpdateCheckService.IsRequiredUpdatePending) return;
                 ShowPendingAnnouncementsIfNeeded();
+                await RunStartupEnvironmentChecksAsync();
                 _ = ScanMinecraftFoldersInBackgroundAsync();
                 ApplyLauncherOpenMemoryOptimizationIfNeeded();
 
@@ -770,6 +821,7 @@ public partial class MainWindow : Window
                 await EnsureStartupUpdateGateAsync();
                 if (_isWindowClosed || UpdateCheckService.IsRequiredUpdatePending) return;
                 ShowPendingAnnouncementsIfNeeded();
+                await RunStartupEnvironmentChecksAsync();
                 ApplyLauncherOpenMemoryOptimizationIfNeeded();
             };
             ContentRendered += showAnnouncementsOnce;
@@ -820,7 +872,7 @@ public partial class MainWindow : Window
                     ConfigService.Save();
                     ApplySimplifiedModeChanged();
                 }
-                ToastService.ShowSuccess("简洁模式已开启，随时可以在首页胶囊按钮或「设置」页里关闭");
+                ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_8f9fceaa55a53ee5", "简洁模式已开启，随时可以在首页胶囊按钮或「设置」页里关闭"));
             }
         };
         if (OverlayDialogService.ShowModal(dialog) == true)
@@ -991,7 +1043,7 @@ public partial class MainWindow : Window
                     CustomBackgroundTintLayer.Visibility = Visibility.Visible;
                     ApplyCustomBackgroundVideoFitMode();
                     CustomBackgroundVideoLayer.Pause();
-                    ThemeService.SetCustomBackgroundActive(true);
+                    RefreshCustomBackgroundVisualEffect();
                 }
                 catch (Exception ex)
                 {
@@ -1066,7 +1118,7 @@ public partial class MainWindow : Window
                 CustomBackgroundTintLayer.Visibility = Visibility.Visible;
                 ApplyCustomBackgroundVideoSound();
                 ApplyCustomBackgroundVideoFitMode();
-                ThemeService.SetCustomBackgroundActive(true);
+                RefreshCustomBackgroundVisualEffect();
                 _backgroundPlaybackSuspended = true;
                 ApplyBackgroundPlaybackPolicy();
                 return true;
@@ -1075,7 +1127,7 @@ public partial class MainWindow : Window
             {
                 // 限制 GIF 体积与帧数，避免导入动画时无限预解码耗尽内存。
                 if (new FileInfo(path).Length > 30 * 1024 * 1024)
-                    throw new InvalidOperationException("GIF 动图超过 30 MB，出于内存保护未启用。");
+                    throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_413b92fb4d4d393b", "GIF 动图超过 30 MB，出于内存保护未启用。"));
                 using var stream = File.OpenRead(path);
                 var memoryStatic = AnimationSettingsService.NoAnimationModeEnabled &&
                                    AnimationSettingsService.OptimizationPreference == NoAnimationOptimization.Memory;
@@ -1084,7 +1136,7 @@ public partial class MainWindow : Window
                     memoryStatic ? System.Windows.Media.Imaging.BitmapCacheOption.OnDemand
                                  : System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
                 if (decoder.Frames.Count == 0 || decoder.Frames.Count > 200)
-                    throw new InvalidOperationException("GIF 动图帧数无效或超过 200 帧，请压缩后重试。");
+                    throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_53b64e25ce1a0bd0", "GIF 动图帧数无效或超过 200 帧，请压缩后重试。"));
                 if (memoryStatic)
                 {
                     // 按需解码首帧并复制，避免内存优先模式启动时还预解码整套 GIF。
@@ -1203,18 +1255,21 @@ public partial class MainWindow : Window
         if ((CustomBackgroundImageLayer?.Source == null && CustomBackgroundVideoLayer?.Source == null) || CustomBackgroundTintLayer == null) return;
 
         var lowPerformance = ConfigService.Config.LowPerformanceMode;
-        var percent = Math.Clamp(frostPercent, 25, 100);
-        var t = (percent - 25) / 75.0; // 0 = 基本透明，1 = 全磨砂
+        var percent = Math.Clamp(frostPercent, 0, 100);
+        var t = Math.Max(0, percent - 25) / 75.0; // 0 = 基本透明，1 = 全磨砂
 
         // 25%：几乎不糊、图片接近原始亮度、只保留很淡的主题色蒙层。
         // 100%：明显磨砂、背景被压低并增加主题色蒙层，文字/卡片可读性更稳定。
-        // 注意：上面第 1024 行的判断只保证"图片层或视频层至少一个有 Source"，
-        // 如果这次是视频层在用（CustomBackgroundImageLayer 本身仍是 null），
-        // 下面直接点 .Effect 就会真的空引用，不只是编译器误报，这里补上判空。
-        if (CustomBackgroundImageLayer?.Effect is System.Windows.Media.Effects.BlurEffect blur)
-            blur.Radius = lowPerformance ? 0 : Lerp(2, 34, t);
+        if (CustomBackgroundImageLayer != null)
+        {
+            var radius = lowPerformance || percent == 0 ? 0 : percent <= 25 ? percent * .08 : Lerp(2, 34, t);
+            if (radius == 0) CustomBackgroundImageLayer.Effect = null;
+            else if (CustomBackgroundImageLayer.Effect is System.Windows.Media.Effects.BlurEffect blur) blur.Radius = radius;
+            else CustomBackgroundImageLayer.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = radius };
+        }
         if (CustomBackgroundImageLayer != null)
             CustomBackgroundImageLayer.Opacity = Lerp(0.98, 0.76, t);
+        CustomBackgroundVideoLayer.Opacity = Lerp(0.98, 0.76, t);
         CustomBackgroundTintLayer.Opacity = Lerp(0.04, 0.30, t);
 
         // 自定义背景存在时始终让上层主题面板具备一定透感。磨砂度越高，面板越“实”，
@@ -1268,9 +1323,9 @@ public partial class MainWindow : Window
             // 必须先发现外部实例，再判断有无可关闭的游戏。
             await ProcessManager.RefreshAsync();
             if (_isWindowClosed || _activeMemoryWarningWindow != null || ProcessManager.Running.Count == 0) return;
-            ReminderCenterService.Publish("low-memory", "系统可用内存偏低",
-                $"检测时可用 {args.AvailPhysMb:N0} MB / 总共 {args.TotalPhysMb:N0} MB。可以查看游戏占用后自行决定是否关闭游戏。",
-                "查看当前内存", async () =>
+            ReminderCenterService.Publish("low-memory", XCL2.App.Services.Loc.T("Str_Legacy_2733a7cd47580f66", "系统可用内存偏低"),
+                XCL2.App.Services.Loc.F("Str_Legacy_e2022f34a9266a00", "检测时可用 {0:N0} MB / 总共 {1:N0} MB。可以查看游戏占用后自行决定是否关闭游戏。", (args.AvailPhysMb), (args.TotalPhysMb)),
+                XCL2.App.Services.Loc.T("Str_Legacy_1f7163d5ba8275b2", "查看当前内存"), async () =>
                 {
                     if (_isWindowClosed || _activeMemoryWarningWindow != null) return;
                     await ProcessManager.RefreshAsync();
@@ -1278,13 +1333,13 @@ public partial class MainWindow : Window
                     if (_isWindowClosed || _activeMemoryWarningWindow != null || memory == null || memory.TotalMb == 0) return;
                     var load = (uint)Math.Clamp(100d * (1 - (double)memory.AvailableMb / memory.TotalMb), 0, 100);
                     if (load < 100 - _memoryWatchdog.LowMemoryThresholdPercent && memory.AvailableMb > (ulong)_memoryWatchdog.LowMemoryThresholdMb)
-                    { ToastService.ShowInfo("当前可用内存已恢复，无需根据旧提醒关闭游戏。"); return; }
-                    if (ProcessManager.Running.Count == 0) { ToastService.ShowInfo("目前没有可管理的游戏进程。"); return; }
+                    { ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_f967378b2841f474", "当前可用内存已恢复，无需根据旧提醒关闭游戏。")); return; }
+                    if (ProcessManager.Running.Count == 0) { ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_77a366992b748b2b", "目前没有可管理的游戏进程。")); return; }
                     _activeMemoryWarningWindow = new MemoryWarningWindow(ProcessManager, _memoryWatchdog,
                         new MemoryWatchdogService.LowMemoryEventArgs(memory.AvailableMb, memory.TotalMb, load));
                     _activeMemoryWarningWindow.OverlayClosed += (_, _) => _activeMemoryWarningWindow = null;
                     _activeMemoryWarningWindow.Show();
-                });
+                }, kind: ToastService.ToastKind.Warning);
         }
         finally { _memoryWarningPending = false; }
     }
@@ -1297,6 +1352,7 @@ public partial class MainWindow : Window
             return;
         }
         ApplyNetworkDebugPreference();
+        RefreshTitleBarAppearance();
         ForcedTopmostService.Refresh();
         var enabled = ConfigService.Config.TouchModeEnabled;
         if (_lastSavedTouchModeEnabled && !enabled) TouchOverlayService.CloseAll();
@@ -1308,12 +1364,12 @@ public partial class MainWindow : Window
         try
         {
             var acc = ConfigService.GetSelectedAccount();
-            CurrentAccountText.Text = acc == null ? Loc.T("Str_Launch_NoAccount", "未选择账户") : $"当前账户: {acc.DisplayLabel}";
+            CurrentAccountText.Text = acc == null ? Loc.T("Str_Launch_NoAccount", "未选择账户") : Loc.F("Str_Status_CurrentAccount", "当前账户：{0}", acc.DisplayLabel);
             CurrentVersionText.Text = string.IsNullOrEmpty(ConfigService.Config.SelectedVersionId)
-                ? "未选择版本"
-                : $"当前版本: {ConfigService.Config.SelectedVersionId}";
-            CurrentAccountText.ToolTip = acc?.DisplayLabel ?? "未选择账户";
-            CurrentVersionText.ToolTip = ConfigService.Config.SelectedVersionId ?? "未选择版本";
+                ? Loc.T("Str_Launch_NoVersion", "未选择版本")
+                : Loc.F("Str_Status_CurrentVersion", "当前版本：{0}", ConfigService.Config.SelectedVersionId);
+            CurrentAccountText.ToolTip = acc?.DisplayLabel ?? Loc.T("Str_Launch_NoAccount", "未选择账户");
+            CurrentVersionText.ToolTip = ConfigService.Config.SelectedVersionId ?? Loc.T("Str_Launch_NoVersion", "未选择版本");
         }
         catch
         {
@@ -1397,8 +1453,8 @@ public partial class MainWindow : Window
             var names = string.Join("\n", newlyAdded.Select(f => $"• {f.Name}  ({f.Path})"));
 
             await MessageBoxDialog.ShowInfoAsync(
-                $"启动时自动发现了 {newlyAdded.Count} 个新的 .minecraft 文件夹，已加入「版本选择」页的文件夹列表：\n\n{names}",
-                "自动发现新文件夹");
+                XCL2.App.Services.Loc.F("Str_Legacy_f82823cafba240e2", "启动时自动发现了 {0} 个新的 .minecraft 文件夹，已加入「版本选择」页的文件夹列表：\n\n{1}", (newlyAdded.Count), (names)),
+                XCL2.App.Services.Loc.T("Str_Legacy_6fb8c386fe38a102", "自动发现新文件夹"));
         }
         catch (Exception ex)
         {
@@ -1408,46 +1464,51 @@ public partial class MainWindow : Window
         }
     }
 
+    private Task<List<JavaCandidate>>? _startupJavaScan;
+
+    private Task<List<JavaCandidate>> GetStartupJavaScan()
+    {
+        if (_startupJavaScan != null) return _startupJavaScan;
+        var registered = ConfigService.Config.InstalledJavas.Select(entry => entry.JavawPath)
+            .Append(ConfigService.Config.JavaPath ?? "").Append(JavaEnvironmentPaths.ResolveCommandLinePath(App.StartupArgs.JavaPathOverride) ?? "").ToArray();
+        return _startupJavaScan = Task.Run(async () =>
+        {
+            var service = new JavaService();
+            var quick = await service.QuickDetectJavaAsync(default, registered).ConfigureAwait(false);
+            var seen = quick.Select(item => JavaEnvironmentPaths.RuntimeKey(item.JavawPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var common = await service.ScanCommonJavaLocationsAsync(alreadyScanned: seen).ConfigureAwait(false);
+            quick.AddRange(common);
+            return quick;
+        });
+    }
+
     private async Task ScanJavaInBackgroundAsync()
     {
         try
         {
-            // 这两个 Java 探测方法虽然返回 Task，但它们在遇到第一个 await 之前会同步枚举
-            // Program Files / AppData / 注册表 / PATH。直接从 ContentRendered 的 UI 回调调用时，
-            // 这段“async 方法的同步前半段”仍然跑在 UI 线程上，目录多的机器就会出现窗口已经
-            // 打开却连续几秒“未响应”的现象。必须把整个探测调用（包括第一个 await 之前的代码）
-            // 一起丢进线程池，而不是只相信方法名里的 Async。
-            var merged = await Task.Run(async () =>
-            {
-                var javaService = new JavaService();
-                var quick = await javaService.QuickDetectJavaAsync().ConfigureAwait(false);
-                var common = await javaService.ScanCommonJavaLocationsAsync().ConfigureAwait(false);
-
-                return quick.Concat(common)
-                    .GroupBy(c => c.JavawPath, StringComparer.OrdinalIgnoreCase)
-                    .Select(g => g.First())
-                    .ToList();
-            });
+            var merged = await GetStartupJavaScan();
             if (merged.Count == 0) return;
 
             var cfg = ConfigService.Config;
             var existingPaths = new HashSet<string>(
-                cfg.InstalledJavas.Select(j => j.JavawPath), StringComparer.OrdinalIgnoreCase);
+                cfg.InstalledJavas.Select(j => JavaEnvironmentPaths.RuntimeKey(j.JavawPath)), StringComparer.OrdinalIgnoreCase);
 
+            var refreshed = JavaRegistrationRefreshPolicy.RefreshExisting(cfg.InstalledJavas,
+                merged.Select(candidate => (candidate.JavawPath, candidate.Version)), File.Exists);
             var added = 0;
             foreach (var candidate in merged)
             {
-                if (existingPaths.Contains(candidate.JavawPath)) continue;
+                if (existingPaths.Contains(JavaEnvironmentPaths.RuntimeKey(candidate.JavawPath))) continue;
 
                 int? major = candidate.Version != null
                     ? JavaVersionOutputPolicy.ParseMajorValue(candidate.Version)
                     : null;
                 ConfigService.RegisterJava(candidate.JavawPath, major, "Detected");
-                existingPaths.Add(candidate.JavawPath);
+                existingPaths.Add(JavaEnvironmentPaths.RuntimeKey(candidate.JavawPath));
                 added++;
             }
 
-            if (added == 0) return;
+            if (added == 0 && refreshed == 0) return;
 
             ConfigService.Save();
 
@@ -1481,9 +1542,9 @@ public partial class MainWindow : Window
             if (leavingSettingsPage.HasUnsavedChanges)
             {
                 var choice = MessageBoxDialog.ShowThreeChoice(
-                    "设置页还有未保存的改动，离开前要怎么处理这些改动？",
-                    "有未保存的设置",
-                    "重新编辑", "放弃改动", "保存设置");
+                    XCL2.App.Services.Loc.T("Str_Legacy_0180e1d80bef1c57", "设置页还有未保存的改动，离开前要怎么处理这些改动？"),
+                    XCL2.App.Services.Loc.T("Str_Legacy_ebbd3305ceec311e", "有未保存的设置"),
+                    XCL2.App.Services.Loc.T("Str_Legacy_478e3226abd8292e", "重新编辑"), XCL2.App.Services.Loc.T("Str_Legacy_fe17a5615a9c651a", "放弃改动"), XCL2.App.Services.Loc.T("Str_Ui_Save_Settings", "保存设置"));
                 switch (choice)
                 {
                     case XclMessageResult.Cancel: // 重新编辑：取消这次切页，留在设置页
@@ -1665,7 +1726,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 主导航统一流程：稳定加载层 → 一次合成提交 → 创建轻量 UI → 首次布局 → 单次入场。
+    /// 主导航统一流程：短退场（空宿主用加载提示）→ 创建轻量 UI → 挂载并解锁 → 首布局与入场。
     /// 页面数据 IO 由各页面的异步加载处理；Dispatcher 优先级从不被当作工作线程。
     /// </summary>
     private void NavigateLazy(Func<UIElement> factory, Action<UIElement>? onLoaded = null, string? safeCacheKey = null)
@@ -1679,15 +1740,16 @@ public partial class MainWindow : Window
         var generation = _pageNavigationGeneration;
         UIElement? cachedPage = null;
         _uiPerformancePolicy?.TryGetPage(safeCacheKey, out cachedPage);
-        MainContent.Content = null;
+        // Keep the outgoing page for a short exit instead of flashing a full-page
+        // spinner on every navigation. The loading layer is only needed on a cold host.
+        HidePageLoading();
         MainContent.IsHitTestVisible = false;
-        if (cachedPage == null)
+        if (MainContent.Content == null && cachedPage == null)
         {
             PageLoadingOverlay.Content = LoadingPlaceholderFactory.Create();
             PageLoadingOverlay.Visibility = Visibility.Visible;
         }
-        else HidePageLoading();
-        _ = NavigatePageAsync(factory, onLoaded, safeCacheKey, cachedPage, generation, cancellation);
+        _currentPageLoad = NavigatePageAsync(factory, onLoaded, safeCacheKey, cachedPage, generation, cancellation);
     }
 
     private async Task NavigatePageAsync(Func<UIElement> factory, Action<UIElement>? onLoaded,
@@ -1697,7 +1759,9 @@ public partial class MainWindow : Window
             && generation == _pageNavigationGeneration;
         try
         {
-            if (cachedPage == null)
+            if (MainContent.Content != null)
+                await UiAnimationHelper.PageExitAsync(MainContent, cancellation.Token);
+            else if (cachedPage == null)
                 await UiRenderScheduler.AfterRenderAsync(PageLoadingOverlay, cancellation.Token);
             if (!IsCurrent()) return;
             // WPF 控件只能在 UI 线程构造。耗时磁盘/网络扫描已从页面构造移到异步数据流程。
@@ -1705,6 +1769,9 @@ public partial class MainWindow : Window
             if (!IsCurrent()) return;
             UiAnimationHelper.PrepareEntrance(MainContent);
             MainContent.Content = page;
+            // Interaction belongs to navigation, not to the animation's Completed event
+            // (nor to Loaded handlers which may already be fetching network catalogs).
+            HidePageLoading();
             if (!AnimationSettingsService.IsEnabled(AnimationKind.Page))
                 await UiRenderScheduler.AfterRenderAsync(MainContent, cancellation.Token);
             if (!IsCurrent()) return;
@@ -1725,11 +1792,11 @@ public partial class MainWindow : Window
             LauncherLogService.AppendLine("[页面加载] " + ex);
             var message = new TextBlock
             {
-                Text = "页面加载失败，请重试。", FontSize = 14,
+                Text = XCL2.App.Services.Loc.T("Str_Legacy_e617c2b0151756a3", "页面加载失败，请重试。"), FontSize = 14,
                 TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center
             };
             message.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
-            var retry = new Button { Content = "重新加载", Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(18, 7, 18, 7) };
+            var retry = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_edf58c870950802a", "重新加载"), Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(18, 7, 18, 7) };
             retry.Click += (_, _) => NavigateLazy(factory, onLoaded, safeCacheKey);
             var content = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             content.Children.Add(message);
@@ -1741,6 +1808,7 @@ public partial class MainWindow : Window
         {
             if (ReferenceEquals(_pageNavigationCancellation, cancellation))
             {
+                MainContent.IsHitTestVisible = true;
                 _pageNavigationCancellation = null;
                 cancellation.Dispose();
             }
@@ -1786,26 +1854,21 @@ public partial class MainWindow : Window
             var exe = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(exe))
             {
-                MessageBoxDialog.ShowWarning("无法确定启动器程序路径，因此暂时不能重启进入访客模式。", "访客模式");
+                MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_e2ccb3af2a59a34a", "无法确定启动器程序路径，因此暂时不能重启进入访客模式。"), XCL2.App.Services.Loc.T("Str_Home_Toggle_GuestMode", "访客模式"));
                 return false;
             }
 
-            var psi = new ProcessStartInfo(exe)
-            {
-                UseShellExecute = true,
-                WorkingDirectory = AppContext.BaseDirectory
-            };
-            psi.ArgumentList.Add("--guest-session");
-            psi.ArgumentList.Add("--wait-pid");
-            psi.ArgumentList.Add(Environment.ProcessId.ToString());
-            Process.Start(psi);
+            var psi = LauncherRestartCommand.Create(exe,
+                System.Reflection.Assembly.GetEntryAssembly()?.Location, AppContext.BaseDirectory,
+                guestSession: true, Environment.ProcessId);
+            using var restarted = Process.Start(psi) ?? throw new InvalidOperationException(Loc.T("Str_Launch_GuestProcessFailed", "无法创建访客模式启动器进程。"));
             Application.Current.Shutdown();
             return true;
         }
         catch (Exception ex)
         {
             LauncherLogService.AppendLine($"[访客模式] 重启失败：{ex}");
-            MessageBoxDialog.ShowWarning($"访客模式需要重启启动器，但重启失败：{ex.Message}", "访客模式");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_f88f1f3da525cc9b", "访客模式需要重启启动器，但重启失败：{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Home_Toggle_GuestMode", "访客模式"));
             return false;
         }
     }
@@ -1875,7 +1938,7 @@ public partial class MainWindow : Window
             // 命令行参数处理失败（账户/实例名写错了、页面名对不上之类）不应该让整个启动器
             // 崩溃退出——用户手边至少还有一个能正常操作的主界面，比直接闪退好得多。
             LauncherLogService.AppendLine($"[命令行参数] 处理失败: {ex}");
-            ToastService.ShowWarning($"命令行参数处理失败：{ex.Message}");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_63a3647f9cf65364", "命令行参数处理失败：{0}", (ex.Message)));
         }
     }
 
@@ -1911,7 +1974,7 @@ public partial class MainWindow : Window
     {
         if ((!useSelectedAccount && string.IsNullOrWhiteSpace(accountName)) || string.IsNullOrWhiteSpace(instanceName))
         {
-            ToastService.ShowWarning("命令行 -r 启动需要同时指定 --账户名 和 --实例名称，本次启动已跳过。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_03400bdff0f80158", "命令行 -r 启动需要同时指定 --账户名 和 --实例名称，本次启动已跳过。"));
             result?.TrySetResult(new(1, "launch", "NotStarted", "MissingArguments"));
             return;
         }
@@ -1923,8 +1986,8 @@ public partial class MainWindow : Window
         if (account == null)
         {
             ToastService.ShowWarning(string.IsNullOrWhiteSpace(accountName)
-                ? "尚未设置可用账户，请先添加并选择一个账户后再使用 --play。"
-                : $"未找到账户「{accountName}」，命令行启动已取消。");
+                ? XCL2.App.Services.Loc.T("Str_Legacy_72973182df1804e1", "尚未设置可用账户，请先添加并选择一个账户后再使用 --play。")
+                : XCL2.App.Services.Loc.F("Str_Legacy_9e81fa97493671ab", "未找到账户「{0}」，命令行启动已取消。", (accountName)));
             result?.TrySetResult(new(1, "launch", "NotStarted", "AccountNotFound"));
             return;
         }
@@ -1935,7 +1998,7 @@ public partial class MainWindow : Window
             Directory.Exists(Path.Combine(folder.Path, "versions", instanceName));
         if (!instanceExists)
         {
-            ToastService.ShowWarning($"未找到实例「{instanceName}」，命令行启动已取消。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_d78b4d1aee04e528", "未找到实例「{0}」，命令行启动已取消。", (instanceName)));
             result?.TrySetResult(new(1, "launch", "NotStarted", "InstanceNotFound"));
             return;
         }
@@ -1971,7 +2034,7 @@ public partial class MainWindow : Window
 
         if (entry.Navigate == null)
         {
-            ToastService.ShowWarning($"未找到名为「{page}」的页面，命令行 -gui 已跳过。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_70ef6925eb9629ca", "未找到名为「{0}」的页面，命令行 -gui 已跳过。", (page)));
             return;
         }
 
@@ -2136,23 +2199,49 @@ public partial class MainWindow : Window
         var panel = new AiAssistantPanel();
         panel.Attach(AiAssistantService, AiAssistantConfig);
         panel.CloseRequested += (_, _) => ShowHome();
-        panel.SettingsRequested += (_, _) =>
+        panel.SettingsRequested += (_, entryPoint) =>
         {
-            var settingsPanel = new AiAssistantSettingsPanel(AiAssistantConfig);
-            settingsPanel.Saved += (_, config) =>
-            {
-                AiAssistantConfig = config;
-                AiAssistantService.UpdateConfig(AiAssistantConfig);
-                PersistAiAssistantConfig();
-                UpdateAiFloatingButtonVisibility();
-                // 保存设置只刷新配置，不重新 Attach；否则 Attach 会重新选择历史 Session，
-                // 用户正在进行的对话会看起来“消失”。
-                panel.ApplyConfig(AiAssistantConfig);
-            };
+            var settingsPanel = new AiAssistantSettingsPanel(AiAssistantConfig, entryPoint);
+            settingsPanel.Saved += (_, config) => SaveAiAssistantConfig(config);
             OverlayDialogService.ShowModal(settingsPanel);
         };
         _aiAssistantPanel = panel;
         return panel;
+    }
+
+    /// <summary>Commit a settings draft before publishing it to live AI services.</summary>
+    public void SaveAiAssistantConfig(AiAssistantConfig next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        var previous = AiAssistantConfig;
+        var previousStored = ConfigService.Config.AiAssistant;
+        var previousFloating = ConfigService.Config.AiAssistantFloatingButton;
+        AiAssistantConfig = next;
+        try { PersistAiAssistantConfig(); }
+        catch
+        {
+            AiAssistantConfig = previous;
+            ConfigService.Config.AiAssistant = previousStored;
+            ConfigService.Config.AiAssistantFloatingButton = previousFloating;
+            AiAssistantService.UpdateConfig(previous);
+            throw;
+        }
+        AiAssistantService.UpdateConfig(next);
+        // The durable save has succeeded. A view refresh failure is not a failed save;
+        // never let the settings editor roll its checkbox back to a stale preference.
+        void RefreshView(Action action)
+        {
+            try { action(); }
+            catch (Exception ex) { ErrorPresenter.LogFallback("AI 配置已保存，界面刷新失败", ex); }
+        }
+        RefreshView(() =>
+        {
+            _aiAssistantPanel?.ApplyLocalAnswerPreferences(next.TokenSaverMode, next.PseudoAiMode);
+            _aiAssistantPanel?.ApplyConfig(next);
+        });
+        foreach (var report in _crashAnalysisDrawers.ToArray()) RefreshView(() => report.RefreshLocalPreferences(next));
+        RefreshView(RefreshFloatingAiPreferences);
+        RefreshView(() => UpdateAiFloatingButtonVisibility());
     }
 
     /// <summary>把 AI 助手完整配置立即落盘。面板里的模式/模型快速切换也调用这里。</summary>
@@ -2198,10 +2287,10 @@ public partial class MainWindow : Window
         if (!ConfigService.Config.RestrictedMode) return true;
 
         var goRead = MessageBoxDialog.ShowCustomYesNo(
-            "你只同意了基本模式协议。根据协议要求与规定，将无法为你提供完整服务。如果想使用此服务，请点击确定键去阅读协议并同意；如果需要返回，选择返回按钮",
-            "无法使用完整服务",
-            leftText: "返回",
-            rightText: "确定",
+            XCL2.App.Services.Loc.T("Str_Legacy_591a31f10174f511", "你只同意了基本模式协议。根据协议要求与规定，将无法为你提供完整服务。如果想使用此服务，请点击确定键去阅读协议并同意；如果需要返回，选择返回按钮"),
+            XCL2.App.Services.Loc.T("Str_Legacy_96b022d9c47ff107", "无法使用完整服务"),
+            leftText: XCL2.App.Services.Loc.T("Str_Common_Back", "返回"),
+            rightText: XCL2.App.Services.Loc.T("Str_Legacy_a5134905fed96604", "确定"),
             rightIsPrimary: true);
         if (!goRead) return false;
 
@@ -2264,6 +2353,19 @@ public partial class MainWindow : Window
         NavigateLazy(() => new ToolboxPage(this));
     }
 
+    internal void NavigateToWindowPinTool() => NavigateToToolboxTab(ToolboxVisibilityPolicy.WindowPinTabIndex);
+    internal void NavigateToNbtEditor() => NavigateToToolboxTab(ToolboxVisibilityPolicy.NbtTabIndex);
+
+    private void NavigateToToolboxTab(int tab)
+    {
+        NavigateLazy(() =>
+        {
+            var toolbox = new ToolboxPage(this);
+            toolbox.SelectToolboxFeature(tab);
+            return toolbox;
+        });
+    }
+
     private void NavBedrock_Click(object sender, RoutedEventArgs e)
     {
         OpenBedrockWithAgreementGate();
@@ -2283,15 +2385,8 @@ public partial class MainWindow : Window
         if (!ConfigService.Config.BedrockAgreementAccepted)
         {
             var agree = MessageBoxDialog.ShowConfirm(
-                "基岩版（Minecraft for Windows 客户端及基岩版专用服务端）由 Microsoft/Mojang 分发，" +
-                "受相关法律协议约束：\n\n" +
-                "1. 基岩版客户端通过 Microsoft Store 分发，需用户本人持有有效的微软账号与 Minecraft 许可证。" +
-                "本启动器只负责检测、唤起、管理已安装的客户端，不参与任何绕过 Store 许可证获取客户端包的行为。\n" +
-                "2. 基岩版专用服务端（BDS）由 Mojang 在官网公开免费发布，按其服务端 EULA 使用。\n" +
-                "3. 使用基岩版相关功能，即表示你已阅读并同意 Microsoft Store 服务条款、" +
-                "Minecraft 最终用户许可协议（EULA）及 Mojang 服务条款（https://www.minecraft.net/terms）。\n\n" +
-                "是否同意以上协议并继续进入「基岩版启动」页面？",
-                "基岩版分发协议");
+                XCL2.App.Services.Loc.T("Str_Legacy_723e209e6f9e3dcb", "基岩版（Minecraft for Windows 客户端及基岩版专用服务端）由 Microsoft/Mojang 分发，受相关法律协议约束：\n\n1. 基岩版客户端通过 Microsoft Store 分发，需用户本人持有有效的微软账号与 Minecraft 许可证。本启动器只负责检测、唤起、管理已安装的客户端，不参与任何绕过 Store 许可证获取客户端包的行为。\n2. 基岩版专用服务端（BDS）由 Mojang 在官网公开免费发布，按其服务端 EULA 使用。\n3. 使用基岩版相关功能，即表示你已阅读并同意 Microsoft Store 服务条款、Minecraft 最终用户许可协议（EULA）及 Mojang 服务条款（https://www.minecraft.net/terms）。\n\n是否同意以上协议并继续进入「基岩版启动」页面？"),
+                XCL2.App.Services.Loc.T("Str_Legacy_5f2f5789f88816fd", "基岩版分发协议"));
             if (!agree) return;   // 不同意就返回，可再点进入重新同意
 
             ConfigService.Config.BedrockAgreementAccepted = true;
@@ -2317,13 +2412,12 @@ public partial class MainWindow : Window
     {
         if (LocalizationService.CurrentLanguageCode == "zh-microsoft" &&
             !MessageBoxDialog.ShowConfirm(
-                "当前界面语言为「简体中文（Microsoft）」。该翻译现在及将来都不会得到完整支持，" +
-                "部分文案可能显示不全或翻译不准确。是否仍要继续打开「鸣谢与帮助」？",
-                "简体中文（Microsoft）提示"))
+                XCL2.App.Services.Loc.T("Str_Legacy_e22941e0c2f59942", "当前界面语言为「简体中文（Microsoft）」。该翻译现在及将来都不会得到完整支持，部分文案可能显示不全或翻译不准确。是否仍要继续打开「鸣谢与帮助」？"),
+                XCL2.App.Services.Loc.T("Str_Legacy_2b39458fec83154f", "简体中文（Microsoft）提示")))
         {
             return;
         }
-        NavigateLazy(() => new AboutHelpPage(this), safeCacheKey: UiPerformancePolicy.AboutHelpPageKey);
+        NavigateLazy(() => new AboutHelpPage(this));
     }
 
     /// <summary>侧边栏当前是否处于"收起"状态。</summary>
@@ -2484,6 +2578,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnLanguageChanged()
     {
+        RefreshSidebar();
         RefreshExperimentalNavVisibility();
         ApplySidebarCollapsedState(_sidebarCollapsed);
         ApplySidebarPreferences();
@@ -2491,18 +2586,12 @@ public partial class MainWindow : Window
 
     private void RefreshExperimentalNavVisibility()
     {
-        // 简洁模式开启时「实验性功能」也算在"收进更多"的九个按钮之内（见
-        // RefreshSimplifiedModeNavVisibility），这里额外叠加一个 && 判断，两个门控
-        // 谁都能让它 Collapsed，互不影响对方各自的判断逻辑。
-        NavExperimentalButton.Visibility =
-            LocalizationService.CurrentLanguageCode == LocalizationService.ExperimentalFeaturesLanguageGate &&
-            !ConfigService.Config.SimplifiedModeEnabled
-                ? Visibility.Visible
-                : Visibility.Collapsed;
+        NavExperimentalButton.Visibility = ConfigService.Config.SimplifiedModeEnabled
+            ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>简洁模式下，从侧边栏隐藏、改为收进「更多」磁贴页的九个导航按钮。
-    /// 「实验性功能」不在该数组里——它有自己独立的语言门控，见 RefreshExperimentalNavVisibility，
+    /// 「实验性功能」不在该数组里——它由 RefreshExperimentalNavVisibility 单独处理，
     /// 两处判断分开写，避免互相踩踏。</summary>
     private Button[] SimplifiedModeHiddenNavButtons => new[]
     {
@@ -2543,7 +2632,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// "实验性功能"统一入口：第一次打开（cfg.ExperimentalFeaturesUnlocked 还是 false）先弹
-    /// ExperimentalGateWindow 强制等待 10 秒确认，确认过一次之后该标记会持久化保存，
+    /// ExperimentalGateWindow 强制等待 5 秒确认，确认过一次之后该标记会持久化保存，
     /// 后续再打开直接展示面板，不需要重复罚站。
     /// 侧边栏"实验性功能"按钮和「设置」页里原来的入口都调这一个方法，避免同一段
     /// "先查/写 ExperimentalFeaturesUnlocked，再决定要不要弹网关窗口"的逻辑在两个地方各写一遍、
@@ -2555,24 +2644,15 @@ public partial class MainWindow : Window
 
         if (!cfg.ExperimentalFeaturesUnlocked)
         {
-            // 修复编译错误 CS0117："ExperimentalGateWindow 未包含 Owner 的定义"。
-            // ExperimentalGateWindow 已迁移成 Overlay 弹窗（继承 OverlayDialogControl，
-            // 一个 UserControl），本来就没有 Owner 该属性——居中和层叠关系现在统一由
-            // MainWindow 的 OverlayCard 负责，不再需要每个弹窗各自指定 owner。
-            // 这是上一轮批量清理 Owner 初始化器时的漏网：清理用的正则要求
-            // "new Xxx(...) { Owner = ... }" 带括号的构造调用，而这里是
-            // "new Xxx { Owner = ... }" 省略括号的对象初始化器写法，没被正则命中。
             var gate = new ExperimentalGateWindow();
-            gate.ShowDialog();
-
-            if (!gate.Confirmed) return; // 用户取消/关闭窗口：不解锁，不打开实验性功能面板
+            if (gate.ShowDialog() != true || !gate.Confirmed) return;
 
             cfg.ExperimentalFeaturesUnlocked = true;
             ConfigService.Save();
         }
 
         var window = new ExperimentalFeaturesWindow(this);
-        window.ShowDialog();
+        ShowHelpAwareDialog(window);
 
         // 修复"关闭实验性功能窗口时启动器主窗口会自动最小化"：ExperimentalFeaturesWindow
         // 内部还会再弹出 MultiLoaderInstallWindow 等子窗口，多层 ShowDialog() 关闭之后，
@@ -2647,17 +2727,23 @@ public partial class MainWindow : Window
 
         _isCancelLaunchState = true;
         SetLaunchButtonContent(cancel: true);
-        _launchCts = new CancellationTokenSource();
+        using var launchCancellation = new CancellationTokenSource();
+        _launchCts = launchCancellation;
         LaunchGameBtn.IsEnabled = true;
         LaunchGameBtnCollapsed.IsEnabled = true;
 
 
         try
         {
-            await LaunchInternalAsync(sender, e, skipAccountConfirm, _launchCts!.Token);
+            await LaunchInternalAsync(sender, e, skipAccountConfirm, launchCancellation.Token);
         }
         finally
         {
+            // 观察流程已经结束：冷却期间的 Esc/点击不能再作用于已成功运行的游戏。
+            _launchCts = null;
+            LaunchGameBtn.IsEnabled = false;
+            LaunchGameBtnCollapsed.IsEnabled = false;
+            HideLaunchStatus();
             // 流程结束（成功/失败/被取消）：切回"启动游戏"状态。跟进入取消态时一样，
             // 状态切换本身也要受 LaunchStateSwitchGuard 保护——如果流程几乎瞬间结束
             // （比如账户校验直接失败 return），"取消启动"文字一闪而过又变回"启动游戏"，
@@ -2681,7 +2767,14 @@ public partial class MainWindow : Window
 
     private void HandleCancelLaunchClick()
     {
-        _launchCts?.Cancel();
+        var cancellation = _launchCts;
+        if (cancellation == null || cancellation.IsCancellationRequested) return;
+        LaunchGameBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_70d344ac666f26ec", "正在取消启动…");
+        LaunchGameBtn.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_62e24e9361dcbcfe", "正在等待本次启动流程安全结束");
+        LaunchGameBtnCollapsed.ToolTip = LaunchGameBtn.ToolTip;
+        ShowLaunchStatus(XCL2.App.Services.Loc.T("Str_Legacy_70d344ac666f26ec", "正在取消启动…"));
+        try { cancellation.Cancel(); }
+        catch (AggregateException ex) { ErrorPresenter.LogFallback("启动取消回调失败，取消请求仍已发出", ex); }
     }
 
     /// <summary>统一设置展开态/收起态两个启动按钮的文字和 ToolTip，在"启动游戏"和"取消启动"之间切换。</summary>
@@ -2690,7 +2783,8 @@ public partial class MainWindow : Window
         var resourceKey = cancel ? "Str_Launch_Cancel" : "Str_Launch_Button";
         var text = Loc.T(resourceKey, cancel ? "取消启动" : "启动游戏");
         LaunchGameBtn.Content = text;
-        LaunchGameBtnCollapsed.ToolTip = text;
+        LaunchGameBtn.ToolTip = cancel ? text + "（Esc）" : text;
+        LaunchGameBtnCollapsed.ToolTip = LaunchGameBtn.ToolTip;
     }
 
     private async Task RepairMissingLibrariesAsync(string minecraftDir, string versionId, AppConfig cfg, IProgress<ProgressInfo> progress,
@@ -2701,7 +2795,7 @@ public partial class MainWindow : Window
         foreach (var layer in inheritance.Layers) item?.RegisterInstallationTarget(layer.VersionId);
         item?.RegisterInstallationTarget(inheritance.ClientLayer.VersionId);
         var plan = VersionRepairPlan.Create(inheritance);
-        using var repairDownloader = DownloadService.CreateFromConfig(cfg);
+        using var repairDownloader = DownloadService.CreateForRepair(cfg);
         await repairDownloader.DownloadLibrariesOnlyAsync(minecraftDir, plan.Libraries, progress, ct, architecture);
     }
 
@@ -2715,14 +2809,14 @@ public partial class MainWindow : Window
         CancellationToken ct = default, string? architecture = null)
     {
         if (check.VersionJsonMissing || check.EffectiveDetail == null || check.ClientDetail == null || string.IsNullOrWhiteSpace(check.ClientVersionId))
-            throw new InvalidDataException("版本描述或继承链尚未完整，无法安全确定修复目标。请先补全父版本信息。");
+            throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_0318f31f32df3b2b", "版本描述或继承链尚未完整，无法安全确定修复目标。请先补全父版本信息。"));
         var plan = VersionRepairPlan.Create(check.EffectiveDetail, check.ClientDetail, check.ClientVersionId);
         DownloadQueueService.Instance.FindActiveForVersion(minecraftDir, versionId)?.RegisterInstallationTarget(plan.ClientVersionId);
-        using var repairDownloader = DownloadService.CreateFromConfig(cfg);
+        using var repairDownloader = DownloadService.CreateForRepair(cfg);
         if (check.ClientJarMissing)
         {
             if (plan.Client.Downloads == null || !plan.Client.Downloads.TryGetValue("client", out var client) || string.IsNullOrWhiteSpace(client.Url))
-                throw new InvalidDataException($"实际客户端「{plan.ClientVersionId}」缺少主程序下载地址，无法自动补全；请重新安装对应的原版或客户端。");
+                throw new InvalidDataException(XCL2.App.Services.Loc.F("Str_Legacy_0dffb4b69b938646", "实际客户端「{0}」缺少主程序下载地址，无法自动补全；请重新安装对应的原版或客户端。", (plan.ClientVersionId)));
             await repairDownloader.DownloadClientJarOnlyAsync(minecraftDir, plan.Client, progress, ct,
                 targetVersionId: plan.ClientVersionId, targetJarBaseName: plan.ClientJarBaseName);
         }
@@ -2748,8 +2842,14 @@ public partial class MainWindow : Window
         try
         {
             var cfg = ConfigService.Config;
+            if (!LaunchMetadataReferenceService.CanConsult(cfg.LaunchCheckNetworkMode))
+            {
+                var local = await Task.Run(() => new InstanceIntegrityService(new LauncherService())
+                    .Check(folder.Path, versionId, IntegrityCheckMode.Strict, ct, architecture), ct);
+                return local.HasProblems ? XCL2.App.Services.Loc.T("Str_Legacy_dc6e7129e74af956", "当前为离线检查，未发起下载。可在启动时选择跳过补全，或在设置中切换为自动 / 在线后重试。") : null;
+            }
             var integrity = new InstanceIntegrityService(new LauncherService());
-            using var metadataDownloader = DownloadService.CreateFromConfig(cfg);
+            using var metadataDownloader = DownloadService.CreateForRepair(cfg);
             VersionManifestRoot? manifest = null;
             var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var completed = new Dictionary<string, VersionDetail>(StringComparer.OrdinalIgnoreCase);
@@ -2760,7 +2860,7 @@ public partial class MainWindow : Window
                 ct.ThrowIfCancellationRequested();
                 VersionInheritanceResolver.ValidateId(id);
                 if (completed.TryGetValue(id, out var previous)) return previous;
-                if (depth >= 64 || !active.Add(id)) throw new InvalidDataException("版本继承超过 64 层或出现循环，无法自动修复。");
+                if (depth >= 64 || !active.Add(id)) throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_57f16321560e085c", "版本继承超过 64 层或出现循环，无法自动修复。"));
                 try
                 {
                     item?.RegisterInstallationTarget(id);
@@ -2776,12 +2876,12 @@ public partial class MainWindow : Window
                     {
                         manifest ??= await metadataDownloader.GetVersionManifestAsync(ct);
                         var entry = manifest.Versions.FirstOrDefault(candidate => string.Equals(candidate.Id, id, StringComparison.OrdinalIgnoreCase));
-                        if (entry == null) throw new InvalidDataException($"版本「{id}」的描述文件缺失或损坏，且它不是可从官方清单恢复的原版；请先重新安装该版本。");
+                        if (entry == null) throw new InvalidDataException(XCL2.App.Services.Loc.F("Str_Legacy_1aff9412cf80c5b6", "版本「{0}」的描述文件缺失或损坏，且它不是可从官方清单恢复的原版；请先重新安装该版本。", (id)));
                         await metadataDownloader.InstallVersionAsync(folder.Path, entry, progress, ct);
                         jsonPath = FolderService.ResolveVersionJson(directory, id);
-                        if (jsonPath == null) throw new InvalidDataException($"补全后仍找不到版本「{id}」的描述文件。");
+                        if (jsonPath == null) throw new InvalidDataException(XCL2.App.Services.Loc.F("Str_Legacy_059e1d3f5767c807", "补全后仍找不到版本「{0}」的描述文件。", (id)));
                         own = System.Text.Json.JsonSerializer.Deserialize<VersionDetail>(await File.ReadAllTextAsync(jsonPath, ct))
-                            ?? throw new InvalidDataException($"版本「{id}」返回了空的描述文件。");
+                            ?? throw new InvalidDataException(XCL2.App.Services.Loc.F("Str_Legacy_c7e9be706a429bbc", "版本「{0}」返回了空的描述文件。", (id)));
                     }
                     if (!string.IsNullOrWhiteSpace(own.InheritsFrom)) await EnsureMetadataAsync(own.InheritsFrom, depth + 1);
                     // jar=self names the already-read client, rather than another metadata dependency.
@@ -2802,18 +2902,32 @@ public partial class MainWindow : Window
                 loaderRepair.InstallationTargetResolved += id => item?.RegisterInstallationTarget(id);
                 await loaderRepair.RepairIncompleteStandaloneProfileAsync(folder.Path, metadataId, progress, ct, architecture);
             }
+            var generatedRepair = await Task.Run(() => ForgeInstallerPreparation.FindRecoveryTarget(folder.Path, versionId, architecture), ct);
+            if (generatedRepair != null)
+            {
+                var javaId = cfg.VersionJavaIdOverrides.TryGetValue(versionId, out var selectedJava) ? selectedJava : cfg.SelectedJavaId;
+                var java = JavaEnvironmentPaths.ResolveExecutable(App.StartupArgs.JavaPathOverride ?? ConfigService.ResolveJavaPath(javaId) ?? cfg.JavaPath, preferConsole: true);
+                if (java == null)
+                    return XCL2.App.Services.Loc.T("Str_Legacy_09437471bf998bd9", "缺少需要由 Forge/NeoForge 安装器生成的文件，请先为该实例选择可用的 Java，再重试补全。仍可在启动时选择跳过。");
+                progress.Report(new ProgressInfo("重新生成加载器必要文件", 0, 1, generatedRepair.Version));
+                using var loader = new ClientLoaderInstallService(cfg);
+                loader.InstallationTargetResolved += id => item?.RegisterInstallationTarget(id);
+                await loader.InstallForgeOrNeoForgeClientAsync(folder.Path,
+                    generatedRepair.NeoForge ? ServerCoreType.NeoForge : ServerCoreType.Forge,
+                    generatedRepair.Version, java, progress, ct, repairFilesOnly: true);
+            }
             var check = await Task.Run(() => integrity.Check(folder.Path, versionId, IntegrityCheckMode.Strict, ct, architecture), ct);
             if (check.VersionJsonMissing)
-                return "版本描述文件或继承关系仍然无效，请检查循环继承、缺少主类等问题，或重新安装该版本。";
+                return XCL2.App.Services.Loc.T("Str_Legacy_9e0eda9164edac65", "版本描述文件或继承关系仍然无效，请检查循环继承、缺少主类等问题，或重新安装该版本。");
             if (check.HasProblems) await RepairInstanceIntegrityAsync(folder.Path, versionId, check, cfg, progress, ct, architecture);
             var after = await Task.Run(() => integrity.Check(folder.Path, versionId, IntegrityCheckMode.Strict, ct, architecture), ct);
-            return after.HasProblems ? "补全后仍有文件缺失，请检查网络后重试，或重新安装该版本。" : null;
+            return after.HasProblems ? XCL2.App.Services.Loc.T("Str_Legacy_bef6b06250b0ddcf", "补全后仍有文件缺失，请检查网络后重试，或重新安装该版本。") : null;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             ErrorPresenter.LogTechnicalDetail($"[未完成的安装·补全失败] {versionId}\n{ex}");
-            return "补全失败：" + ex.Message;
+            return XCL2.App.Services.Loc.F("Str_Legacy_e18c4b699c2a8409", "补全失败：{0}", (ex.Message));
         }
     }
 
@@ -2827,21 +2941,23 @@ public partial class MainWindow : Window
     {
         if (DownloadQueueService.Instance.FindActiveForVersion(folder.Path, versionId) != null)
         {
-            ToastService.ShowInfo($"「{versionId}」已经在下载列表中，请稍候。");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_503a7eb1ed121a9f", "「{0}」已经在下载列表中，请稍候。", (versionId)));
             return;
         }
 
         var cfg = ConfigService.Config;
         var javaId = cfg.VersionJavaIdOverrides.TryGetValue(versionId, out var configuredJavaId) ? configuredJavaId : cfg.SelectedJavaId;
-        var javaPath = App.StartupArgs.JavaPathOverride ?? ConfigService.ResolveJavaPath(javaId) ?? cfg.JavaPath;
+        var javaPath = JavaEnvironmentPaths.ResolveExecutable(App.StartupArgs.JavaPathOverride ?? ConfigService.ResolveJavaPath(javaId) ?? cfg.JavaPath);
         var architecture = JavaExecutableArchitecture.TryReadArchitecture(javaPath);
-        DownloadQueueService.Instance.StartNew($"补全文件 {versionId}", async (item, ct) =>
+        var queuedRepair = DownloadQueueService.Instance.StartNew(XCL2.App.Services.Loc.F("Str_Legacy_86fad134a1a518b1", "补全文件 {0}", (versionId)), async (item, ct) =>
         {
             using var repairLease = ComponentsOperationLock.AcquireForLaunch(folder.Path, versionId);
             var error = await RepairInstanceWithoutLaunchAsync(folder, versionId, item.CreateProgress(), ct, architecture);
             if (error != null) throw new InvalidOperationException(error);
             await Dispatcher.InvokeAsync(() => onSuccess?.Invoke());
         }, targetVersionId: versionId, targetFolderPath: folder.Path);
+        queuedRepair.KeepRequiredProgressOnCompletion = true;
+        DownloadQueueService.Instance.NotifyRequiredTask(queuedRepair);
     }
 
     /// <summary>
@@ -2854,98 +2970,129 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 启动前完整性检查：处理 IncompleteVersionDialog 的四种结果。
-    /// 返回 true 表示可以继续走后面的启动流程；返回 false 表示这次不应该启动
-    /// （比如用户选了"删除"、或强行启动的二级确认没通过）。
+    /// 启动前完整性检查：下载补全、继续现有文件或取消；只有确定的文件问题才要求选择。
+    /// 未能完成的检查仅提示，不把未知状态误判为缺失。继续选择不依赖诊断记录是否写入。
     /// </summary>
-    private async Task<bool> RunInstanceIntegrityCheckAsync(GameFolder folder, string versionId, AppConfig cfg, CancellationToken cancelToken, string? architecture = null)
+    private async Task<bool> RunInstanceIntegrityCheckAsync(GameFolder folder, string versionId, AppConfig cfg,
+        CancellationToken cancelToken, string? architecture = null, LauncherService.LaunchOptions? options = null,
+        bool forceInspection = false, IReadOnlyList<string>? launchProblems = null)
     {
-        if (!cfg.EnableLaunchHealthCheck || string.IsNullOrEmpty(versionId)) return true;
-
-        var mode = GetOrPromptIntegrityCheckMode(cfg);
+        if (string.IsNullOrEmpty(versionId)) return true;
+        if (!await PrepareLaunchInspectionAsync(folder, versionId, cfg, options, forceInspection, architecture, cancelToken)) return false;
+        if (!cfg.EnableLaunchHealthCheck && !forceInspection && options?.UseExpandedFileCheck != true) return true;
+        var mode = options?.UseExpandedFileCheck == true ? IntegrityCheckMode.Strict : GetOrPromptIntegrityCheckMode(cfg);
         var integrityService = new InstanceIntegrityService(new LauncherService());
+        string? repairFailure = null;
+        while (true)
+        {
+            cancelToken.ThrowIfCancellationRequested();
+            InstanceIntegrityService.IntegrityCheckResult check;
+            try { check = await Task.Run(() => integrityService.Check(folder.Path, versionId, mode, cancelToken, architecture), cancelToken); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                check = new InstanceIntegrityService.IntegrityCheckResult();
+                if (ex is ArgumentException or NotSupportedException or PathTooLongException)
+                    check.BlockingErrors.Add("启动路径不可用：" + ex.Message);
+                else check.InspectionWarnings.Add("完整性检查未完成：" + ex.Message);
+            }
+            var missingFiles = new List<string>();
+            var blockingErrors = new List<string>(check.BlockingErrors);
+            var warnings = new List<string>(check.InspectionWarnings);
+            warnings.AddRange(check.InspectionErrors);
+            if (check.VersionJsonMissing && blockingErrors.Count == 0)
+                blockingErrors.Add("版本描述文件或继承父版本未找到，无法构造 Minecraft 启动命令。" +
+                    (check.CheckedPaths.Count > 0 ? "\n" + check.CheckedPaths[0] : ""));
+            if (check.ClientJarMissing) missingFiles.Add("客户端主程序 jar 缺失或为空");
+            missingFiles.AddRange(check.MissingLibraries); missingFiles.AddRange(check.MissingAssets);
+            var legacyIssue = await GetLegacyLoaderIntegrityIssueAsync(folder, versionId, cancelToken, architecture);
+            if (legacyIssue != null) warnings.Add(legacyIssue);
+            if (launchProblems != null) missingFiles.AddRange(launchProblems);
+            if (repairFailure != null) warnings.Add(repairFailure);
+            cancelToken.ThrowIfCancellationRequested();
+            if (options != null) options.ResolvedAssetsRoot = check.ResolvedAssetsRoot;
+            var notice = LaunchIntegrityPromptPolicy.Create(missingFiles, blockingErrors, warnings);
+            if (!notice.ShouldPrompt)
+            {
+                if (notice.Warnings.Count > 0)
+                {
+                    try { LauncherLogService.AppendLine("[启动检查提示] 未确认有缺失文件，继续启动：\n" + string.Join("\n", notice.Warnings)); } catch { }
+                    ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_a9c6c532f2aebc0d", "部分文件检查未能确认，已保留检查信息；未发现确定缺失，继续启动。"));
+                }
+                return true;
+            }
+            var dlg = new IncompleteVersionDialog(versionId, notice.Details, notice.CanContinue,
+                notice.Summary, notice.Title, canRepairOnline: LaunchMetadataReferenceService.CanConsult(cfg.LaunchCheckNetworkMode));
+            if (dlg.ShowDialog() != true || dlg.Result == null) return false;
+            switch (dlg.Result)
+            {
+                case IncompleteVersionDialog.ResultChoice.ChangeSearchPaths:
+                    try
+                    {
+                        var edit = new DependencySearchPathsDialog(ResourceDownloadPath.ResolveChild(Path.Combine(folder.Path, "versions"), versionId));
+                        if (edit.ShowDialog() == true) { launchProblems = null; repairFailure = null; }
+                    }
+                    catch (Exception ex) { MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_724b5e79f4f393ca", "无法打开依赖目录设置：{0}", (ex.Message))); }
+                    continue;
+                case IncompleteVersionDialog.ResultChoice.RemoveFromList:
+                    InstanceDeletionService.HideFromList(cfg, folder.Path, versionId);
+                    if (InstanceDeletionService.BuildKey(cfg.SelectedFolderPath ?? "", cfg.SelectedVersionId ?? "") == InstanceDeletionService.BuildKey(folder.Path, versionId))
+                        cfg.SelectedVersionId = null;
+                    ConfigService.Save(); RefreshSidebar(); return false;
+                case IncompleteVersionDialog.ResultChoice.DeleteFromDisk:
+                    try
+                    {
+                        if (dlg.DeleteMode == DeleteInstanceChoiceDialog.DeleteChoice.DeleteToRecycleBin)
+                            InstanceDeletionService.DeleteToRecycleBin(cfg, folder.Path, versionId);
+                        else InstanceDeletionService.DeletePermanently(cfg, folder.Path, versionId);
+                        ConfigService.Save(); RefreshSidebar();
+                    }
+                    catch (Exception ex) { MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_8ef6d099e713004a", "删除失败：\n{0}", (ex.Message))); }
+                    return false;
+                case IncompleteVersionDialog.ResultChoice.ContinueWithExistingFiles:
+                    if (options == null) return false;
+                    if (!notice.CanContinue)
+                    {
+                        MessageBoxDialog.ShowWarning(string.Join("\n", notice.BlockingErrors), XCL2.App.Services.Loc.T("Str_Legacy_6e7029cc3779df87", "无法构造启动命令"));
+                        continue;
+                    }
+                    return ContinueUsingCurrentFiles(folder, versionId, architecture, notice.Details, check.CheckedPaths, options, cancelToken);
+                case IncompleteVersionDialog.ResultChoice.ContinueAndRepair:
+                    try
+                    {
+                        await DownloadQueueService.Instance.RunAndWaitAsync(XCL2.App.Services.Loc.F("Str_Legacy_08f5e0a09f42f1be", "启动前补全文件 {0}", (versionId)), async (item, ct) =>
+                        {
+                            var error = await RepairInstanceWithoutLaunchAsync(folder, versionId, item.CreateProgress(), ct, architecture);
+                            if (error != null) throw new InvalidOperationException(error);
+                            return true;
+                        }, cancelToken, targetVersionId: versionId, targetFolderPath: folder.Path);
+                        launchProblems = null; repairFailure = null;
+                    }
+                    catch (OperationCanceledException) when (cancelToken.IsCancellationRequested) { throw; }
+                    catch (OperationCanceledException) { repairFailure = XCL2.App.Services.Loc.T("Str_Legacy_90c774c7fd642083", "补全任务已取消。仍可选择继续使用现有文件启动。"); }
+                    catch (Exception ex) { repairFailure = XCL2.App.Services.Loc.F("Str_Legacy_d08b47ce6e3a51dd", "补全未完成：{0}", (ex.Message)); }
+                    continue; // Recheck both successful and failed repairs; never turn refusal/cancellation into a download requirement.
+                default: return false;
+            }
+        }
+    }
 
-        InstanceIntegrityService.IntegrityCheckResult check;
+    private bool ContinueUsingCurrentFiles(GameFolder folder, string versionId, string? architecture,
+        IReadOnlyList<string> problems, IReadOnlyList<string> checkedPaths, LauncherService.LaunchOptions options,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        options.AllowCurrentFilesForThisLaunch();
+        options.ForceLaunchReportPath = ForcedLaunchRecord.TryWrite(Path.Combine(App.DataDir, "logs", "integrity"), folder.Path,
+            versionId, architecture, problems, checkedPaths, "ContinueWithExistingFiles",
+            error => ErrorPresenter.LogFallback("继续使用现有文件：本地检查记录未能写入，但不阻止启动", error));
         try
         {
-            check = await Task.Run(() => integrityService.Check(folder.Path, versionId, mode, cancelToken, architecture), cancelToken);
+            LauncherLogService.AppendLine("[继续启动] 用户选择不补全，仅本次使用现有文件。" +
+                (options.ForceLaunchReportPath is { } report ? " 检查记录：" + report : " 检查记录未能写入。"));
         }
-        catch (OperationCanceledException) when (cancelToken.IsCancellationRequested) { throw; }
-        catch (Exception ex)
-        {
-            // 检查本身失败不应该阻止启动，跟原有 CheckMissingLibraries 的兜底策略一致。
-            File.AppendAllText(Path.Combine(App.DataDir, "logs", "crash.log"),
-                $"[{DateTime.Now}] 启动前实例完整性检查失败(不影响启动): {ex}\n\n");
-            return true;
-        }
-
-        if (cancelToken.IsCancellationRequested) return false;
-        if (!check.HasProblems) return true;
-
-        var problems = new List<string>();
-        if (check.VersionJsonMissing) problems.Add("版本描述文件(json)缺失或已损坏");
-        if (check.ClientJarMissing) problems.Add("客户端主程序(jar)缺失或已损坏(0 字节)");
-        problems.AddRange(check.MissingLibraries);
-        problems.AddRange(check.MissingAssets);
-
-        var dlg = new IncompleteVersionDialog(versionId, problems);
-        if (dlg.ShowDialog() != true || dlg.Result == null) return false; // 直接叉掉弹窗：当作取消启动，不猜用户想干什么
-
-        switch (dlg.Result)
-        {
-            case IncompleteVersionDialog.ResultChoice.RemoveFromList:
-                InstanceDeletionService.HideFromList(cfg, folder.Path, versionId);
-                if (InstanceDeletionService.BuildKey(cfg.SelectedFolderPath ?? "", cfg.SelectedVersionId ?? "") ==
-                    InstanceDeletionService.BuildKey(folder.Path, versionId))
-                    cfg.SelectedVersionId = null;
-                ConfigService.Save();
-                RefreshSidebar();
-                return false;
-
-            case IncompleteVersionDialog.ResultChoice.DeleteFromDisk:
-                try
-                {
-                    if (dlg.DeleteMode == DeleteInstanceChoiceDialog.DeleteChoice.DeleteToRecycleBin)
-                        InstanceDeletionService.DeleteToRecycleBin(cfg, folder.Path, versionId);
-                    else
-                        InstanceDeletionService.DeletePermanently(cfg, folder.Path, versionId);
-                    ConfigService.Save();
-                    RefreshSidebar();
-                }
-                catch (Exception ex)
-                {
-                    MessageBoxDialog.ShowError("删除失败：\n" + ex.Message);
-                }
-                return false;
-
-            case IncompleteVersionDialog.ResultChoice.ForceLaunch:
-                return true; // 已经过两级确认，放行直接启动，不做任何补全
-
-            case IncompleteVersionDialog.ResultChoice.ContinueAndRepair:
-            default:
-                try
-                {
-                    await DownloadQueueService.Instance.RunAndWaitAsync($"启动前补全文件 {versionId}", async (item, ct) =>
-                    {
-                        var error = await RepairInstanceWithoutLaunchAsync(folder, versionId, item.CreateProgress(), ct, architecture);
-                        if (error != null) throw new InvalidOperationException(error);
-                        return true;
-                    }, cancelToken, targetVersionId: versionId, targetFolderPath: folder.Path);
-                    return !cancelToken.IsCancellationRequested;
-                }
-                catch (OperationCanceledException)
-                {
-                    ToastService.ShowInfo("已取消补全，本次不启动游戏。");
-                    return false;
-                }
-                catch (Exception repairEx)
-                {
-                    ErrorPresenter.ShowFriendlyError(
-                        "自动补全失败，本次启动已停止。请检查网络后重试，或在「版本选择」页重新安装该版本。",
-                        $"[启动前补全文件失败] {repairEx}", "补全失败");
-                    return false;
-                }
-        }
+        catch { }
+        return true;
     }
 
     /// <summary>
@@ -2953,18 +3100,48 @@ public partial class MainWindow : Window
     /// try/finally 包裹，避免把冷却相关代码和原有的一大段启动流程混在一起、
     /// 显得臃肿难读。
     /// </summary>
-    private async Task LaunchInternalAsync(object sender, RoutedEventArgs e, bool skipAccountConfirm = false, CancellationToken cancelToken = default)
+    private async Task LaunchInternalAsync(object sender, RoutedEventArgs e, bool skipAccountConfirm = false, CancellationToken cancelToken = default,
+        MigrationValidationLaunchRequest? validationRequest = null, Action<GameProcessInfo>? sessionStarted = null,
+        LauncherService.LaunchOptions? retry = null)
     {
-        await EnsureStartupUpdateGateAsync();
+        using var requiredLaunchDialogs = OverlayDialogService.RequireVisibleDialogs();
+        // 取消本次等待不会取消整个启动器的更新检查，也不会绕过必要更新。
+        try { await EnsureStartupUpdateGateAsync().WaitAsync(cancelToken); }
+        catch (OperationCanceledException) when (cancelToken.IsCancellationRequested)
+        {
+            if (validationRequest == null && retry == null)
+            {
+                _startupLaunchResult?.TrySetResult(new(1, "launch", "Canceled", "LaunchCanceled"));
+                _startupLaunchResult = null;
+            }
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Cs_Launch_Cancelled", "已取消启动。"));
+            return;
+        }
         if (_isWindowClosed || UpdateCheckService.IsRequiredUpdatePending || _closeRequestAccepted) return;
-        var commandResult = _startupLaunchResult; _startupLaunchResult = null;
+        var commandResult = validationRequest == null && retry == null ? _startupLaunchResult : null;
+        var embeddedAtLaunchStart = InProcessJvmService.ActiveSession;
+        if (validationRequest == null && retry == null) _startupLaunchResult = null;
         try
         {
+        if (cancelToken.IsCancellationRequested) return;
         var cfg = ConfigService.Config;
         var account = ConfigService.GetSelectedAccount();
-        var folder = cfg.Folders.FirstOrDefault(f => f.Path == cfg.SelectedFolderPath);
+        if (retry != null)
+        {
+            account = cfg.GuestModeEnabled ? ConfigService.GuestAccount :
+                ConfigService.Accounts.FirstOrDefault(candidate => candidate.Id == retry.Account.Id);
+            if (account == null || account.Id != retry.Account.Id || account.IsGuest != retry.Account.IsGuest)
+            {
+                MessageBoxDialog.ShowInfo(Loc.T("Str_GlRetry_Account", "上次启动使用的账户已不可用。"));
+                return;
+            }
+        }
+        var targetRoot = retry?.MinecraftDir ?? validationRequest?.Target.MinecraftDirectory;
+        var folder = targetRoot == null
+            ? cfg.Folders.FirstOrDefault(f => f.Path == cfg.SelectedFolderPath)
+            : cfg.Folders.FirstOrDefault(f => InstanceDirectoryPathSafety.Same(f.Path, targetRoot));
         // Keep the clicked instance stable while account/Java dialogs and asynchronous repair are running.
-        var launchVersionId = cfg.SelectedVersionId;
+        var launchVersionId = retry?.VersionId ?? validationRequest?.Target.VersionId ?? cfg.SelectedVersionId;
 
         var needsAccountConfirm = !skipAccountConfirm &&
             (ConfigService.Accounts.Count > 1
@@ -2977,7 +3154,7 @@ public partial class MainWindow : Window
                 // Round16 反馈：之前这里直接静默 return，用户点"取消"后界面毫无反应，
                 // 体验上跟"点了没反应/软件卡死"没区别。这里跟同一方法里其它分支
                 // （没账户/没选文件夹）一样用 MessageBox 给一句明确提示。
-                MessageBoxDialog.ShowInfo(Loc.T("Str_Cs_Launch_Cancelled", "已取消启动。"), Loc.T("Str_Status_Tip", "提示"));
+                ToastService.ShowInfo(Loc.T("Str_Cs_Launch_Cancelled", "已取消启动。"));
                 return;
             }
             account = picker.SelectedAccount;
@@ -3014,13 +3191,10 @@ public partial class MainWindow : Window
         {
             var paused = installingItem.Status == DownloadQueueItemStatus.Paused;
             MessageBoxDialog.ShowInfo(
-                $"版本「{launchVersionId}」" + (paused ? "的安装还没有完成（当前已暂停）。" : "正在下载安装中。") +
-                "\n\n该版本目录里的文件还不完整，现在启动大概率会直接崩溃。\n" +
-                (paused
+                XCL2.App.Services.Loc.F("Str_Legacy_07826d33413de896", "版本「{0}」{1}\n\n该版本目录里的文件还不完整，现在启动大概率会直接崩溃。\n{2}\n\n如果只是想先玩别的，可以在「版本选择」里换一个已经装好的版本，那不受影响。", (launchVersionId), ((paused ? "的安装还没有完成（当前已暂停）。" : "正在下载安装中。")), ((paused
                     ? "请在标题栏的下载列表里点「继续」把它装完，再启动。"
-                    : "请等它装完（进度可以在标题栏的下载列表里看）再启动。") +
-                "\n\n如果只是想先玩别的，可以在「版本选择」里换一个已经装好的版本，那不受影响。",
-                "版本还在安装中");
+                    : "请等它装完（进度可以在标题栏的下载列表里看）再启动。"))),
+                XCL2.App.Services.Loc.T("Str_Legacy_17775dec38aed5ba", "版本还在安装中"));
             return;
         }
 
@@ -3032,7 +3206,7 @@ public partial class MainWindow : Window
 
             if (account.Type == AccountType.AuthServer && string.IsNullOrWhiteSpace(account.MinecraftAccessToken))
             {
-                MessageBoxDialog.ShowWarning("账户令牌仅保留在本次运行中，请先重新登录认证服务器账户后再启动。", "需要重新登录");
+                MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_d7ce885b75dbc48a", "账户令牌仅保留在本次运行中，请先重新登录认证服务器账户后再启动。"), XCL2.App.Services.Loc.T("Str_Cs_Sign_In_Required", "需要重新登录"));
                 NavAccounts_Click(sender, e);
                 return;
             }
@@ -3084,11 +3258,10 @@ public partial class MainWindow : Window
                     if (!withinGracePeriod)
                     {
                         var reasonHint = refreshFailureReason == RefreshFailureReason.TokenInvalid
-                            ? "（登录状态已被微软服务器明确拒绝，需要重新登录，无法离线继续使用。）"
-                            : "（如果直接用过期状态启动，Minecraft 会静默进入离线试玩(Demo)模式而不会报错，" +
-                              "为避免这种情况这里主动拦截。）";
+                            ? XCL2.App.Services.Loc.T("Str_Legacy_523397dd883ce085", "（登录状态已被微软服务器明确拒绝，需要重新登录，无法离线继续使用。）")
+                            : XCL2.App.Services.Loc.T("Str_Legacy_4d952be797f0ada9", "（如果直接用过期状态启动，Minecraft 会静默进入离线试玩(Demo)模式而不会报错，为避免这种情况这里主动拦截。）");
                         MessageBoxDialog.ShowWarning(
-                            $"账户「{account.Username}」的登录状态已过期，且自动刷新失败，请重新登录微软账户后再启动游戏。\n{reasonHint}",
+                            XCL2.App.Services.Loc.F("Str_Legacy_77ec20a51ffdd7c8", "账户「{0}」的登录状态已过期，且自动刷新失败，请重新登录微软账户后再启动游戏。\n{1}", (account.Username), (reasonHint)),
                             Loc.T("Str_Cs_Sign_In_Required", "需要重新登录"));
                         NavAccounts_Click(sender, e);
                         return;
@@ -3121,8 +3294,12 @@ public partial class MainWindow : Window
             // 版本隔离设置要提前算出来，因为下面判断"该版本需要 Java 几"时要扫描正确的
             // mods 目录(隔离开启时是 versions/<id>/mods，关闭时是 .minecraft 根目录下的 mods)，
             // 用错目录会导致扫描不到已安装的 mod，从而漏判 Java 版本要求。
-            var isolateVersion = InstanceIsolationPolicy.Resolve(folder.Path, launchVersionId,
-                cfg.IsolateVersionsByDefault, cfg.VersionIsolationOverrides);
+            var directoryLayout = retry?.DirectoryLayout ?? InstanceDirectoryLayout.Resolve(cfg, folder.Path, launchVersionId);
+            var isolateVersion = directoryLayout.BulkIsolation;
+            if (validationRequest != null &&
+                (!InstanceDirectoryPathSafety.Same(directoryLayout.GameDirectory, validationRequest.Target.GameDirectory)
+                 || !InstanceDirectoryPathSafety.Same(directoryLayout.DirectoryFor("saves"), validationRequest.Target.SavesDirectory)))
+                throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_dff460fb2c1dfb33", "迁移测试的目录配置已改变，请重新打开测试窗口后再启动。"));
 
             // 自动匹配 Java，按优先级从高到低：
             //   1) 用户为该具体版本单独指定的 Java 版本(VersionJavaOverrides)——最高优先级，
@@ -3135,7 +3312,7 @@ public partial class MainWindow : Window
             //      要求的 21，一进游戏 Fabric Loader 直接报 "Incompatible mods found"。
             //   3) 高级模式下用户设置的全局默认版本(cfg.PreferredJavaMajorVersion)。
             var requiredJavaMajor = LauncherService.GetRequiredJavaMajorVersion(
-                folder.Path, launchVersionId, isolateVersion);
+                folder.Path, launchVersionId, isolateVersion, directoryLayout.DirectoryFor("mods"));
 
             int? preferMajor;
             if (cfg.VersionJavaOverrides.TryGetValue(launchVersionId, out var versionOverride) && versionOverride > 0)
@@ -3153,15 +3330,16 @@ public partial class MainWindow : Window
             // Snapshot UI-owned configuration before probing executables on a worker.
             var registeredJavaPaths = ConfigService.GetJavaListInPriorityOrder().Select(entry => entry.JavawPath).ToArray();
             var javaPath = ConfigService.ResolveJavaPath(javaIdOverride);
-            var explicitCliJava = !string.IsNullOrWhiteSpace(App.StartupArgs.JavaPathOverride);
+            var explicitCliJava = retry != null || !string.IsNullOrWhiteSpace(App.StartupArgs.JavaPathOverride);
             if (explicitCliJava)
             {
-                javaPath = Path.GetFullPath(App.StartupArgs.JavaPathOverride!);
-                if (!File.Exists(javaPath)) throw new FileNotFoundException("命令行指定的 Java 文件不存在：" + javaPath, javaPath);
+                var requested = retry?.JavaPath ?? App.StartupArgs.JavaPathOverride!;
+                javaPath = JavaEnvironmentPaths.ResolveCommandLinePath(requested)
+                    ?? throw new FileNotFoundException(Loc.F("Str_Java_InvalidOverride", "指定的路径中未找到 Java 程序：{0}", requested), requested);
             }
             else if (javaPath == null)
                 javaPath = await Task.Run(() => javaService.FindJava(cfg.JavaPath, preferMajor,
-                    configService: null, cancellationToken: cancelToken, registeredJavaPaths: registeredJavaPaths), cancelToken);
+                    configService: null, cancellationToken: cancelToken, registeredJavaPaths: registeredJavaPaths, verifyUnspecifiedVersion: true), cancelToken);
             var justDownloaded = false;
 
             var skipMismatchPrompt = cfg.VersionSkipJavaMismatchPrompt.Contains(launchVersionId);
@@ -3180,21 +3358,15 @@ public partial class MainWindow : Window
                     {
                         // 强制模式：不给"仍然使用"的选项，弹窗只是告知，点确定就直接切换。
                         MessageBoxDialog.ShowWarning(
-                            $"你为该版本手动指定的 Java 是 {actualMajor}，但该版本自动匹配的应该是 Java {preferMajor}" +
-                            $"（如果不手动指定，启动器本来会自动帮你选到该版本）。\n\n" +
-                            $"已开启「强制使用匹配 Java」，将自动切换到 Java {preferMajor} 后再启动。\n{suggestion}",
-                            "Java 版本不匹配，已自动切换");
+                            XCL2.App.Services.Loc.F("Str_Legacy_c01fe864f82d3180", "你为该版本手动指定的 Java 是 {0}，但该版本自动匹配的应该是 Java {1}（如果不手动指定，启动器本来会自动帮你选到该版本）。\n\n已开启「强制使用匹配 Java」，将自动切换到 Java {2} 后再启动。\n{3}", (actualMajor), (preferMajor), (preferMajor), (suggestion)),
+                            XCL2.App.Services.Loc.T("Str_Legacy_606998915b67b509", "Java 版本不匹配，已自动切换"));
                         shouldSwitch = true;
                     }
                     else
                     {
                         var switchResult = MessageBoxDialog.ShowConfirm(
-                            $"你为该版本手动指定的 Java 是 {actualMajor}，但该版本自动匹配的应该是 Java {preferMajor}" +
-                            $"（如果不手动指定，启动器本来会自动帮你选到该版本）。用不匹配的版本启动很可能会崩溃" +
-                            $"（常见报错如 UnsupportedClassVersionError）。\n\n{suggestion}\n\n" +
-                            $"点「是」改用匹配的 Java {preferMajor}；点「否」仍然使用当前该 Java {actualMajor}（不建议，除非你清楚自己在做什么）。\n\n" +
-                            $"提示：可以在「设置」页开启「强制使用匹配 Java」，开启后遇到这种情况会直接自动切换，不再询问。",
-                            "Java 版本可能不匹配");
+                            XCL2.App.Services.Loc.F("Str_Legacy_c3b5383a8cd95a7e", "你为该版本手动指定的 Java 是 {0}，但该版本自动匹配的应该是 Java {1}（如果不手动指定，启动器本来会自动帮你选到该版本）。用不匹配的版本启动很可能会崩溃（常见报错如 UnsupportedClassVersionError）。\n\n{2}\n\n点「是」改用匹配的 Java {3}；点「否」仍然使用当前该 Java {4}（不建议，除非你清楚自己在做什么）。\n\n提示：可以在「设置」页开启「强制使用匹配 Java」，开启后遇到这种情况会直接自动切换，不再询问。", (actualMajor), (preferMajor), (suggestion), (preferMajor), (actualMajor)),
+                            XCL2.App.Services.Loc.T("Str_Legacy_aade945737fee4fe", "Java 版本可能不匹配"));
                         shouldSwitch = switchResult;
                     }
 
@@ -3203,7 +3375,7 @@ public partial class MainWindow : Window
                         // 改用匹配版本：优先用列表里已登记的匹配项，没有就清空覆盖走回下面的
                         // 自动探测/下载逻辑（preferMajor 已经算好了，FindJava/下载都会用它）。
                         javaPath = await Task.Run(() => javaService.FindJava(null, preferMajor,
-                            configService: null, cancellationToken: cancelToken, registeredJavaPaths: registeredJavaPaths), cancelToken);
+                            configService: null, cancellationToken: cancelToken, registeredJavaPaths: registeredJavaPaths, verifyUnspecifiedVersion: true), cancelToken);
                     }
                     // 非强制模式选"否"：保留原 javaPath 不变，尊重用户的明确选择。
                 }
@@ -3211,13 +3383,13 @@ public partial class MainWindow : Window
             if (javaPath == null)
             {
                 var versionHint = preferMajor is > 0
-                    ? $"该游戏需要 Java {preferMajor}，但启动器没有找到合适的 Java（可能没安装，或现有版本不匹配）。"
-                    : "启动器没有找到该游戏可用的 Java。";
+                    ? XCL2.App.Services.Loc.F("Str_Legacy_da94f1f4eca5932d", "该游戏需要 Java {0}，但启动器没有找到合适的 Java（可能没安装，或现有版本不匹配）。", (preferMajor))
+                    : XCL2.App.Services.Loc.T("Str_Legacy_87ac8db3cf9b21fd", "启动器没有找到该游戏可用的 Java。");
                 var friendlyHint = cfg.AdvancedMode ? ""
-                    : "\n\nJava 是该游戏的心脏。你可以理解为：没有 Java，游戏就只是一层空壳，操作系统不认识它，因此无法运行。";
+                    : XCL2.App.Services.Loc.T("Str_Legacy_71f378df09906251", "\n\nJava 是该游戏的心脏。你可以理解为：没有 Java，游戏就只是一层空壳，操作系统不认识它，因此无法运行。");
                 var result = MessageBoxDialog.ShowConfirm(
-                    $"{versionHint}{friendlyHint}\n\n是否让 XCL2 按该 Minecraft 版本的需求自动匹配并下载合适的便携版 Java？",
-                    "游戏缺少 Java");
+                    XCL2.App.Services.Loc.F("Str_Legacy_ce338c4f1c6e906d", "{0}{1}\n\n是否让 XCL2 按该 Minecraft 版本的需求自动匹配并下载合适的便携版 Java？", (versionHint), (friendlyHint)),
+                    XCL2.App.Services.Loc.T("Str_Legacy_528c8f077e65dba2", "游戏缺少 Java"));
                 if (!result) return;
 
                 // 启动等待统一下载列表的真实结果；取消或失败不会继续启动。
@@ -3225,9 +3397,11 @@ public partial class MainWindow : Window
                     : (Environment.Is64BitOperatingSystem ? "x64" : "x86");
                 var installMode = cfg.AdvancedMode && cfg.PreferredJavaInstallMode == "System"
                     ? JavaInstallMode.System : JavaInstallMode.Portable;
+                var packageKind = string.Equals(cfg.PreferredJavaPackageKind, "Jre", StringComparison.OrdinalIgnoreCase)
+                    ? JavaPackageKind.Jre : JavaPackageKind.Jdk;
                 var request = new JavaDownloadRequest(
                     JavaService.GetDownloadTargetMajorVersion(preferMajor is > 0 ? preferMajor.Value : 21),
-                    arch, installMode);
+                    arch, installMode, packageKind);
                 javaPath = await JavaDownloadQueueService.DownloadAsync(javaService, request, ct: cancelToken);
                 justDownloaded = true;
             }
@@ -3259,8 +3433,8 @@ public partial class MainWindow : Window
                     if (account.Type == AccountType.Offline)
                     {
                         shouldDownload = await MessageBoxDialog.ShowConfirmWithTimeoutAsync(
-                            $"离线账户「{account.Username}」需要下载「万能皮肤补丁」(authlib-injector) 才能显示自定义/正版同名皮肤，并修复部分版本下多人游戏按钮被禁用的问题。\n\n是否现在下载？不下载也可以正常启动游戏，只是会显示默认的史蒂夫/艾利克斯外观。",
-                            "是否下载万能皮肤补丁",
+                            XCL2.App.Services.Loc.F("Str_Legacy_80c5b6d75843a349", "离线账户「{0}」需要下载「万能皮肤补丁」(authlib-injector) 才能显示自定义/正版同名皮肤，并修复部分版本下多人游戏按钮被禁用的问题。\n\n是否现在下载？不下载也可以正常启动游戏，只是会显示默认的史蒂夫/艾利克斯外观。", (account.Username)),
+                            XCL2.App.Services.Loc.T("Str_Legacy_1d490e883597c1aa", "是否下载万能皮肤补丁"),
                             10, false);
                     }
 
@@ -3268,7 +3442,7 @@ public partial class MainWindow : Window
                     {
                         try
                         {
-                            await DownloadQueueService.Instance.RunAndWaitAsync("下载万能皮肤补丁",
+                            await DownloadQueueService.Instance.RunAndWaitAsync(XCL2.App.Services.Loc.T("Str_Cs_Downloading_Customskinloader", "下载万能皮肤补丁"),
                                 (item, ct) => skinService.EnsureAuthlibInjectorAsync(item.CreateProgress(), ct), cancelToken);
                         }
                         catch (OperationCanceledException) when (cancelToken.IsCancellationRequested)
@@ -3278,8 +3452,8 @@ public partial class MainWindow : Window
                         catch (Exception skinEx)
                         {
                             var hint = account.Type == AccountType.AuthServer
-                                ? "下载万能皮肤补丁失败，本次将无法通过认证服务器的皮肤/会话校验：\n"
-                                : "下载万能皮肤补丁失败，本次可能无法正常使用多人游戏（部分版本会因此禁用多人游戏按钮）、自定义皮肤也不会生效：\n";
+                                ? XCL2.App.Services.Loc.T("Str_Legacy_8d9f594aa4b80976", "下载万能皮肤补丁失败，本次将无法通过认证服务器的皮肤/会话校验：\n")
+                                : XCL2.App.Services.Loc.T("Str_Legacy_3fab5e70a6bd267e", "下载万能皮肤补丁失败，本次可能无法正常使用多人游戏（部分版本会因此禁用多人游戏按钮）、自定义皮肤也不会生效：\n");
                             MessageBoxDialog.ShowWarning(hint + skinEx.Message, Loc.T("Str_Cs_Failed_To_Download_The_Skin_Patch", "皮肤补丁下载失败"));
                         }
                     }
@@ -3297,6 +3471,7 @@ public partial class MainWindow : Window
                 autoJoinServer = configuredServer.Trim();
             }
             if (!string.IsNullOrWhiteSpace(App.StartupArgs.AutoJoinServer)) autoJoinServer = App.StartupArgs.AutoJoinServer.Trim();
+            if (validationRequest != null) autoJoinServer = null;
 
             // 每次实际启动重新计算动态内存；实例手动覆盖和全局手动值由同一服务解析。
             // 显示总量/剩余量的选择不改变百分比计算的总物理内存基准。
@@ -3316,7 +3491,7 @@ public partial class MainWindow : Window
                 LauncherLogService.AppendLine("[动态内存] " + launchMemory.Explanation);
 
             var launcher = new LauncherService();
-            var options = new LauncherService.LaunchOptions
+            var options = retry ?? new LauncherService.LaunchOptions
             {
                 MinecraftDir = folder.Path,
                 VersionId = launchVersionId,
@@ -3328,6 +3503,11 @@ public partial class MainWindow : Window
                 WindowHeight = cfg.WindowHeight,
                 ShowConsoleWindow = cfg.EnableGameConsoleWindow,
                 IsolateVersion = isolateVersion,
+                DirectoryLayout = directoryLayout,
+                ProcessMode = validationRequest == null ? cfg.GameProcessMode : GameProcessMode.Detached,
+                AutoJoinWorldName = validationRequest != null ? validationRequest.AutoJoinWorldName ?? string.Empty
+                    : instanceSettings?.AutoJoinWorldName ?? cfg.DefaultAutoJoinWorldName,
+                QuickPlayLogPath = validationRequest?.QuickPlayLogPath,
                 GameLanguage = cfg.GameLanguage,
                 GraphicsApiPreference = instanceSettings?.GraphicsApiPreference,
                 UseHighPerformanceGpu = instanceSettings?.ResolveUseHighPerformanceGpuForGame(cfg) ?? cfg.UseHighPerformanceGpuForGame,
@@ -3339,10 +3519,19 @@ public partial class MainWindow : Window
                     instanceSettings?.CustomJvmArgs, cfg.CustomJvmArgs, App.StartupArgs.ExtraJvmArgs),
                 PreLaunchCommand = cfg.PreLaunchCommand,
                 AutoJoinServerAddress = autoJoinServer,
-                RequireAutoJoinServerSupport = !string.IsNullOrWhiteSpace(App.StartupArgs.AutoJoinServer),
-                ExtraGameArgs = App.StartupArgs.ExtraGameArgs,
+                RequireAutoJoinServerSupport = validationRequest == null && !string.IsNullOrWhiteSpace(App.StartupArgs.AutoJoinServer),
+                ExtraGameArgs = validationRequest == null ? App.StartupArgs.ExtraGameArgs : null,
                 LaunchFullscreen = App.StartupArgs.LaunchFullscreen
             };
+
+            if (retry != null)
+            {
+                options.Account = account;
+                options.SkinJvmArgs = skinJvmArgs;
+                options.ProcessMode = GameProcessMode.Detached;
+                ShowLaunchStatus(Loc.T("Str_GlRetry_Preparing", "正在准备软件渲染器…"));
+                options.SoftwareRenderer = await SoftwareOpenGlRuntime.PrepareAsync(javaPath, cancelToken);
+            }
 
             // JVM 参数预检：设置里的内存 + 自定义 JVM 参数。必然会让 JVM 起不来的写法
             // （缺 -、Xms>Xmx、-Xmx4096 没单位、写了 -version、GC 冲突……）在拉起进程之前就拦下，
@@ -3361,10 +3550,8 @@ public partial class MainWindow : Window
                 var fatalJvmIssues = jvmLintIssues.Where(jx => jx.Severity == JvmIssueSeverity.Fatal).ToList();
                 if (fatalJvmIssues.Count > 0 &&
                     !MessageBoxDialog.ShowConfirm(
-                        "检测到 JVM 启动参数有问题，按现在的设置游戏很可能无法启动：\n\n" +
-                        JvmArgumentDiagnostics.FormatForDialog(fatalJvmIssues) +
-                        "\n\n是否仍要尝试启动？（选“取消”可先去修改设置）",
-                        "JVM 参数有误"))
+                        XCL2.App.Services.Loc.F("Str_Legacy_827eff14d6264c27", "检测到 JVM 启动参数有问题，按现在的设置游戏很可能无法启动：\n\n{0}\n\n是否仍要尝试启动？（选“取消”可先去修改设置）", (JvmArgumentDiagnostics.FormatForDialog(fatalJvmIssues))),
+                        XCL2.App.Services.Loc.T("Str_Legacy_db4f9f756ced7614", "JVM 参数有误")))
                     return;
             }
             catch (OperationCanceledException) when (cancelToken.IsCancellationRequested) { throw; }
@@ -3373,49 +3560,14 @@ public partial class MainWindow : Window
                 ErrorPresenter.LogFallback("JVM 参数预检失败(不影响启动)", jvmLintEx);
             }
 
-            // Old flattened loader profiles can omit dependencies from JSON entirely, so a
-            // missing-file check alone cannot see them. Repair metadata before that check.
-            if (!await RepairLegacyLoaderBeforeLaunchAsync(folder, launchVersionId, cancelToken, launchArchitecture))
-                return;
-
-            // 启动前主动完整性检查：不再只查 libraries，version json / client jar / assets
-            // 一起查（见 InstanceIntegrityService），检查粒度按用户选过的
-            // AppConfig.IntegrityCheckMode（简单/严格）来，发现问题时弹 IncompleteVersionDialog
-            // 让用户在"补全并启动 / 从列表删除 / 删除本地文件 / 强行启动"里选一个，
-            // 而不是像原来那样只有一个"是否自动下载补全"的简单确认框。
+            // Integrity issues are choices, including customized loader metadata; no automatic repair precedes the choice.
             try
             {
-                var shouldContinueLaunch = await RunInstanceIntegrityCheckAsync(folder, launchVersionId, cfg, cancelToken, launchArchitecture);
-                if (!shouldContinueLaunch) return;
+                if (!await RunInstanceIntegrityCheckAsync(folder, launchVersionId, cfg, cancelToken, launchArchitecture, options)) return;
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception precheckEx)
-            {
-                // 主动检查本身失败(比如读取版本 json 出错)不应该阻止启动——只是少了一次
-                // "提前发现问题"的机会，下面 Launch() 内部原有的被动检测兜底逻辑仍然会生效。
-                File.AppendAllText(Path.Combine(App.DataDir, "logs", "crash.log"),
-                    $"[{DateTime.Now}] 启动前完整性检查失败(不影响启动，将回退到启动时检测): {precheckEx}\n\n");
-            }
 
-            // 导出启动脚本只是附加功能，不应该在失败时阻止真正的游戏启动
-            // （之前 GBK 编码问题就是在这一步抛异常，导致下面的 Launch 根本没执行到）。
-            // MissingLibrariesException 在这里也可能抛出，但那是"下面 Launch() 也一定会
-            // 遇到的同一个问题"，不属于导出脚本独有的失败，放过它冒泡到下面统一处理。
-            try
-            {
-                // Authenticated exports contain only a safe notice. Refresh the old script
-                // before plugin preparation can fail; LaunchAsync still performs preparation.
-                if (options.Account.Type == AccountType.Offline)
-                    await launcher.PrepareLaunchAsync(options, cancelToken);
-                launcher.ExportLaunchScript(options);
-            }
-            catch (Services.Plugins.PluginFlowCanceledException) { throw; }
-            catch (MissingLibrariesException) { /* 留给下面 Launch() 统一处理 */ }
-            catch (Exception exportEx)
-            {
-                File.AppendAllText(Path.Combine(App.DataDir, "logs", "crash.log"),
-                    $"[{DateTime.Now}] 导出启动脚本失败(不影响启动): {exportEx}\n\n");
-            }
+            // 自动脚本由启动内核在创建会话后记录实际参数，不参与启动前检查。
 
             if (cancelToken.IsCancellationRequested)
             {
@@ -3426,8 +3578,9 @@ public partial class MainWindow : Window
             // ===================== 操作模式：键鼠 / 触屏 =====================
             // 本次明确选择优先于全局默认。关闭选择框/倒计时按键鼠模式处理；
             // 选择键鼠时不加载触屏会话，也不恢复或写入触屏鼠标配置。
-            var useTouchMode = cfg.TouchModeEnabled;
-            if (cfg.AskInputModeBeforeLaunch)
+            var useTouchMode = retry?.UseTouchMode ?? cfg.TouchModeEnabled;
+            var rememberInputMode = false;
+            if (retry == null && cfg.AskInputModeBeforeLaunch)
             {
                 // 保留原内嵌选择框与倒计时；本提示等待时若主窗口在后台/最小化/托盘，
                 // 额外提供通知中心的本次选择按钮，关闭或取消时同步撤销通知。
@@ -3441,25 +3594,33 @@ public partial class MainWindow : Window
                 // 只有用户真的动手选了才可能写配置。倒计时超时属于"没表态"，这时候即便
                 // 复选框是勾上的也绝不能把它当成长期选择存下去，否则会出现"人走开一次，
                 // 以后就再也不问了"这种用户完全没同意过的结果。
-                if (!modeWindow.TimedOut && modeWindow.RememberChoice)
-                {
-                    cfg.TouchModeEnabled = useTouchMode;
-                    cfg.AskInputModeBeforeLaunch = false;
-                    ConfigService.Save();
-                }
+                rememberInputMode = !modeWindow.TimedOut && modeWindow.RememberChoice;
 
                 LauncherLogService.AppendLine(
                     $"[操作模式] 本次启动使用 {(useTouchMode ? "触屏模式" : "键鼠模式")}" +
                     (modeWindow.TimedOut ? "（倒计时超时自动选择）" : ""));
             }
 
+            if (useTouchMode && !TouchUseTerms.Ensure(ConfigService, cancelToken))
+            {
+                ToastService.ShowInfo(Loc.T("Str_Cs_Launch_Cancelled", "已取消启动。"));
+                return;
+            }
+            cancelToken.ThrowIfCancellationRequested();
+            if (rememberInputMode)
+            {
+                cfg.TouchModeEnabled = useTouchMode;
+                cfg.AskInputModeBeforeLaunch = false;
+                ConfigService.Save();
+            }
+
             // 触屏模式 + 26.3 正式版以下的版本：弹二次确认框，选"否"则取消本次启动。
-            if (useTouchMode && !string.IsNullOrEmpty(launchVersionId) &&
+            if (retry == null && useTouchMode && !string.IsNullOrEmpty(launchVersionId) &&
                 TouchModeVersionPolicy.IsBelowSupported(
                     Path.Combine(folder.Path, "versions", launchVersionId), launchVersionId))
             {
                 LauncherLogService.AppendLine($"[触屏模式] 版本 {launchVersionId} 低于 26.3，已弹出二次确认。");
-                if (!MessageBoxDialog.ShowConfirm(TouchModeVersionPolicy.WarningMessage, "触屏模式提示"))
+                if (!MessageBoxDialog.ShowConfirm(TouchModeVersionPolicy.WarningMessage, XCL2.App.Services.Loc.T("Str_Legacy_0a51fe4e752a70fc", "触屏模式提示")))
                 {
                     ToastService.ShowSuccess(Loc.T("Str_Cs_Launch_Cancelled", "已取消启动。"));
                     return;
@@ -3481,73 +3642,39 @@ public partial class MainWindow : Window
                 // 也要把已经拉起来的进程立刻结束掉，而不是任由它继续运行、弹出窗口。
                 if (cancelToken.IsCancellationRequested)
                 {
-                    processInfo.ForceKill();
-                    ToastService.ShowSuccess(Loc.T("Str_Cs_Launch_Cancelled", "已取消启动。"));
+                    sessionStarted?.Invoke(processInfo);
+                    CancelCreatedGameLaunch(processInfo);
                     return;
                 }
             }
             catch (MissingLibrariesException mle)
             {
-                // 远古版本(1.8 及更早)最容易触发该分支：lwjgl-platform/jinput-platform/
-                // twitch-platform 等 natives 库在早期安装时经常因为老版本 classifier 规则
-                // 没跟上而遗漏。之前只会弹"请重新安装/补全依赖库"的死路提示，用户还得自己
-                // 想办法去哪里"重新安装"——现在提供"自动补全"，复用
-                // DownloadService.DownloadLibrariesOnlyAsync 补齐缺失库后原地重试启动。
-                var repair = MessageBoxDialog.ShowConfirm(
-                    mle.Message + "\n\n是否现在自动下载补全这些缺失的库？",
-                    Loc.T("Str_Cs_Missing_Library", "缺少依赖库"));
-                if (!repair) return;
-
-                try
-                {
-                    await DownloadQueueService.Instance.RunAndWaitAsync($"补全缺失依赖 {mle.VersionId}", async (item, ct) =>
-                    {
-                        await RepairMissingLibrariesAsync(folder.Path, mle.VersionId, cfg, item.CreateProgress(), ct, launchArchitecture);
-                        return true;
-                    }, cancelToken, targetVersionId: mle.VersionId, targetFolderPath: folder.Path);
-                }
-                catch (OperationCanceledException)
-                {
-                    ToastService.ShowInfo("已取消补全，本次不启动游戏。");
-                    return;
-                }
-                catch (Exception repairEx)
-                {
-                    ErrorPresenter.ShowFriendlyError(
-                        "自动补全依赖库失败，请检查网络连接后重试，或前往「版本选择」页重新安装该版本。",
-                        $"[补全依赖库失败] {repairEx}", "补全失败");
-                    return;
-                }
-
-                // 补全依赖库同样是一段可能耗时不短的下载，期间用户也可能点了"取消启动"——
-                // 跟上面主流程一样，重试启动之前必须重新检查一次 cancelToken，否则会重演
-                // 同一个"点了取消，窗口还是弹出来"的问题。
-                if (cancelToken.IsCancellationRequested)
-                {
-                    ToastService.ShowSuccess(Loc.T("Str_Cs_Launch_Cancelled", "已取消启动。"));
-                    return;
-                }
-
-                // 补库之后原地重试一次启动，不需要用户再点一次"启动游戏"按钮。
+                // This fallback also runs when the optional early health check is disabled.
+                if (!await RunInstanceIntegrityCheckAsync(folder, launchVersionId, cfg, cancelToken,
+                    launchArchitecture, options, forceInspection: true, launchProblems: mle.MissingLibraryNames)) return;
+                cancelToken.ThrowIfCancellationRequested();
                 options.PreparedPluginLaunch = null;
                 processInfo = await launcher.LaunchAsync(options, cancelToken);
-
                 if (cancelToken.IsCancellationRequested)
                 {
-                    processInfo.ForceKill();
-                    ToastService.ShowSuccess(Loc.T("Str_Cs_Launch_Cancelled", "已取消启动。"));
+                    sessionStarted?.Invoke(processInfo);
+                    CancelCreatedGameLaunch(processInfo);
                     return;
                 }
             }
+            if (retry == null && validationRequest == null)
+                _softwareRetryTargets.Add(processInfo, options.SnapshotForGraphicsRetry());
+            LaunchIdentities.Add(processInfo, new LaunchIdentity(folder.Path, launchVersionId));
             ProcessManager.Register(processInfo);
             StartLiveGameDiagnostics(processInfo);
+            sessionStarted?.Invoke(processInfo);
             try
             {
                 if (!cfg.GuestModeEnabled && InstanceUxService.RecordSuccessfulLaunch(cfg, options.MinecraftDir, options.VersionId))
                     ConfigService.Save();
             }
             catch (Exception recentEx) { ErrorPresenter.LogFallback("记录最近使用实例失败", recentEx); }
-            commandResult?.TrySetResult(new(1, "launch", "Started", "ProcessCreated", processInfo.Process.Id,
+            commandResult?.TrySetResult(new(1, "launch", "Started", "ProcessCreated", processInfo.Pid,
                 Services.Plugins.PluginHostBridge.InstanceId(options.MinecraftDir, options.VersionId), account.Id));
 
             // 触屏模式：等游戏窗口出现后贴上虚拟按键悬浮层（内部异步等待，不阻塞这里）。
@@ -3576,7 +3703,7 @@ public partial class MainWindow : Window
             }
 
             // 注入检测：游戏启动几秒后（等待游戏进程把自身/mod 的原生库加载完毕），扫描一次模块列表。
-            if (cfg.EnableInjectionScan)
+            if (cfg.EnableInjectionScan && processInfo.DetachedProcess is { } detachedProcess)
             {
                 _ = Task.Run(async () =>
                 {
@@ -3584,15 +3711,14 @@ public partial class MainWindow : Window
                     if (processInfo.HasExited) return;
                     try
                     {
-                        var scan = new InjectionScanService().Scan(processInfo.Process);
+                        var scan = new InjectionScanService().Scan(detachedProcess);
                         if (scan.HasSuspiciousModule)
                         {
                             var names = string.Join("\n", scan.Modules
                                 .Where(m => m.Risk == ModuleRisk.Suspicious)
                                 .Select(m => $"· {m.FileName}  [{m.MatchedRule}]\n  路径: {m.FullPath}"));
                             Dispatcher.Invoke(() => MessageBoxDialog.ShowWarning(
-                                "注入检测发现可疑模块，游戏进程中可能存在外挂或密码窃取风险：\n\n" + names +
-                                "\n\n建议：立即考虑关闭游戏并修改微软账户密码，同时检查这些文件的来源。",
+                                XCL2.App.Services.Loc.F("Str_Legacy_12dcdd3acb635c5e", "注入检测发现可疑模块，游戏进程中可能存在外挂或密码窃取风险：\n\n{0}\n\n建议：立即考虑关闭游戏并修改微软账户密码，同时检查这些文件的来源。", (names)),
                                 Loc.T("Str_Cs_Injection_Scan_Warning", "⚠ 注入检测警告")));
                         }
                     }
@@ -3600,7 +3726,7 @@ public partial class MainWindow : Window
                 });
             }
 
-            ShowLaunchStatus("正在启动游戏进程…");
+            ShowLaunchStatus(XCL2.App.Services.Loc.T("Str_Legacy_ac20dfd53f8fd5ab", "正在启动游戏进程…"));
             var exitedEarly = false;
             var windowAppeared = false;
             var waitCancelled = false;
@@ -3618,8 +3744,7 @@ public partial class MainWindow : Window
                     if (processInfo.HasExited) { exitedEarly = true; return; }
                     try
                     {
-                        processInfo.Process.Refresh();
-                        if (processInfo.Process.MainWindowHandle != IntPtr.Zero)
+                        if (processInfo.MainWindowHandle != IntPtr.Zero)
                         {
                             windowAppeared = true;
                             return;
@@ -3628,7 +3753,7 @@ public partial class MainWindow : Window
                     catch { /* 进程可能正好在这一瞬间退出，下一轮循环会被上面的 HasExited 捕获到 */ }
 
                     if (i == 5) // 前 0.5 秒过后再切文案，避免"秒切"看起来像没变化
-                        Dispatcher.Invoke(() => ShowLaunchStatus("等待游戏窗口出现…"));
+                        Dispatcher.Invoke(() => ShowLaunchStatus(XCL2.App.Services.Loc.T("Str_Legacy_8770ba9e2e245bee", "等待游戏窗口出现…")));
                     await Task.Delay(100);
                 }
             });
@@ -3639,7 +3764,10 @@ public partial class MainWindow : Window
             if (waitCancelled)
             {
 
-                ToastService.ShowSuccess(Loc.T("Str_Cs_Launch_Cancelled", "已取消启动。"));
+                if (!processInfo.HasExited)
+                    ShowIncompleteLaunchCancellation(processInfo);
+                else ToastService.ShowSuccess(Loc.T("Str_Cs_Launch_Cancelled", "已取消启动。"));
+                AttachGameExitMonitor(processInfo);
                 return;
             }
 
@@ -3656,16 +3784,16 @@ public partial class MainWindow : Window
                 // 提前退出）时计数，累计值持久化进 config.json，跟版本/账户切换无关。
                 cfg.GameLaunchSuccessCount++;
                 ConfigService.Save();
-                ApplyPostGameLaunchAction(cfg.PostGameLaunchAction);
+                if (validationRequest == null) ApplyPostGameLaunchAction(cfg.PostGameLaunchAction);
 
                 if (windowAppeared)
                 {
 
-                    ToastService.ShowSuccess($"游戏已启动：{account.DisplayLabel} - {launchVersionId}");
+                    ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_180dd44aab3b982a", "游戏已启动：{0} - {1}", (account.DisplayLabel), (launchVersionId)));
                 }
                 else
                 {
-                    ToastService.ShowSuccess($"游戏进程仍在运行（尚未检测到窗口）：{account.DisplayLabel} - {launchVersionId}");
+                    ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_9704148f4b0f4211", "游戏进程仍在运行（尚未检测到窗口）：{0} - {1}", (account.DisplayLabel), (launchVersionId)));
                 }
 
                 // 已经越过“刚启动就退出”的观察阶段，现在才挂长期退出监视，避免与 exitedEarly
@@ -3681,17 +3809,19 @@ public partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             commandResult?.TrySetResult(new(1, "launch", "Canceled", "DownloadOrLaunchCanceled"));
-            ToastService.ShowInfo("已取消下载或启动，本次不启动游戏。");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_c398325d76f09b1d", "已取消下载或启动，本次不启动游戏。"));
         }
         catch (Exception ex)
         {
+            if (validationRequest != null || retry != null) throw;
             commandResult?.TrySetResult(new(1, "launch", "Failed", ex is Services.Plugins.PluginOperationException operation ? operation.Code : "LaunchFailed"));
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Launch_Failed_Check_That_Java_And_The_Ga", "启动失败，请检查 Java、游戏文件是否完整，或查看「日志」页面获取更多信息。"), $"[启动失败] {ex}", "启动失败");
+            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Launch_Failed_Check_That_Java_And_The_Ga", "启动失败，请检查 Java、游戏文件是否完整，或查看「日志」页面获取更多信息。"), XCL2.App.Services.Loc.F("Str_Legacy_e5ce653ae64ed1c6", "[启动失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Launch_Failed", "启动失败"));
         }
         finally
         {
             // 不管走成功/崩溃/异常哪条分支，等待过程结束后都要把状态提示收起来，
             // 不能让"等待游戏窗口出现…"这行字永久挂在侧边栏上。
+            RegisterUntrackedEmbeddedSession(embeddedAtLaunchStart, sessionStarted);
             HideLaunchStatus();
         }
         }
@@ -3706,14 +3836,14 @@ public partial class MainWindow : Window
         EventHandler? handler = null;
         handler = (_, _) =>
         {
-            if (handler != null) processInfo.Process.Exited -= handler;
+            if (handler != null) processInfo.Exited -= handler;
             _ = HandleGameProcessExitAsync(processInfo, exitedDuringStartup: false);
         };
-        processInfo.Process.Exited += handler;
+        processInfo.Exited += handler;
 
         if (processInfo.HasExited)
         {
-            processInfo.Process.Exited -= handler;
+            processInfo.Exited -= handler;
             _ = HandleGameProcessExitAsync(processInfo, exitedDuringStartup: false);
         }
     }
@@ -3731,9 +3861,10 @@ public partial class MainWindow : Window
 
         var exitCode = -1;
         var exitCodeKnown = false;
-        try { exitCode = processInfo.Process.ExitCode; exitCodeKnown = true; } catch { /* 进程句柄极端情况下已不可读 */ }
+        if (processInfo.ExitCode is int sessionExitCode) { exitCode = sessionExitCode; exitCodeKnown = true; }
 
         var assessment = await Task.Run(() => GameExitClassifier.Assess(processInfo, exitCode, exitCodeKnown));
+        RememberLaunchResult(processInfo, assessment);
         switch (assessment.Kind)
         {
             case GameExitKind.UserRequested:
@@ -3748,7 +3879,7 @@ public partial class MainWindow : Window
                 LauncherLogService.AppendLine($"[游戏退出] {processInfo.AccountLabel} - {processInfo.VersionId}，退出码 {exitCode}；日志疑似被强行截断，可能是用户手动关闭");
                 await Dispatcher.InvokeAsync(() =>
                 {
-                    PublishGameDiagnostic(processInfo, "游戏已退出", "可能是用户手动关闭了游戏。",
+                    PublishGameDiagnostic(processInfo, XCL2.App.Services.Loc.T("Str_Legacy_a609ce6bdf009586", "游戏已退出"), XCL2.App.Services.Loc.T("Str_Legacy_d7e03610c28df383", "可能是用户手动关闭了游戏。"),
                         () => CrashReportDialog.ShowPossibleManualClose(this, processInfo));
                 });
                 return;
@@ -3757,34 +3888,33 @@ public partial class MainWindow : Window
             default:
                 LauncherLogService.AppendLine($"[游戏崩溃] {processInfo.AccountLabel} - {processInfo.VersionId}，退出码 {exitCode}");
 
+                await Task.Run(() => GameCrashLogService.Capture(processInfo, assessment));
+
                 // JVM 启动参数错误：给出针对性的结论，而不是笼统的“游戏崩溃了”。
                 if (assessment.JvmIssues is { Count: > 0 } jvmIssues)
                 {
                     LauncherLogService.AppendLine("[JVM参数错误] " + string.Join(" | ", jvmIssues.Select(jx => jx.Title)));
                     await Dispatcher.InvokeAsync(() =>
                     {
-                        ShowExitDiagnostic(processInfo, "游戏未能启动：JVM 参数有误",
+                        ShowExitDiagnostic(processInfo, XCL2.App.Services.Loc.T("Str_Legacy_b3ebcda07aabf6e4", "游戏未能启动：JVM 参数有误"),
                             string.Join("；", jvmIssues.Select(issue => issue.Title)),
                             () => CrashReportDialog.ShowJvmArgumentError(this, processInfo, exitCode, jvmIssues));
                     });
                     return;
                 }
 
-                await Task.Run(() => GameCrashLogService.Capture(processInfo, assessment));
                 var output = assessment.Evidence;
                 var tail = output.Length > 3000 ? output[^3000..] : output;
                 var message = assessment.SuspectedLogFailure
-                    ? $"游戏「{processInfo.VersionId}」已退出，日志末尾出现了一连串 ERROR，可能报错（退出码 {exitCode}）。请查看具体记录与修复建议；日志等级本身不能确定根因。"
+                    ? XCL2.App.Services.Loc.F("Str_Legacy_6e3939c5455e3f3c", "游戏「{0}」已退出，日志末尾出现了一连串 ERROR，可能报错（退出码 {1}）。请查看具体记录与修复建议；日志等级本身不能确定根因。", (processInfo.VersionId), (exitCode))
                     : exitedDuringStartup
-                    ? $"游戏进程刚启动就退出了（退出码 {exitCode}），大概率没有正常运行起来。\n\n" +
-                      Loc.T("Str_Cs_Recent_Console_Output_N", "最近的控制台输出：\n") +
-                      (string.IsNullOrWhiteSpace(tail) ? "(没有捕获到任何输出，可能是 Java 本身启动失败)" : tail)
-                    : $"游戏「{processInfo.VersionId}」意外退出了（退出码 {exitCode}），可能是崩溃了。";
+                    ? XCL2.App.Services.Loc.F("Str_Legacy_38a0ccd668db10f3", "游戏进程刚启动就退出了（退出码 {0}），大概率没有正常运行起来。\n\n{1}{2}", (exitCode), (Loc.T("Str_Cs_Recent_Console_Output_N", "最近的控制台输出：\n")), ((string.IsNullOrWhiteSpace(tail) ? "(没有捕获到任何输出，可能是 Java 本身启动失败)" : tail)))
+                    : XCL2.App.Services.Loc.F("Str_Legacy_8f815ea39eeb1391", "游戏「{0}」意外退出了（退出码 {1}），可能是崩溃了。", (processInfo.VersionId), (exitCode));
 
                 await Dispatcher.InvokeAsync(() =>
                 {
-                    ShowExitDiagnostic(processInfo, assessment.SuspectedLogFailure ? "日志提示可能报错" : exitedDuringStartup ? "游戏未能启动" : "游戏异常退出",
-                        $"实例：{processInfo.VersionId}，退出码 {exitCode}。可以查看本次日志与诊断建议。",
+                    ShowExitDiagnostic(processInfo, assessment.SuspectedLogFailure ? XCL2.App.Services.Loc.T("Str_Legacy_490ed3fdff69ad21", "日志提示可能报错") : exitedDuringStartup ? XCL2.App.Services.Loc.T("Str_Legacy_40e2b531c4da09a8", "游戏未能启动") : XCL2.App.Services.Loc.T("Str_Legacy_5073e659ced13e0e", "游戏异常退出"),
+                        XCL2.App.Services.Loc.F("Str_Legacy_f9c1cac899fd59c8", "实例：{0}，退出码 {1}。可以查看本次日志与诊断建议。", (processInfo.VersionId), (exitCode)),
                         () => CrashReportDialog.Show(this, message, processInfo));
                 });
                 return;
@@ -3820,11 +3950,11 @@ public partial class MainWindow : Window
                 return;
             }
             var externalCount = games.Count(p => p.IsExternal);
-            var detail = externalCount > 0 ? $"（包含 {externalCount} 个其他启动器启动的游戏）" : "";
-            if (!MessageBoxDialog.ShowConfirm($"确定要关闭全部 {games.Count} 个正在运行的游戏{detail}吗？", "一键关闭游戏")) return;
+            var detail = externalCount > 0 ? XCL2.App.Services.Loc.F("Str_Legacy_540e81f3fc40e867", "（包含 {0} 个其他启动器启动的游戏）", (externalCount)) : "";
+            if (!MessageBoxDialog.ShowConfirm(XCL2.App.Services.Loc.F("Str_Legacy_69f626726706c552", "确定要关闭全部 {0} 个正在运行的游戏{1}吗？", (games.Count), (detail)), XCL2.App.Services.Loc.T("Str_Legacy_23c2ddff8edb0dbc", "一键关闭游戏"))) return;
             var failures = await ProcessManager.CloseSelectedAsync(games);
             if (failures.Count > 0)
-                MessageBoxDialog.ShowWarning(GameProcessManager.DescribeCloseFailures(failures), "关闭失败");
+                MessageBoxDialog.ShowWarning(GameProcessManager.DescribeCloseFailures(failures), XCL2.App.Services.Loc.T("Str_Legacy_b9ff9803575c64f0", "关闭失败"));
             RefreshSidebar();
         }
         finally { _closingGames = false; }
@@ -3869,6 +3999,8 @@ public partial class MainWindow : Window
     /// animateIn=false 用于子弹窗关闭后恢复上一层：卡片仍播放可调入场，遮罩保持稳定。</summary>
     internal void OverlayRenderEntry(object content, bool animateIn, Action? onShown = null)
     {
+        if (Guide.IsVisible && (_guideDialog == null || !ReferenceEquals(_guideDialog, OverlayDialogService.TopContent)))
+            CloseLauncherHelp();
         // 新层覆盖关闭中的旧层时，先完成旧层结果，避免丢失模态等待者。
         var generation = ++_overlayRenderGeneration;
         var completePrevious = _completeOverlayDismiss;
@@ -3881,7 +4013,7 @@ public partial class MainWindow : Window
         OverlayContentHost.Content = content;
         // 子弹窗关闭后重新呈现父层也有卡片入场；遮罩保持稳定，避免整页闪烁。
         if (animateIn) UiAnimationHelper.PopupFadeIn(OverlayScrim);
-        UiAnimationHelper.PopupFadeIn(OverlayCard, onShown, OverlayCardScale);
+        onShown?.Invoke();
     }
 
     /// <summary>退场回调只执行一次；取消动画、关闭设置和新层覆盖也能完成模态等待。</summary>
@@ -3905,8 +4037,9 @@ public partial class MainWindow : Window
         // 旧回调可打开另一层；它拥有新的代次，旧退场只能结算自己的结果。
         if (generation != _overlayRenderGeneration || _isWindowClosed) { Complete(); return; }
         _completeOverlayDismiss = completion;
-        UiAnimationHelper.FadeOut(OverlayScrim, from: OverlayScrim.Opacity);
-        UiAnimationHelper.FadeOut(OverlayCard, Complete, OverlayCard.Opacity);
+        // The content is detached synchronously. Stop the scrim animation with it.
+        UiAnimationHelper.Reset(OverlayScrim);
+        Complete();
     }
 
     internal void OverlayHideRoot()
@@ -4099,7 +4232,7 @@ public partial class MainWindow : Window
         // running/paused/waiting/cleanup item belongs to work that a restart would interrupt.
         if (DownloadQueueService.Instance.HasActive)
         {
-            ToastService.ShowWarning("仍有下载、暂停、排队或清理任务。请先完成或取消这些任务，再更新启动器；当前任务不会被中断。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_89e8831f9030704a", "仍有下载、暂停、排队或清理任务。请先完成或取消这些任务，再更新启动器；当前任务不会被中断。"));
             return Task.FromResult(false);
         }
         if (_isWindowClosed || _closeRequestAccepted || _pluginExitPreparing || _closeLifecycleBackupRunning)
@@ -4142,6 +4275,18 @@ public partial class MainWindow : Window
                 MinimizeToTray();
                 break;
             case Models.PostGameLaunchAction.Close:
+                if (CaptureCoordinator.Service.IsBusy)
+                {
+                    ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_e20823db8ba2d7d3", "截屏录屏正在运行，本次改为收起到托盘；停止后可正常退出。"));
+                    MinimizeToTray();
+                    break;
+                }
+                if (ProcessManager.OwnedRunning.Any(game => game.IsInProcessJvm))
+                {
+                    ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_9875309c1417a026", "内嵌 JVM 随启动器退出而结束，本次已改为收起到托盘，以保留游戏。"));
+                    MinimizeToTray();
+                    break;
+                }
                 // 明确保留游戏，并用 Close 走完备份、插件和关闭动画，不能让 Shutdown 跳过取消关闭。
                 _requestedExitMode = LauncherExitMode.PreserveGamesAfterLaunch;
                 _closeRequestAccepted = true;
@@ -4199,34 +4344,15 @@ public partial class MainWindow : Window
         DownloadQueueEmptyHint.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private async void CaptionPins_Click(object sender, RoutedEventArgs e)
+        => await OverlayDialogService.ShowModalAsync(new PinSettingsDialog(this));
+
     private void TouchpadManagerButton_Click(object sender, RoutedEventArgs e)
     {
         DownloadQueuePopup.IsOpen = false;
-        // 只模糊弹窗下方的主界面，不能把 OverlayRoot 一起模糊，否则文字与按钮也会变糊。
-        var backgroundLayers = new List<UIElement>();
-        foreach (UIElement child in AppBodyGrid.Children)
-        {
-            if (ReferenceEquals(child, OverlayRoot)) break;
-            backgroundLayers.Add(child);
-        }
-        backgroundLayers.Add(CustomTitleBar);
-        var previousEffects = backgroundLayers.Select(layer => (Layer: layer, Effect: layer.Effect)).ToArray();
-        try
-        {
-            foreach (var item in previousEffects)
-                item.Layer.SetCurrentValue(UIElement.EffectProperty, new System.Windows.Media.Effects.BlurEffect
-                {
-                    Radius = 12,
-                    RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance
-                });
-            new TouchpadManagerWindow(ProcessManager, ConfigService.Config).ShowDialog();
-        }
-        finally
-        {
-            // 完成、Esc、窗口关闭和异常路径都恢复原有特效；嵌套的按键设置关闭前保持模糊。
-            foreach (var item in previousEffects)
-                item.Layer.SetCurrentValue(UIElement.EffectProperty, item.Effect);
-        }
+        if (!TouchUseTerms.Ensure(ConfigService)) return;
+        // Reuse the existing modal backdrop; never render an entire active page through a live blur.
+        new TouchpadManagerWindow(ProcessManager, ConfigService).ShowDialog();
     }
 
     private void DownloadQueueButton_Click(object sender, RoutedEventArgs e)
@@ -4324,9 +4450,9 @@ public partial class MainWindow : Window
         XclFourChoiceResult? choice = null;
         if (IsDownloadOrLaunchBusy(this))
             choice = MessageBoxDialog.ShowFourChoice(
-                "当前正在运行下载/启动工作，是否关闭启动器？关闭后会造成下载失败、启动失败。",
-                "确认关闭", cancelText: "取消", closeText: "关闭",
-                minimizeText: "最小化", trayText: "返回任务栏托盘");
+                XCL2.App.Services.Loc.T("Str_Legacy_aee6e68c5075df1e", "当前正在运行下载/启动工作，是否关闭启动器？关闭后会造成下载失败、启动失败。"),
+                XCL2.App.Services.Loc.T("Str_Legacy_d132aa3cdf945f11", "确认关闭"), cancelText: XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), closeText: XCL2.App.Services.Loc.T("Str_Common_Close", "关闭"),
+                minimizeText: XCL2.App.Services.Loc.T("Str_Ui_Minimize", "最小化"), trayText: XCL2.App.Services.Loc.T("Str_Legacy_50a4d9f6c94b3267", "返回任务栏托盘"));
         else
         {
             if (_explicitExitRequested) return true;
@@ -4336,9 +4462,9 @@ public partial class MainWindow : Window
                 case CloseButtonAction.Minimize: MinimizeWithAnimation(); return false;
                 case CloseButtonAction.AskEachTime:
                     choice = MessageBoxDialog.ShowFourChoice(
-                        "确定要关闭启动器吗？也可以选择最小化或返回任务栏托盘继续在后台运行。",
-                        "关闭启动器", cancelText: "取消", closeText: "关闭",
-                        minimizeText: "最小化", trayText: "返回任务栏托盘");
+                        XCL2.App.Services.Loc.T("Str_Legacy_e8764b3b4b4bcadf", "确定要关闭启动器吗？也可以选择最小化或返回任务栏托盘继续在后台运行。"),
+                        XCL2.App.Services.Loc.T("Str_Legacy_0f95cd185e74ba58", "关闭启动器"), cancelText: XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), closeText: XCL2.App.Services.Loc.T("Str_Common_Close", "关闭"),
+                        minimizeText: XCL2.App.Services.Loc.T("Str_Ui_Minimize", "最小化"), trayText: XCL2.App.Services.Loc.T("Str_Legacy_50a4d9f6c94b3267", "返回任务栏托盘"));
                     break;
                 default: return true;
             }
@@ -4391,18 +4517,31 @@ public partial class MainWindow : Window
         if (_processExitPreparing) { e.Cancel = true; return; }
         if (_pluginExitPreparing) { e.Cancel = true; return; }
         if (_closeLifecycleBackupRunning) { e.Cancel = true; return; }
+        if (CancelRestartForActiveDownloads(e)) return;
         if (OverlayDialogService.BlocksHostClose)
         {
             e.Cancel = true;
             _closeRequestAccepted = false;
             CancelAutomaticExitRequest();
-            ToastService.ShowInfo("存档或备份操作尚未完成，请等待完成后再退出；也可先在备份窗口中关闭任务，等待清理结束。");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_e79ac8c7d53bedba", "当前操作仍在进行。请等待完成后再退出；若窗口提供取消按钮，也可以先取消并等待清理结束。"));
             return;
         }
         if (!_closeRequestAccepted)
         {
             if (!TryAcceptCloseRequest()) { e.Cancel = true; return; }
             _closeRequestAccepted = true;
+        }
+        if (_isCancelLaunchState && _requestedExitMode != LauncherExitMode.PreserveGamesAfterLaunch)
+        {
+            // PreserveGamesAfterLaunch is set only after the newly launched detached session is registered.
+            // A JNI creation may already be running but not yet registered with ProcessManager.
+            // Keep the host alive until the launch pipeline observes cancellation and publishes its session.
+            e.Cancel = true;
+            _launchCts?.Cancel();
+            _closeRequestAccepted = false;
+            CancelAutomaticExitRequest();
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_5c44476cfe7a34a0", "已请求取消启动。请等待启动流程收尾后再次退出；若 JVM 已创建，会先登记游戏会话并显示保存提示，不会直接结束宿主。"));
+            return;
         }
         _snapLayouts?.Close();
 
@@ -4414,9 +4553,9 @@ public partial class MainWindow : Window
             if (closingSettingsPage.HasUnsavedChanges)
             {
                 var settingsChoice = MessageBoxDialog.ShowThreeChoice(
-                    "关闭了窗口，但是设置还没有保存，请选择保存、放弃或者取消关闭。",
-                    "设置还没有保存",
-                    "取消关闭", "放弃", "保存");
+                    XCL2.App.Services.Loc.T("Str_Legacy_2b5b604bca387fe4", "关闭了窗口，但是设置还没有保存，请选择保存、放弃或者取消关闭。"),
+                    XCL2.App.Services.Loc.T("Str_Legacy_7ecde55cdd920f08", "设置还没有保存"),
+                    XCL2.App.Services.Loc.T("Str_Legacy_741e8473e5cc15e8", "取消关闭"), XCL2.App.Services.Loc.T("Str_Legacy_bead7fee737716bf", "放弃"), XCL2.App.Services.Loc.T("Str_Common_Save", "保存"));
 
                 if (settingsChoice == XclMessageResult.Cancel)
                 {
@@ -4451,12 +4590,12 @@ public partial class MainWindow : Window
         if (!_touchCloseDecisionHandled && TouchOverlayService.HasActive)
         {
             var touchChoice = MessageBoxDialog.ShowTouchModeCloseChoice(
-                "当前有触摸板或触屏虚拟按键正在运行，关闭启动器会关闭这些悬浮层并断开触屏操作。通过窗口列表附加的普通应用会继续运行。",
-                "关闭启动器",
-                cancelText: "取消",
-                closeAllText: "关闭所有（包括游戏）",
-                trayText: "返回托盘",
-                closeLauncherOnlyText: "关闭XCL和虚拟按键");
+                XCL2.App.Services.Loc.T("Str_Legacy_f8c6e1112f1a5559", "当前有触摸板或触屏虚拟按键正在运行。默认仅关闭启动器与按键，独立游戏继续运行；选择一起关闭只会关闭由 XCL2 启动的触屏游戏，请先保存世界。键鼠游戏、服务器和外部应用继续运行。内嵌 JVM 无法脱离宿主，会另行确认。"),
+                XCL2.App.Services.Loc.T("Str_Legacy_0f95cd185e74ba58", "关闭启动器"),
+                cancelText: XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"),
+                closeAllText: XCL2.App.Services.Loc.T("Str_Legacy_3e6eab6efdcf9af6", "关闭启动器和触屏游戏"),
+                trayText: XCL2.App.Services.Loc.T("Str_Legacy_eb6eb436802db5a1", "返回托盘"),
+                closeLauncherOnlyText: XCL2.App.Services.Loc.T("Str_Legacy_9334024ce14bf34c", "关闭XCL和虚拟按键"));
 
             if (touchChoice == XclTouchCloseChoiceResult.Cancel)
             {
@@ -4485,8 +4624,11 @@ public partial class MainWindow : Window
                 TouchOverlayService.CloseAll();
                 _touchCloseKeepGameRunning = true;
             }
-            // CloseAllIncludingGame：什么都不用特殊处理，走到下面默认的"彻底退出"分支
-            // 本来就会把悬浮层和所有游戏/服务器子进程一起清理掉。
+            else if (touchChoice == XclTouchCloseChoiceResult.CloseAllIncludingGame)
+            {
+                // Only owned touch-mode games in this confirmation snapshot are authorized to close.
+                ConfirmTouchGamesForExit();
+            }
         }
 
         // 便签与性能监视器共用关闭提示；备份触发的第二次 Close() 不重复询问。
@@ -4497,13 +4639,11 @@ public partial class MainWindow : Window
             if (count > 0) activeTools.Add($"{count} 个桌面便签");
             if (PerformanceOverlayService.HasActive) activeTools.Add("性能监视器悬浮窗（仍在采样）");
             var choice = MessageBoxDialog.ShowThreeChoice(
-                "当前仍在运行：" + string.Join("、", activeTools) + "。\n\n" +
-                "选择保留时，启动器收起到托盘，便签和性能监视器继续运行；" +
-                "选择一起关闭时，将保存便签并停止性能采样后继续退出。",
-                "关闭启动器",
-                "取消",
-                "收起到托盘（保留上述工具）",
-                "一起关闭");
+                XCL2.App.Services.Loc.F("Str_Legacy_6c43d5feb9ee7a0e", "当前仍在运行：{0}。\n\n选择保留时，启动器收起到托盘，便签和性能监视器继续运行；选择一起关闭时，将保存便签并停止性能采样后继续退出。", (string.Join("、", activeTools))),
+                XCL2.App.Services.Loc.T("Str_Legacy_0f95cd185e74ba58", "关闭启动器"),
+                XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"),
+                XCL2.App.Services.Loc.T("Str_Legacy_0c989a3f8a4034dd", "收起到托盘（保留上述工具）"),
+                XCL2.App.Services.Loc.T("Str_Legacy_c2207fd0bf476b65", "一起关闭"));
 
             if (choice == XclMessageResult.Cancel)
             {
@@ -4559,7 +4699,7 @@ public partial class MainWindow : Window
             _closeLifecycleBackupRunning = true;
             try
             {
-                await RunLifecycleBackupAsync("关闭时备份", showToast: true);
+                await RunLifecycleBackupAsync(XCL2.App.Services.Loc.T("Str_Legacy_3ccf3201bd62da9b", "关闭时备份"), showToast: true);
             }
             finally
             {
@@ -4585,7 +4725,7 @@ public partial class MainWindow : Window
                 _closeRequestAccepted = false;
                 CancelAutomaticExitRequest();
                 RootWindowGrid.IsEnabled = wasEnabled;
-                MessageBoxDialog.ShowWarning(ex.Message, "未能关闭全部游戏");
+                MessageBoxDialog.ShowWarning(ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_2dda2d8c29351fcd", "未能关闭全部游戏"));
             }
             finally { _processExitPreparing = false; RootWindowGrid.IsEnabled = wasEnabled; }
             if (completed) _ = Dispatcher.BeginInvoke(new Action(Close), DispatcherPriority.Background);
@@ -4607,6 +4747,18 @@ public partial class MainWindow : Window
             }
             return;
         }
+        if (CaptureCoordinator.Service.IsBusy || CaptureCoordinator.IsPresenting)
+        {
+            // Keep the dispatcher alive while Media Foundation finalizes the container and the
+            // embedded save result is acknowledged. A second Close is scheduled only afterwards.
+            e.Cancel = true;
+            if (CaptureCoordinator.Service.IsBusy) await CaptureCoordinator.Service.StopAsync();
+            await CaptureCoordinator.WaitForResultsAsync();
+            _ = Dispatcher.BeginInvoke(new Action(Close), DispatcherPriority.Background);
+            return;
+        }
+        // Modal confirmations can pump queued download actions; check again at the commit boundary.
+        if (CancelRestartForActiveDownloads(e)) return;
         UiAnimationHelper.Reset(RootWindowGrid, RootWindowMoveTransform, RootWindowScaleTransform);
         WindowChromeService.ApplyNativeTransitionPreference(this, AnimationKind.WindowClose);
         _windowCloseCommitted = true;
@@ -4617,20 +4769,30 @@ public partial class MainWindow : Window
         ScheduleSelfKillFailSafe();
     }
 
+    private bool CancelRestartForActiveDownloads(System.ComponentModel.CancelEventArgs e)
+    {
+        if (_requestedExitMode != LauncherExitMode.PreserveGamesForUpdate || !DownloadQueueService.Instance.HasActive) return false;
+        e.Cancel = true;
+        _closeRequestAccepted = false;
+        CancelAutomaticExitRequest();
+        ToastService.ShowWarning(Loc.T("Str_Lang_RestartBusy", "请先完成或取消下载任务，再重启启动器。"));
+        return true;
+    }
+
     private async Task RunLifecycleBackupAsync(string reason, bool showToast)
     {
         try
         {
-            if (showToast) ToastService.ShowInfo("正在备份实例，完成后自动关闭…");
+            if (showToast) ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_f7ae41f5028dea93", "正在备份实例，完成后自动关闭…"));
             var count = await LifecycleInstanceBackupService.CreateBackupsAsync(ConfigService.Config, reason);
             LauncherLogService.AppendLine($"[{reason}] 完成，成功备份 {count} 个实例。");
-            if (showToast && count > 0) ToastService.ShowSuccess($"已备份 {count} 个实例");
+            if (showToast && count > 0) ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_112b647a0374e245", "已备份 {0} 个实例", (count)));
         }
         catch (Exception ex)
         {
             ErrorPresenter.LogFallback(reason + "失败", ex);
             LauncherLogService.AppendLine($"[{reason}] 失败：{ex.Message}");
-            if (showToast) ToastService.ShowWarning("实例备份失败，将继续关闭启动器。\n" + ex.Message);
+            if (showToast) ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_841e1a6a9897217b", "实例备份失败，将继续关闭启动器。\n{0}", (ex.Message)));
         }
     }
 
@@ -4742,14 +4904,14 @@ public partial class MainWindow : Window
             var generation = ++_dragPreviewGeneration;
             _lastDragOverPaths = paths;
             _lastDragOverKinds = null;
-            DragHintTitle.Text = "正在识别拖入内容…";
-            DragHintDetail.Text = $"共 {paths.Length} 项，识别完成后会显示安装目标。";
+            DragHintTitle.Text = XCL2.App.Services.Loc.T("Str_Legacy_c4b92e1138bbabc8", "正在识别拖入内容…");
+            DragHintDetail.Text = XCL2.App.Services.Loc.F("Str_Legacy_49396998cd4f2838", "共 {0} 项，识别完成后会显示安装目标。", (paths.Length));
             try { kinds = await Task.Run(() => paths.Select(_dragDropService.Classify).ToList()); }
             catch (Exception ex)
             {
                 if (generation != _dragPreviewGeneration || _isWindowClosed) return;
-                DragHintTitle.Text = "无法识别拖入内容";
-                DragHintDetail.Text = "请检查文件是否仍然存在或可读。";
+                DragHintTitle.Text = XCL2.App.Services.Loc.T("Str_Legacy_423dda564203d9e0", "无法识别拖入内容");
+                DragHintDetail.Text = XCL2.App.Services.Loc.T("Str_Legacy_e220c32ee9950224", "请检查文件是否仍然存在或可读。");
                 ErrorPresenter.LogTechnicalDetail("[拖入预览] " + ex);
                 return;
             }
@@ -4764,20 +4926,20 @@ public partial class MainWindow : Window
         var onlyPlugins = pluginCount > 0 && pluginCount == kinds.Count;
         if (onlyPlugins)
         {
-            DragHintTitle.Text = "松手即可导入插件";
-            DragHintDetail.Text = $"{DescribeKinds(kinds)}\n插件不需要先选择游戏实例。";
+            DragHintTitle.Text = XCL2.App.Services.Loc.T("Str_Legacy_26c90f8dbc917c09", "松手即可导入插件");
+            DragHintDetail.Text = XCL2.App.Services.Loc.F("Str_Legacy_c26459f2086a5cc6", "{0}\n插件不需要先选择游戏实例。", (DescribeKinds(kinds)));
         }
         else if (target == null)
         {
             DragHintTitle.Text = Loc.T("Str_Cs_No_Game_Instance_Selected", "还没有选择游戏实例");
             DragHintDetail.Text = pluginCount > 0
-                ? $"{pluginCount} 个插件可以直接导入；其余内容需要先在「版本选择」里选一个游戏版本。"
-                : "请先在「版本选择」里选一个版本，再把文件拖进来。";
+                ? XCL2.App.Services.Loc.F("Str_Legacy_a03e291e8dbe3bcb", "{0} 个插件可以直接导入；其余内容需要先在「版本选择」里选一个游戏版本。", (pluginCount))
+                : XCL2.App.Services.Loc.T("Str_Legacy_58e7e04fd681e6d6", "请先在「版本选择」里选一个版本，再把文件拖进来。");
         }
         else
         {
             DragHintTitle.Text = Loc.T("Str_Drop_Title", "松手即可安装");
-            DragHintDetail.Text = $"{DescribeKinds(kinds)}\n游戏内容将安装到：{Path.GetFileName(target.TrimEnd(Path.DirectorySeparatorChar))}";
+            DragHintDetail.Text = XCL2.App.Services.Loc.F("Str_Legacy_f7271ba339c8f1db", "{0}\n游戏内容将安装到：{1}", (DescribeKinds(kinds)), (Path.GetFileName(target.TrimEnd(Path.DirectorySeparatorChar))));
         }
 
         if (DragHintLayer.Visibility != Visibility.Visible)
@@ -4793,15 +4955,15 @@ public partial class MainWindow : Window
             if (n > 0) names.Add($"{n} 个{label}");
         }
         Add(DragDropInstallService.DropKind.Mod, "Mod");
-        Add(DragDropInstallService.DropKind.ResourcePack, "材质包");
-        Add(DragDropInstallService.DropKind.ShaderPack, "光影包");
-        Add(DragDropInstallService.DropKind.DataPack, "数据包");
-        Add(DragDropInstallService.DropKind.World, "存档");
-        Add(DragDropInstallService.DropKind.Modpack, "整合包");
-        Add(DragDropInstallService.DropKind.BedrockContent, "基岩版内容");
-        Add(DragDropInstallService.DropKind.Plugin, "启动器插件");
-        Add(DragDropInstallService.DropKind.Unknown, "无法识别的文件");
-        return names.Count == 0 ? "没有可安装的内容" : string.Join("、", names);
+        Add(DragDropInstallService.DropKind.ResourcePack, XCL2.App.Services.Loc.T("Str_Ui_Resource_Packs", "材质包"));
+        Add(DragDropInstallService.DropKind.ShaderPack, XCL2.App.Services.Loc.T("Str_Ui_Shader_Packs", "光影包"));
+        Add(DragDropInstallService.DropKind.DataPack, XCL2.App.Services.Loc.T("Str_Ui_Data_Packs", "数据包"));
+        Add(DragDropInstallService.DropKind.World, XCL2.App.Services.Loc.T("Str_Legacy_67189659284ffca7", "存档"));
+        Add(DragDropInstallService.DropKind.Modpack, XCL2.App.Services.Loc.T("Str_Ui_Modpacks", "整合包"));
+        Add(DragDropInstallService.DropKind.BedrockContent, XCL2.App.Services.Loc.T("Str_Legacy_307eb904ad0c42f7", "基岩版内容"));
+        Add(DragDropInstallService.DropKind.Plugin, XCL2.App.Services.Loc.T("Str_Legacy_99f485540239a877", "启动器插件"));
+        Add(DragDropInstallService.DropKind.Unknown, XCL2.App.Services.Loc.T("Str_Legacy_ce87edfe0b57d965", "无法识别的文件"));
+        return names.Count == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_89fa13049778650c", "没有可安装的内容") : string.Join("、", names);
     }
 
     internal Task ImportDroppedModpackAsync(string modpackPath)
@@ -4847,7 +5009,7 @@ public partial class MainWindow : Window
             try { javaExe = new JavaService().FindJava(cfg.JavaPath, configService: ConfigService); }
             catch { }
 
-            var progressDialog = new ProgressDialog($"正在从零安装整合包「{instanceName}」...");
+            var progressDialog = new ProgressDialog(XCL2.App.Services.Loc.F("Str_Legacy_76fe706cf245fcd0", "正在从零安装整合包「{0}」...", (instanceName)));
             progressDialog.Show();
             try
             {
@@ -4862,21 +5024,19 @@ public partial class MainWindow : Window
                     // 有 mod 没下下来必须明说：静默失败会让用户拿到一个缺 mod 的实例，
                     // 进游戏才崩，最难排查。这属于"必须让用户读完"，用模态框而不是 Toast。
                     MessageBoxDialog.ShowInfo(
-                        $"整合包已装成新实例「{result.InstanceId}」（{result.McVersion} {result.Loader}），" +
-                        $"但有 {result.FailedFiles.Count} 个文件没能下载成功，需要手动补齐：\n\n" +
-                        string.Join("\n", result.FailedFiles.Take(10)),
+                        XCL2.App.Services.Loc.F("Str_Legacy_0b914a0a8046bb4e", "整合包已装成新实例「{0}」（{1} {2}），但有 {3} 个文件没能下载成功，需要手动补齐：\n\n{4}", (result.InstanceId), (result.McVersion), (result.Loader), (result.FailedFiles.Count), (string.Join("\n", result.FailedFiles.Take(10)))),
                         Loc.T("Str_Cs_Some_Modpack_Files_Failed_To_Download", "整合包部分文件未下载成功"));
                 }
                 else
                 {
                     ToastService.ShowSuccess(
-                        $"已装成新实例「{result.InstanceId}」（{result.McVersion}{(string.IsNullOrEmpty(result.Loader) ? "" : " " + result.Loader)}），已切换为当前版本");
+                        XCL2.App.Services.Loc.F("Str_Legacy_abb8c78464e58d5b", "已装成新实例「{0}」（{1}{2}），已切换为当前版本", (result.InstanceId), (result.McVersion), ((string.IsNullOrEmpty(result.Loader) ? "" : " " + result.Loader))));
                 }
             }
             catch (Exception ex)
             {
                 ErrorPresenter.ShowFriendlyError(
-                    ex is InvalidOperationException ? ex.Message : "从零安装整合包失败，可能是网络问题或磁盘空间不足。",
+                    ex is InvalidOperationException ? ex.Message : XCL2.App.Services.Loc.T("Str_Legacy_7721d9000bd05895", "从零安装整合包失败，可能是网络问题或磁盘空间不足。"),
                     ex.ToString(), Loc.T("Str_Cs_Modpack_Installation_Failed", "安装整合包失败"));
             }
             finally
@@ -4901,7 +5061,7 @@ public partial class MainWindow : Window
         if (!await ImportPreviewDialog.ConfirmAsync(modpackPath, targetDir,
             dialog.TargetVersionId, ImportPreviewKind.ModpackArchive)) return;
 
-        var pd = new ProgressDialog($"正在导入整合包 {Path.GetFileName(modpackPath)} ...");
+        var pd = new ProgressDialog(XCL2.App.Services.Loc.F("Str_Legacy_4de06b773c6f71e8", "正在导入整合包 {0} ...", (Path.GetFileName(modpackPath))));
         pd.Show();
         try
         {
@@ -4915,20 +5075,19 @@ public partial class MainWindow : Window
                 if (r.FailedFiles.Count > 0)
                 {
                     MessageBoxDialog.ShowInfo(
-                        $"整合包已导入到「{dialog.TargetVersionId}」，但有 {r.FailedFiles.Count} 个文件下载失败，" +
-                        $"需要手动补齐：\n\n{string.Join("\n", r.FailedFiles.Take(10))}",
-                        "整合包部分文件未下载成功");
+                        XCL2.App.Services.Loc.F("Str_Legacy_8407ad4c3d677465", "整合包已导入到「{0}」，但有 {1} 个文件下载失败，需要手动补齐：\n\n{2}", (dialog.TargetVersionId), (r.FailedFiles.Count), (string.Join("\n", r.FailedFiles.Take(10)))),
+                        XCL2.App.Services.Loc.T("Str_Cs_Some_Modpack_Files_Failed_To_Download", "整合包部分文件未下载成功"));
                 }
                 else
                 {
-                    ToastService.ShowSuccess($"整合包已导入到「{dialog.TargetVersionId}」");
+                    ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_2889704c9efb2275", "整合包已导入到「{0}」", (dialog.TargetVersionId)));
                 }
             }
             else
             {
                 await Task.Run(() => service.Import(modpackPath, targetDir));
                 NotifyInstanceImported(folderPath, dialog.TargetVersionId);
-                ToastService.ShowSuccess($"整合包已导入到「{dialog.TargetVersionId}」");
+                ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_2889704c9efb2275", "整合包已导入到「{0}」", (dialog.TargetVersionId)));
             }
         }
         catch (Exception ex)
@@ -5041,7 +5200,7 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             if (_isWindowClosed || Dispatcher.HasShutdownStarted) return;
-            ErrorPresenter.ShowFriendlyError("无法读取拖入内容，请检查文件是否仍然存在或可访问。", ex.ToString(), "拖入失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_6489ce727ced7187", "无法读取拖入内容，请检查文件是否仍然存在或可访问。"), ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_f52ca32856480a9a", "拖入失败"));
         }
     }
 
@@ -5062,7 +5221,7 @@ public partial class MainWindow : Window
             ?? ServerInstanceService.Instances.FirstOrDefault();
         var dropServerDirectory = dropServer?.Directory;
         var dropServerName = dropServer?.DisplayName;
-        ToastService.ShowInfo("正在识别拖入内容…");
+        ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_c4b92e1138bbabc8", "正在识别拖入内容…"));
         var pluginFiles = await Task.Run(() => dropped.Where(path => File.Exists(path) && _dragDropService.Classify(path) == DragDropInstallService.DropKind.Plugin).ToArray());
         if (_isWindowClosed || Dispatcher.HasShutdownStarted) return;
         if (pluginFiles.Length > 0) ImportPluginFiles(pluginFiles);
@@ -5098,7 +5257,7 @@ public partial class MainWindow : Window
         if (remaining.Length == 0) return;
         if (!Directory.Exists(target))
         {
-            ToastService.ShowWarning("拖入时选定的实例目录已不存在，本次安装已取消。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_e92740b4eb01321a", "拖入时选定的实例目录已不存在，本次安装已取消。"));
             return;
         }
 
@@ -5138,12 +5297,12 @@ public partial class MainWindow : Window
         if (result.Installed.Count > 0)
         {
             ToastService.ShowSuccess(result.Installed.Count == 1
-                ? $"已安装：{result.Installed[0]}"
-                : $"已安装 {result.Installed.Count} 个文件到当前实例");
+                ? XCL2.App.Services.Loc.F("Str_Legacy_4e7b24fb9fb4d189", "已安装：{0}", (result.Installed[0]))
+                : XCL2.App.Services.Loc.F("Str_Legacy_f1e6d37ea11c1dd8", "已安装 {0} 个文件到当前实例", (result.Installed.Count)));
         }
 
         if (result.Skipped.Count > 0)
-            ToastService.ShowWarning($"有 {result.Skipped.Count} 个文件没有安装：{string.Join("；", result.Skipped.Take(3))}");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_c0ba68a4e5ba5168", "有 {0} 个文件没有安装：{1}", (result.Skipped.Count), (string.Join("；", result.Skipped.Take(3)))));
 
         if (!result.AnythingHappened && result.Skipped.Count == 0)
             ToastService.ShowInfo(Loc.T("Str_Cs_Nothing_Installable_Was_Found_In_What_Yo", "拖进来的文件里没有可安装的内容。"));
@@ -5157,13 +5316,12 @@ public partial class MainWindow : Window
         {
             // 这属于"必须让用户读完并且要去做一件事"的情况，用模态框而不是 Toast。
             MessageBoxDialog.ShowInfo(
-                "这台电脑上还没有安装 Minecraft for Windows（基岩版），无法导入基岩版内容。\n\n" +
-                "请先从 Microsoft Store 安装基岩版，并**至少启动一次**（首次启动才会创建数据目录），再来导入。",
+                XCL2.App.Services.Loc.T("Str_Legacy_8c75bcb2c3080ea7", "这台电脑上还没有安装 Minecraft for Windows（基岩版），无法导入基岩版内容。\n\n请先从 Microsoft Store 安装基岩版，并**至少启动一次**（首次启动才会创建数据目录），再来导入。"),
                 Loc.T("Str_Cs_Bedrock_Edition_Isn_T_Installed", "还没有安装基岩版"));
             return;
         }
 
-        var pd = new ProgressDialog("正在导入基岩版内容 ...");
+        var pd = new ProgressDialog(XCL2.App.Services.Loc.T("Str_Cs_Importing_Bedrock_Content", "正在导入基岩版内容 ..."));
         pd.Show();
         try
         {
@@ -5173,11 +5331,11 @@ public partial class MainWindow : Window
             if (r.Installed.Count > 0)
             {
                 ToastService.ShowSuccess(r.Installed.Count == 1
-                    ? $"已导入基岩版内容：{r.Installed[0]}"
-                    : $"已导入 {r.Installed.Count} 个基岩版内容，重启基岩版后生效");
+                    ? XCL2.App.Services.Loc.F("Str_Legacy_3c6f23272488e9f4", "已导入基岩版内容：{0}", (r.Installed[0]))
+                    : XCL2.App.Services.Loc.F("Str_Legacy_811f4611c3648b74", "已导入 {0} 个基岩版内容，重启基岩版后生效", (r.Installed.Count)));
             }
             if (r.Failed.Count > 0)
-                ToastService.ShowWarning($"有 {r.Failed.Count} 个没导入成功：{string.Join("；", r.Failed.Take(3))}");
+                ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_62b5839c1e6cd289", "有 {0} 个没导入成功：{1}", (r.Failed.Count), (string.Join("；", r.Failed.Take(3)))));
         }
         catch (Exception ex)
         {
@@ -5224,8 +5382,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (ok > 0) ToastService.ShowSuccess($"已给服务器「{displayName}」安装 {ok} 个 Mod");
-        if (failed.Count > 0) ToastService.ShowWarning($"有 {failed.Count} 个没装上：{string.Join("；", failed.Take(3))}");
+        if (ok > 0) ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_4fb9d192492a14b0", "已给服务器「{0}」安装 {1} 个 Mod", (displayName), (ok)));
+        if (failed.Count > 0) ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_cec906c2b309952c", "有 {0} 个没装上：{1}", (failed.Count), (string.Join("；", failed.Take(3)))));
     }
 
 }

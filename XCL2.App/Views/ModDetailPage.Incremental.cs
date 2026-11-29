@@ -21,6 +21,15 @@ public partial class ModDetailPage
     private bool _detailScrollPending;
     private int _detailBatchSize = 20;
     private int _detailGeneration;
+    private CancellationTokenSource _detailBatchCancellation = new();
+
+    private void CancelDetailBatches()
+    {
+        ++_detailGeneration;
+        _detailBatchCancellation.Cancel();
+        _detailBatchCancellation.Dispose();
+        _detailBatchCancellation = new CancellationTokenSource();
+    }
 
     private void InitializeDetailIncrementalLoading()
     {
@@ -28,7 +37,7 @@ public partial class ModDetailPage
         Loaded += (_, _) => RefreshDetailIncrementalSettings();
         Unloaded += (_, _) =>
         {
-            _detailGeneration++;
+            CancelDetailBatches();
             _detailLoadingBatch = false;
             _detailScrollPending = false;
             _detailGroupTails.Clear();
@@ -66,7 +75,7 @@ public partial class ModDetailPage
 
     private void ClearDetailVersionGroups()
     {
-        _detailGeneration++;
+        CancelDetailBatches();
         _detailLoadingBatch = false;
         _detailScrollPending = false;
         _filteredDetailGroups = Array.Empty<VersionGroup>();
@@ -105,7 +114,9 @@ public partial class ModDetailPage
         DetailMoreGroupsPanel.Visibility = _detailContinuousLoading && _visibleDetailGroups.Count < _filteredDetailGroups.Count
             ? Visibility.Visible : Visibility.Collapsed;
         DetailMoreGroupsSpinner.Visibility = _detailLoadingBatch ? Visibility.Visible : Visibility.Collapsed;
-        DetailMoreGroupsText.Text = _detailLoadingBatch ? "正在加载更多版本分组…" : "继续向下滚动加载更多版本分组";
+        DetailMoreGroupsText.Text = _detailLoadingBatch
+            ? Loc.T("Str_Download_MoreGroupsLoading", "正在加载更多版本分组…")
+            : Loc.T("Str_Download_MoreGroupsScroll", "继续向下滚动加载更多版本分组");
     }
 
     private void DetailGroupTail_Loaded(object sender, RoutedEventArgs e)
@@ -121,7 +132,7 @@ public partial class ModDetailPage
     private void DetailScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
         // Layout/extent changes are not user requests and must not drain the whole catalog.
-        if (e.VerticalChange > 0) RequestDetailBatch();
+        if (e.VerticalChange > 0 && e.ExtentHeightChange == 0) RequestDetailBatch();
     }
 
     private void DetailScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
@@ -140,14 +151,16 @@ public partial class ModDetailPage
             RequestDetailBatch();
     }
 
-    private bool IsDetailTailNearViewport(FrameworkElement tail)
+    private bool ShouldPrefetchDetailGroup(FrameworkElement tail)
     {
         if (!tail.IsVisible || tail.ActualHeight <= 0) return false;
         try
         {
-            var bounds = tail.TransformToAncestor(DetailScrollViewer)
-                .TransformBounds(new Rect(new Point(), tail.RenderSize));
-            return bounds.Bottom >= 0 && bounds.Top <= DetailScrollViewer.ActualHeight + 160;
+            if (GroupsList.ItemContainerGenerator.ContainerFromItem(tail.DataContext) is not FrameworkElement container)
+                return false;
+            var bounds = container.TransformToAncestor(DetailScrollViewer)
+                .TransformBounds(new Rect(new Point(), container.RenderSize));
+            return DownloadListBatchPolicy.ShouldPrefetchGroup(bounds.Top, bounds.Bottom, DetailScrollViewer.ViewportHeight);
         }
         catch (InvalidOperationException) { return false; } // A filter replaced this visual.
     }
@@ -157,6 +170,7 @@ public partial class ModDetailPage
         if (!_detailContinuousLoading || !IsLoaded) return;
         if (_detailLoadingBatch) { _detailScrollPending = true; return; }
         var generation = _detailGeneration;
+        var cancellationToken = _detailBatchCancellation.Token;
         _detailLoadingBatch = true;
         try
         {
@@ -167,7 +181,7 @@ public partial class ModDetailPage
                 await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
                 if (generation != _detailGeneration || !IsLoaded) return;
                 var nextGroup = _detailGroupTails
-                    .Where(IsDetailTailNearViewport)
+                    .Where(ShouldPrefetchDetailGroup)
                     .Select(tail => tail.DataContext as DetailVersionGroupView)
                     .FirstOrDefault(group => group is { HasMore: true } && _visibleDetailGroups.Contains(group));
                 if (nextGroup != null)
@@ -175,18 +189,42 @@ public partial class ModDetailPage
                     nextGroup.IsLoading = true;
                     await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
                     if (generation != _detailGeneration || !IsLoaded) return;
-                    nextGroup.LoadNext();
+                    await nextGroup.LoadNextAsync(cancellationToken);
                     nextGroup.IsLoading = false;
                 }
-                else if (_visibleDetailGroups.Count < _filteredDetailGroups.Count && IsDetailTailNearViewport(DetailMoreGroupsPanel))
+                else if (_visibleDetailGroups.Count < _filteredDetailGroups.Count &&
+                    DownloadListBatchPolicy.ShouldPrefetch(DetailScrollViewer.VerticalOffset, DetailScrollViewer.ScrollableHeight))
                 {
                     UpdateDetailGroupsTail();
                     await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
                     if (generation != _detailGeneration || !IsLoaded) return;
-                    AppendDetailGroups(_detailBatchSize);
+                    var sources = _filteredDetailGroups.Skip(_visibleDetailGroups.Count).Take(_detailBatchSize).ToArray();
+                    var batchSize = _detailBatchSize;
+                    var groups = await Task.Run(() =>
+                    {
+                        var prepared = new List<DetailVersionGroupView>(sources.Length);
+                        var remainingEntryBudget = batchSize;
+                        foreach (var source in sources)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var group = new DetailVersionGroupView(source, true, batchSize, remainingEntryBudget);
+                            prepared.Add(group);
+                            remainingEntryBudget = Math.Max(0, remainingEntryBudget - group.Entries.Count);
+                        }
+                        return prepared;
+                    }, cancellationToken);
+                    for (var index = 0; index < groups.Count; index++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (generation != _detailGeneration || !IsLoaded) return;
+                        _visibleDetailGroups.Add(groups[index]);
+                        if (index % 4 == 3) await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
+                    }
+                    UpdateDetailGroupsTail();
                 }
             } while (_detailScrollPending);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception ex) { ErrorPresenter.LogFallback("版本文件分段加载失败", ex); }
         finally
         {
@@ -211,7 +249,8 @@ public partial class ModDetailPage
         public bool HasRequiredDependencies => IsExpanded && _source.HasRequiredDependencies;
         public ObservableCollection<InlineVersionEntry> Entries => _entries.Visible;
         public bool HasMore => _entries.HasMore;
-        public string MoreHint => IsLoading ? "正在加载更多文件…" : $"已显示 {Entries.Count} / {EntryCount} 个文件 · 继续向下滚动加载";
+        public string MoreHint => IsLoading ? Loc.T("Str_Download_MoreFilesLoading", "正在加载更多文件…")
+            : string.Format(Loc.T("Str_Download_MoreFilesScroll", "已显示 {0} / {1} 个文件 · 继续向下滚动加载"), Entries.Count, EntryCount);
         public bool IsLoading
         {
             get => _isLoading;
@@ -236,10 +275,14 @@ public partial class ModDetailPage
             _entries.SetExpanded(source.IsExpanded, initialEntryLimit);
         }
 
-        public void LoadNext()
+        public async Task LoadNextAsync(CancellationToken cancellationToken)
         {
-            _entries.LoadNext();
-            Changed(nameof(HasMore)); Changed(nameof(MoreHint));
+            try
+            {
+                await _entries.LoadNextAsync(async () =>
+                    await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background), cancellationToken);
+            }
+            finally { Changed(nameof(HasMore)); Changed(nameof(MoreHint)); }
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

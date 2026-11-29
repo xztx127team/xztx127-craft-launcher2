@@ -109,9 +109,9 @@ public partial class MainWindow
     {
         if (!_responsiveLayoutReady) return;
         // 百宝箱可动态创建 WebView2 HWND；它与首页都保留自己的有限视口和页内滚动。
-        var adaptivePreviewPage = IsNativePreviewOpen && MainContent.Content is DownloadCenterPage;
+        var adaptivePreviewPage = IsNativePreviewOpen && MainContent.Content is (DownloadCenterPage or BedrockPage or ModDetailPage);
         var legacyCompactPage = !adaptivePreviewPage && (_compactWindowLayout || _shortWindowLayout)
-            && MainContent.Content != null && MainContent.Content is not (HomePage or ToolboxPage);
+            && MainContent.Content != null && MainContent.Content is not (HomePage or ToolboxPage or SettingsPage or PreviewWorkspacePage or AiAssistantPanel);
         ContentViewport.HorizontalScrollBarVisibility = legacyCompactPage ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         ContentViewport.VerticalScrollBarVisibility = legacyCompactPage ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
         // 预览下载页自行分行和滚动，直接使用可用视口；旧页面继续保留原字号和横滚兜底。

@@ -28,13 +28,13 @@ public partial class LogsPage
                 (_, e) => { CopySelectedLog(box); e.Handled = true; },
                 (_, e) => { e.CanExecute = box.SelectionLength > 0; e.Handled = true; }));
             var menu = new ContextMenu();
-            var copy = new MenuItem { Header = "复制所选内容（脱敏）" };
+            var copy = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_82eab3f4e8d68b98", "复制所选内容（脱敏）") };
             copy.Click += (_, _) => CopySelectedLog(box);
-            var reading = new MenuItem { Header = "阅读字号与视图筛选…" };
+            var reading = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_d067936e1b52b368", "阅读字号与视图筛选…") };
             reading.Click += LogReading_Click;
-            var bottom = new MenuItem { Header = "返回最新日志" };
+            var bottom = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_7097c098f24bf867", "返回最新日志") };
             bottom.Click += (_, _) => box.ScrollToEnd();
-            var selectAll = new MenuItem { Header = "全选" };
+            var selectAll = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_d42ecc95d01c10e4", "全选") };
             selectAll.Click += (_, _) => box.SelectAll();
             menu.Items.Add(copy); menu.Items.Add(selectAll); menu.Items.Add(reading); menu.Items.Add(bottom);
             menu.Opened += (_, _) => copy.IsEnabled = box.SelectionLength > 0;
@@ -119,25 +119,25 @@ public partial class LogsPage
     {
         var dialog = new OverlayDialogControl { MinWidth = 320, MaxWidth = 540 };
         var root = new StackPanel { Margin = new Thickness(20) };
-        root.Children.Add(new TextBlock { Text = "日志阅读与筛选", FontSize = 18, FontWeight = FontWeights.Bold });
-        root.Children.Add(new TextBlock { Text = "只影响当前页面。筛选不修改原日志；AI 分析、诊断导出仍使用原始内容。未知级别的开头信息保留。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 12) });
-        root.Children.Add(new TextBlock { Text = "关键词（不区分大小写）" });
+        root.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_0f1e685c258ea288", "日志阅读与筛选"), FontSize = 18, FontWeight = FontWeights.Bold });
+        root.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_290cd9ef95ba7f72", "只影响当前页面。筛选不修改原日志；AI 分析、诊断导出仍使用原始内容。未知级别的开头信息保留。"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 12) });
+        root.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_55474b99293f3d14", "关键词（不区分大小写）") });
         var keyword = new TextBox { Text = _logViewKeyword, MaxLength = 200, Margin = new Thickness(0, 4, 0, 10) };
         root.Children.Add(keyword);
-        root.Children.Add(new TextBlock { Text = "日志级别" });
+        root.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_c183c3613631f884", "日志级别") });
         var levels = new[] { "全部", "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL" };
         var level = new ComboBox { ItemsSource = levels, SelectedIndex = Math.Max(0, Array.IndexOf(levels, _logViewLevel)), Margin = new Thickness(0, 4, 0, 10) };
         root.Children.Add(level);
-        root.Children.Add(new TextBlock { Text = "阅读字号（仅当前页面）" });
+        root.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_fe858e6eb79befcd", "阅读字号（仅当前页面）") });
         var fonts = new[] { 10, 12, 14, 16, 18, 20, 24 };
         var font = new ComboBox { ItemsSource = fonts, SelectedItem = (int)_logReadingFontSize, Margin = new Thickness(0, 4, 0, 10) };
         root.Children.Add(font);
-        var number = new CheckBox { Content = "复制所选日志时附带原始行号", IsChecked = _owner.ConfigService.Config.Ux50LogCopyLineNumbers, Margin = new Thickness(0, 0, 0, 12) };
+        var number = new CheckBox { Content = XCL2.App.Services.Loc.T("Str_Legacy_3de9512e233b87c2", "复制所选日志时附带原始行号"), IsChecked = _owner.ConfigService.Config.Ux50LogCopyLineNumbers, Margin = new Thickness(0, 0, 0, 12) };
         root.Children.Add(number);
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        var reset = new Button { Content = "恢复阅读默认值", Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 8, 8) };
+        var reset = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_eba2e4b068b41272", "恢复阅读默认值"), Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 8, 8) };
         reset.Click += (_, _) => { keyword.Clear(); level.SelectedIndex = 0; font.SelectedItem = 12; };
-        var apply = new Button { Content = "应用", MinWidth = 80, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 0, 8) };
+        var apply = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_e9a83cbf04d12623", "应用"), MinWidth = 80, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 0, 8) };
         apply.Click += (_, _) =>
         {
             _logViewKeyword = keyword.Text.Trim();
@@ -148,7 +148,7 @@ public partial class LogsPage
             { _owner.ConfigService.Config.Ux50LogCopyLineNumbers = number.IsChecked == true; _owner.ConfigService.Save(); }
             foreach (var box in LogTextBoxes) { box.FontSize = _logReadingFontSize; SetLogViewSource(box, RawLogView(box)); }
             LogFilterNotice.Text = _logViewKeyword.Length > 0 || _logViewLevel.Length > 0
-                ? "视图筛选中 · 原日志仍完整保留；在“更多 → 阅读与筛选”清除" : "";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_b82e26fd62210c7c", "视图筛选中 · 原日志仍完整保留；在“更多 → 阅读与筛选”清除") : "";
             LogFilterNotice.Visibility = LogFilterNotice.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             dialog.Close();
         };

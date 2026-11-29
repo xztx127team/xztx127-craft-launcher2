@@ -7,6 +7,8 @@ public sealed record PerformanceGameTarget(
     // 已跟踪进程的句柄保留其真实生命周期，避免退出后 PID 被其他程序复用。
     // 只在采样后台线程访问，不作为展示数据或序列化属性。
     internal System.Diagnostics.Process? TrackedProcess { get; init; }
+    internal Func<bool>? IsSessionAlive { get; init; }
+    public bool SharesLauncherProcess { get; init; }
 }
 
 /// <summary>进程 CPU 为占整台电脑逻辑处理器总算力的百分比，范围 0–100。</summary>
@@ -18,7 +20,10 @@ public sealed record PerformanceGameSample(
     double? CpuPercent,
     long? WorkingSetBytes,
     string? CpuUnavailableReason,
-    string? MemoryUnavailableReason);
+    string? MemoryUnavailableReason)
+{
+    public bool SharesLauncherProcess { get; init; }
+}
 
 /// <summary>工作集为操作系统报告的物理内存，不等同于 JVM 堆上限或游戏分配内存。</summary>
 public sealed record PerformanceSnapshot(

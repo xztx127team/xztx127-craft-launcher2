@@ -11,26 +11,26 @@
    <RowDefinition Height="Auto"/>
   </Grid.RowDefinitions>
 
-  <TextBlock Grid.Row="0" Text="生成插件项目模板" FontSize="16" FontWeight="Bold" Margin="0,0,0,12"/>
+  <TextBlock Grid.Row="0" Text="{DynamicResource Str_Legacy_a1462f1c21ed20f9}" FontSize="16" FontWeight="Bold" Margin="0,0,0,12"/>
 
   
   <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
                 services:ScrollWheelBehavior.EnableFastWheel="True">
    <StackPanel Margin="0,0,4,0">
-    <TextBlock Text="插件 Id（建议“你的名字.插件名”，之后不要再改）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+    <TextBlock Text="{DynamicResource Str_Legacy_b4058b0ba9bf5bb7}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
     <TextBox x:Name="PluginIdBox" Padding="6,5" Margin="0,0,0,10" Text="yourname.my-plugin"/>
 
-    <TextBlock Text="插件显示名称" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+    <TextBlock Text="{DynamicResource Str_Legacy_478a19d52b236bff}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
     <TextBox x:Name="DisplayNameBox" Padding="6,5" Margin="0,0,0,10" Text="我的插件"/>
 
-    <TextBlock Text="生成到哪个目录（必须是空目录）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+    <TextBlock Text="{DynamicResource Str_Legacy_07e2a5983c5cb886}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
     <Grid>
      <Grid.ColumnDefinitions>
       <ColumnDefinition Width="*"/>
       <ColumnDefinition Width="Auto"/>
      </Grid.ColumnDefinitions>
      <TextBox x:Name="TargetDirBox" Grid.Column="0" Padding="6,5" Margin="0,0,8,0" IsReadOnly="True"/>
-     <Button Grid.Column="1" Content="选择…" Padding="12,5" Click="BrowseDir_Click"/>
+     <Button Grid.Column="1" Content="{DynamicResource Str_Ui_Select}" Padding="12,5" Click="BrowseDir_Click"/>
     </Grid>
     <TextBlock x:Name="ErrorText" Foreground="{DynamicResource DangerBrush}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"/>
    </StackPanel>
@@ -42,8 +42,8 @@
     <ColumnDefinition Width="Auto"/>
     <ColumnDefinition Width="Auto"/>
    </Grid.ColumnDefinitions>
-   <Button Grid.Column="1" Content="取消" Padding="14,6" Margin="0,0,8,0" Click="Cancel_Click"/>
-   <Button Grid.Column="2" Content="生成" Style="{StaticResource PrimaryButton}" Padding="14,6" Click="Generate_Click"/>
+   <Button Grid.Column="1" Content="{DynamicResource Str_Lang_Cancel}" Padding="14,6" Margin="0,0,8,0" Click="Cancel_Click"/>
+   <Button Grid.Column="2" Content="{DynamicResource Str_Legacy_bc91e4fcc70b4e3e}" Style="{StaticResource PrimaryButton}" Padding="14,6" Click="Generate_Click"/>
   </Grid>
  </Grid>
 </local:OverlayDialogControl>

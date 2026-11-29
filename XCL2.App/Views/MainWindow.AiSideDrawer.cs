@@ -68,9 +68,9 @@ public partial class MainWindow
     {
         AiSideDrawerLayer.Visibility = Visibility.Collapsed;
         if (_aiSideDrawer?.Current != null)
-            ReminderCenterService.Publish("ai-side-drawer-hidden", "AI 面板已收起",
-                "会话和分析报告仍然保留，后台请求继续运行；停止生成请重新打开后点击停止。",
-                "继续查看", () => { RevealAiSideDrawer(); return Task.CompletedTask; });
+            ReminderCenterService.Publish("ai-side-drawer-hidden", XCL2.App.Services.Loc.T("Str_Legacy_2161ec761bbf5788", "AI 面板已收起"),
+                XCL2.App.Services.Loc.T("Str_Legacy_b381732a06ec62cf", "会话和分析报告仍然保留，后台请求继续运行；停止生成请重新打开后点击停止。"),
+                XCL2.App.Services.Loc.T("Str_Legacy_70756b708940c312", "继续查看"), () => { RevealAiSideDrawer(); return Task.CompletedTask; });
         UpdateAiFloatingButtonVisibility(MainContent.Content is not AiAssistantPanel);
     }
 
@@ -92,7 +92,14 @@ public partial class MainWindow
     private void SynchronizeFloatingAiChatHost()
     {
         if (_floatingAiChat == null) return;
-        var wasVisible = _floatingAiChat.IsVisible || AiSideDrawerLayer.Visibility == Visibility.Visible && ReferenceEquals(_aiSideDrawer?.Current?.View, _floatingAiChat.Panel);
+        if (_floatingAiChat.CurrentScope == FloatingBetaSettings.Scope)
+        {
+            // Applying an appearance or autosave update must not restore a minimized
+            // chat or move input focus from the settings editor into the conversation.
+            _floatingAiChat.ApplyScope(FloatingBetaSettings.Scope);
+            return;
+        }
+        var wasVisible = (_floatingAiChat.IsVisible && _floatingAiChat.WindowState != WindowState.Minimized) || AiSideDrawerLayer.Visibility == Visibility.Visible && ReferenceEquals(_aiSideDrawer?.Current?.View, _floatingAiChat.Panel);
         _floatingAiChat.ApplyScope(FloatingBetaSettings.Scope);
         if (FloatingBetaSettings.Scope == AiFloatingBallScope.Desktop)
         {
@@ -121,7 +128,7 @@ public partial class MainWindow
         }
         _floatingAiChat.Hide();
         _floatingAiChat.DetachPanelFromWindow();
-        _floatingDrawerEntry ??= new AiSideDrawer.Entry("AI助手", _floatingAiChat.Panel,
+        _floatingDrawerEntry ??= new AiSideDrawer.Entry(XCL2.App.Services.Loc.T("Str_Legacy_e67e4c4c274b3e87", "AI助手"), _floatingAiChat.Panel,
             _floatingAiChat.OpenAiSettings, _floatingAiChat.Panel.NewFloatingConversation);
         _floatingAiChat.Panel.RequestHostReveal = PresentFloatingAiChat;
         ShowAiSideDrawer(_floatingDrawerEntry);

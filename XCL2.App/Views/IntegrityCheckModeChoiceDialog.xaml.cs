@@ -43,7 +43,7 @@ public partial class IntegrityCheckModeChoiceDialog : OverlayDialogControl
 
     private void UpdateCountdownText()
     {
-        CountdownText.Text = $"{_secondsLeft} 秒内不选择将自动使用「普通」";
+        CountdownText.Text = XCL2.App.Services.Loc.F("Str_Legacy_814ee30c0b905623", "{0} 秒内不选择将自动使用「普通」", (_secondsLeft));
     }
 
     private void Simple_Click(object sender, RoutedEventArgs e)

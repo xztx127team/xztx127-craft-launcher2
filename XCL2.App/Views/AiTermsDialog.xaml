@@ -4,8 +4,8 @@
              Background="{DynamicResource SideBrush}"
              MaxWidth="560">
     <StackPanel Margin="16">
-        <TextBlock Text="AI 助手使用条款" FontSize="20" FontWeight="SemiBold"/>
-        <TextBlock Text="第一次使用需要先看一下，之后不会再弹（除非条款有实质性更新）。"
+        <TextBlock Text="{DynamicResource Str_Legacy_417adcdb9f5d6821}" FontSize="20" FontWeight="SemiBold"/>
+        <TextBlock Text="{DynamicResource Str_Legacy_d95fb3388cfb235a}"
                    Margin="0,3,0,14" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
 
         <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="420">
@@ -13,7 +13,7 @@
                 <Border Padding="12" CornerRadius="10" Background="{DynamicResource PanelBrush}"
                         BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="1" Margin="0,0,0,10">
                     <StackPanel>
-                        <TextBlock Text="条款正文" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_00cb74a281b4113e}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
                         <TextBlock x:Name="LegalText" TextWrapping="Wrap" FontSize="12" LineHeight="20"/>
                     </StackPanel>
                 </Border>
@@ -21,7 +21,7 @@
                 <Border Padding="12" CornerRadius="10" Background="{DynamicResource PanelBrush}"
                         BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="1">
                     <StackPanel>
-                        <TextBlock Text="说人话版" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_30d09262dc546dce}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,8"/>
                         <TextBlock x:Name="PlainText" TextWrapping="Wrap" FontSize="12" LineHeight="20"
                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
@@ -30,8 +30,8 @@
         </ScrollViewer>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="不同意，暂不使用" Width="120" Margin="0,0,8,0" Click="Decline_Click" Style="{StaticResource SecondaryButton}"/>
-            <Button Content="同意，我知道了" Width="120" Click="Agree_Click" IsDefault="True"/>
+            <Button Content="{DynamicResource Str_Legacy_9512060e0e4111d2}" Width="120" Margin="0,0,8,0" Click="Decline_Click" Style="{StaticResource SecondaryButton}"/>
+            <Button Content="{DynamicResource Str_Legacy_3af94412d54c1c0e}" Width="120" Click="Agree_Click" IsDefault="True"/>
         </StackPanel>
     </StackPanel>
 </UserControl>

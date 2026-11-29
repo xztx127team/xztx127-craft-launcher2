@@ -21,6 +21,9 @@ public partial class AiAssistantSettingsPanel
     private bool _syncingEndpointSelection;
     private AiApiEndpoint? _editingEndpoint;
     private CancellationTokenSource? _modelFetchCancellation;
+    private readonly HashSet<string> _failedModelTargets = new(StringComparer.OrdinalIgnoreCase);
+    private bool _retryStandaloneModels;
+    private int _modelFetchGeneration;
 
     // Never bind real key strings into a visible list or tooltip.
     private sealed record MaskedKey(int Index, string Label);
@@ -28,6 +31,9 @@ public partial class AiAssistantSettingsPanel
     private void LoadMultiApiSettings(AiAssistantConfig config)
     {
         _modelFetchCancellation?.Cancel();
+        _modelFetchGeneration++;
+        _failedModelTargets.Clear();
+        RetryModelFetchButton.IsEnabled = false;
         Unloaded -= ModelFetch_Unloaded;
         Unloaded += ModelFetch_Unloaded;
         _editingEndpoint = null;
@@ -68,9 +74,9 @@ public partial class AiAssistantSettingsPanel
 
     private void RefreshMaskedKeys()
     {
-        DefaultKeysList.ItemsSource = _defaultExtraKeys.Select((_, i) => new MaskedKey(i, $"备用密钥 {i + 1} · ••••••••")).ToList();
+        DefaultKeysList.ItemsSource = _defaultExtraKeys.Select((_, i) => new MaskedKey(i, XCL2.App.Services.Loc.F("Str_Legacy_839a92489a6db579", "备用密钥 {0} · ••••••••", (i + 1)))).ToList();
         var endpoint = EndpointsCombo.SelectedItem as AiApiEndpoint;
-        EndpointKeysList.ItemsSource = (endpoint?.ApiKeys ?? new()).Select((_, i) => new MaskedKey(i, $"密钥 {i + 1} · ••••••••")).ToList();
+        EndpointKeysList.ItemsSource = (endpoint?.ApiKeys ?? new()).Select((_, i) => new MaskedKey(i, XCL2.App.Services.Loc.F("Str_Legacy_76d4c018b7b68db0", "密钥 {0} · ••••••••", (i + 1)))).ToList();
     }
 
     private void AddDefaultKey_Click(object sender, RoutedEventArgs e)
@@ -104,7 +110,7 @@ public partial class AiAssistantSettingsPanel
     {
         if (EndpointsCombo.SelectedItem is not AiApiEndpoint endpoint) return;
         var linked = _customModels.Where(m => string.Equals(m.ProviderId, endpoint.Id, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (linked.Count > 0 && !MessageBoxDialog.ShowConfirm($"删除“{endpoint.Name}”及其 {linked.Count} 个模型？本次编辑可用“取消”放弃。", "删除接口")) return;
+        if (linked.Count > 0 && !MessageBoxDialog.ShowConfirm(XCL2.App.Services.Loc.F("Str_Legacy_0aaef5e2e01b4e36", "删除“{0}”及其 {1} 个模型？本次编辑可用“取消”放弃。", (endpoint.Name), (linked.Count)), XCL2.App.Services.Loc.T("Str_Legacy_debd3505b3ee6331", "删除接口"))) return;
         foreach (var model in linked) _customModels.Remove(model);
         _endpoints.Remove(endpoint);
         EndpointsCombo.SelectedItem = _endpoints.FirstOrDefault();
@@ -229,24 +235,24 @@ public partial class AiAssistantSettingsPanel
         {
             if (string.IsNullOrWhiteSpace(endpoint.Id) || endpoint.Id is "custom" or "builtin")
             {
-                ShowSettingsWarning("命名接口的标识无效，请删除后重新添加该接口。", "AI 设置");
+                ShowSettingsWarning(XCL2.App.Services.Loc.T("Str_Legacy_42599dce40cb1dd2", "命名接口的标识无效，请删除后重新添加该接口。"), XCL2.App.Services.Loc.T("Str_Legacy_5b434afc9963ffb3", "AI 设置"));
                 return false;
             }
             if (endpoint.Enabled && (!TryNormalizeBaseUrl(endpoint.BaseUrl, out _) || string.IsNullOrWhiteSpace(endpoint.Name)))
             {
-                ShowSettingsWarning($"接口“{endpoint.Name}”需要名称和有效的 http/https Base URL。", "AI 设置");
+                ShowSettingsWarning(XCL2.App.Services.Loc.F("Str_Legacy_e6345a0680b2801e", "接口“{0}”需要名称和有效的 http/https Base URL。", (endpoint.Name)), XCL2.App.Services.Loc.T("Str_Legacy_5b434afc9963ffb3", "AI 设置"));
                 return false;
             }
         }
         if (_endpoints.GroupBy(e => e.Id, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1))
         {
-            ShowSettingsWarning("接口标识重复，请删除重复接口后重新添加。", "AI 设置");
+            ShowSettingsWarning(XCL2.App.Services.Loc.T("Str_Legacy_6bf32cb681af87d7", "接口标识重复，请删除重复接口后重新添加。"), XCL2.App.Services.Loc.T("Str_Legacy_5b434afc9963ffb3", "AI 设置"));
             return false;
         }
         var usesCommon = _customModels.Any(m => AiModelIds.GetProviderId(m) == "custom");
         if (usesCommon && !TryNormalizeBaseUrl(BaseUrlBox.Text, out _))
         {
-            ShowSettingsWarning("公共自定义接口地址无效，请填写有效的 http/https Base URL。", "AI 设置");
+            ShowSettingsWarning(XCL2.App.Services.Loc.T("Str_Legacy_45df80518c373ad4", "公共自定义接口地址无效，请填写有效的 http/https Base URL。"), XCL2.App.Services.Loc.T("Str_Legacy_5b434afc9963ffb3", "AI 设置"));
             return false;
         }
         if (TryNormalizeBaseUrl(BaseUrlBox.Text, out var baseUrl)) BaseUrlBox.Text = baseUrl;
@@ -274,7 +280,7 @@ public partial class AiAssistantSettingsPanel
     {
         if (_fetchingModels) return;
         CommitPendingKeys();
-        if (_editingEndpoint == null) { ToastService.ShowWarning("请先选择一个命名接口。"); return; }
+        if (_editingEndpoint == null) { ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_bff76d20ea9fa3c4", "请先选择一个命名接口。")); return; }
         RefreshEndpointChoices(_editingEndpoint.Id);
         await FetchModelTargetsAsync(new() { _editingEndpoint.Clone() });
     }
@@ -284,7 +290,7 @@ public partial class AiAssistantSettingsPanel
         if (_fetchingModels) return;
         var legacyUrl = CustomModelProviderBaseUrlBox.Text.Trim();
         if (!TryNormalizeBaseUrl(legacyUrl, out var baseUrl))
-        { ToastService.ShowWarning("请先填写有效的独立接口地址。"); return; }
+        { ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_078a42c894a7ad88", "请先填写有效的独立接口地址。")); return; }
         var legacyKey = CustomModelProviderApiKeyBox.Password;
         var hasModelDraft = !string.IsNullOrWhiteSpace(CustomModelIdBox.Text)
             || !string.IsNullOrWhiteSpace(CustomModelNameBox.Text);
@@ -307,12 +313,18 @@ public partial class AiAssistantSettingsPanel
     private async Task<bool> FetchModelTargetsAsync(List<AiApiEndpoint> endpoints, bool standaloneTargets = false)
     {
         if (_fetchingModels) return false;
-        if (endpoints.Count == 0) { ToastService.ShowWarning("请先选择或启用一个接口。"); return false; }
+        if (endpoints.Count == 0) { ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_c57ec756851e3065", "请先选择或启用一个接口。")); return false; }
         _fetchingModels = true;
+        var generation = _modelFetchGeneration;
+        _failedModelTargets.Clear();
+        _retryStandaloneModels = standaloneTargets;
+        var remainingTargets = endpoints.Select(e => e.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         using var cancellation = new CancellationTokenSource();
         _modelFetchCancellation = cancellation;
         FetchModelsButton.IsEnabled = FetchAllModelsButton.IsEnabled =
             FetchEditedEndpointButton.IsEnabled = FetchStandaloneModelsButton.IsEnabled = false;
+        CancelModelFetchButton.IsEnabled = true;
+        RetryModelFetchButton.IsEnabled = false;
         var report = new List<string>();
         int totalAdded = 0, failures = 0;
         try
@@ -320,9 +332,9 @@ public partial class AiAssistantSettingsPanel
             foreach (var endpoint in endpoints)
             {
                 cancellation.Token.ThrowIfCancellationRequested();
-                FetchModelsStatusText.Text = $"正在拉取：{endpoint.Name}…";
+                FetchModelsStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_38fcd7282c6d8645", "正在拉取：{0}…", (endpoint.Name));
                 if (!TryNormalizeBaseUrl(endpoint.BaseUrl, out var baseUrl))
-                { report.Add($"{endpoint.Name}：接口地址无效"); failures++; continue; }
+                { report.Add($"{endpoint.Name}：接口地址无效"); failures++; _failedModelTargets.Add(endpoint.Id); remainingTargets.Remove(endpoint.Id); continue; }
                 var keys = AiEndpointRouting.CleanKeys(endpoint.ApiKeys).ToList();
                 if (keys.Count == 0) keys.Add(""); // Local compatible servers may have no authentication.
                 var requestEndpoint = endpoint.Clone();
@@ -335,12 +347,14 @@ public partial class AiAssistantSettingsPanel
                 {
                     var error = result?.Error ?? "未返回结果";
                     foreach (var key in keys.Where(k => k.Length > 0)) error = error.Replace(key, "[密钥已隐藏]", StringComparison.Ordinal);
-                    report.Add($"{endpoint.Name}：失败，{error}"); failures++; continue;
+                    report.Add($"{endpoint.Name}：失败，{error}"); failures++; _failedModelTargets.Add(endpoint.Id); remainingTargets.Remove(endpoint.Id); continue;
                 }
                 if (!IsCurrentFetchTarget(requestEndpoint, standaloneTargets, out var providerName))
                 {
                     report.Add($"{endpoint.Name}：拉取期间地址、密钥或启用状态已变化，请重新拉取");
                     failures++;
+                    _failedModelTargets.Add(endpoint.Id);
+                    remainingTargets.Remove(endpoint.Id);
                     continue;
                 }
                 int added = 0, existed = 0;
@@ -363,19 +377,25 @@ public partial class AiAssistantSettingsPanel
                     added++;
                 }
                 totalAdded += added;
+                remainingTargets.Remove(endpoint.Id);
                 report.Add($"{endpoint.Name}：新增 {added}，已有 {existed}，跳过非对话模型 {result.SkippedNonChat}");
             }
             RefreshCatalogPreservingSelection();
             var activationHint = UseCustomKeyCheck.IsChecked != true && MixBuiltInApiCheck.IsChecked != true
-                ? "启用自定义 API 或混合模式并保存后可使用。" : AutoSaveSettingsCheck.IsChecked == true ? "修改将自动保存。" : "请保存设置后使用。";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_46a86a2f938da2b8", "启用自定义 API 或混合模式并保存后可使用。") : AutoSaveSettingsCheck.IsChecked == true ? XCL2.App.Services.Loc.T("Str_Legacy_a89073ec1af2b000", "修改将自动保存。") : XCL2.App.Services.Loc.T("Str_Legacy_f0e1eaa3d0107787", "请保存设置后使用。");
             if (totalAdded > 0) report.Add(activationHint);
             FetchModelsStatusText.Text = string.Join("\n", report);
-            if (failures > 0) ToastService.ShowWarning($"已新增 {totalAdded} 个模型；{failures} 个接口拉取失败，请查看各接口结果。{(totalAdded > 0 ? activationHint : "")}");
-            else ToastService.ShowSuccess($"已完成 {endpoints.Count} 个接口拉取，新增 {totalAdded} 个模型。{activationHint}");
+            if (failures > 0) ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_6380e9085b1e9b78", "已新增 {0} 个模型；{1} 个接口拉取失败，请查看各接口结果。{2}", (totalAdded), (failures), ((totalAdded > 0 ? activationHint : ""))));
+            else ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_46485a6983d15ecd", "已完成 {0} 个接口拉取，新增 {1} 个模型。{2}", (endpoints.Count), (totalAdded), (activationHint)));
             return failures == 0;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
+            if (generation != _modelFetchGeneration) return false;
+            foreach (var id in remainingTargets) _failedModelTargets.Add(id);
+            if (totalAdded > 0) RefreshCatalogPreservingSelection();
+            report.Add(Loc.T("Str_AiProvider_FetchCancelled", "模型拉取已取消，已添加的模型保留；可以重试未完成的接口。"));
+            FetchModelsStatusText.Text = string.Join("\n", report);
             return false;
         }
         finally
@@ -384,8 +404,25 @@ public partial class AiAssistantSettingsPanel
             _fetchingModels = false;
             FetchModelsButton.IsEnabled = FetchAllModelsButton.IsEnabled =
                 FetchEditedEndpointButton.IsEnabled = FetchStandaloneModelsButton.IsEnabled = true;
-            if (totalAdded > 0) ScheduleAutoSave();
+            CancelModelFetchButton.IsEnabled = false;
+            RetryModelFetchButton.IsEnabled = _failedModelTargets.Count > 0;
+            if (totalAdded > 0 && generation == _modelFetchGeneration) ScheduleAutoSave();
         }
+    }
+
+    private void CancelModelFetch_Click(object sender, RoutedEventArgs e) => _modelFetchCancellation?.Cancel();
+
+    private async void RetryModelFetch_Click(object sender, RoutedEventArgs e)
+    {
+        if (_fetchingModels || _failedModelTargets.Count == 0) return;
+        // Use the user's current URL/protocol/credentials, never retained failed-request keys.
+        if (_retryStandaloneModels) { FetchStandaloneModels_Click(sender, e); return; }
+        CommitPendingKeys();
+        var targets = FetchableEndpoints();
+        if (_failedModelTargets.Contains("custom") && targets.All(t => t.Id != "custom"))
+            targets.Add(new AiApiEndpoint { Id = "custom", Name = "公共自定义接口", BaseUrl = BaseUrlBox.Text.Trim(),
+                Protocol = SelectedApiProtocol, ApiKeys = AiEndpointRouting.CleanKeys(new[] { ApiKeyBox.Password }.Concat(_defaultExtraKeys)).ToList() });
+        await FetchModelTargetsAsync(targets.Where(t => _failedModelTargets.Contains(t.Id)).ToList());
     }
 
     private bool IsCurrentFetchTarget(AiApiEndpoint request, bool standalone, out string providerName)
@@ -460,7 +497,7 @@ public partial class AiAssistantSettingsPanel
         accounting.UsageIncludesEstimates = false;
         _resetUsageModelKeys.Add(_accountingModel);
         ShowAccountingModel();
-        ToastService.ShowSuccess("本模型累计用量将在保存设置后重置。");
+        ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_2ff934d21596831c", "本模型累计用量将在保存设置后重置。"));
     }
 
     private void ModelFastSupported_Changed(object sender, RoutedEventArgs e)
@@ -499,12 +536,12 @@ public partial class AiAssistantSettingsPanel
         };
         var available = selected.All(m => m?.SupportsFastMode == true);
         FastReasoningItem.IsEnabled = available;
-        FastReasoningHintText.Text = available ? "当前路由所选模型已标记为支持极速。"
-            : "极速仅在当前路由所选模型均明确支持时可选；可在每模型设置中确认供应商能力。";
+        FastReasoningHintText.Text = available ? XCL2.App.Services.Loc.T("Str_Legacy_5c8ec5925f5d9c86", "当前路由所选模型已标记为支持极速。")
+            : XCL2.App.Services.Loc.T("Str_Legacy_a04efe8a1a0d1a21", "极速仅在当前路由所选模型均明确支持时可选；可在每模型设置中确认供应商能力。");
         if (!available && ReferenceEquals(ReasoningLevelCombo.SelectedItem, FastReasoningItem))
         {
             SelectReasoningLevel(AiReasoningLevel.Off);
-            ToastService.ShowWarning("当前路由所选模型未全部声明支持极速，已自动改为 off 模式。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_c62c761acd99541c", "当前路由所选模型未全部声明支持极速，已自动改为 off 模式。"));
         }
     }
 }

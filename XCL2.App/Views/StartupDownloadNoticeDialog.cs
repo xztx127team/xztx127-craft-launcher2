@@ -24,7 +24,7 @@ public sealed class StartupDownloadNoticeDialog : OverlayDialogControl
         Width = 560;
         MaxWidth = Math.Max(240, (owner?.ActualWidth > 0 ? owner.ActualWidth : 800) - 64);
         var body = new StackPanel { Margin = new Thickness(24) };
-        body.Children.Add(new TextBlock { Text = "公告", FontSize = 21, FontWeight = FontWeights.SemiBold });
+        body.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_eda44f444161ab72", "公告"), FontSize = 21, FontWeight = FontWeights.SemiBold });
         body.Children.Add(new TextBlock
         {
             Text = StartupDownloadNoticePolicy.Message,
@@ -75,7 +75,7 @@ public sealed class StartupDownloadNoticeDialog : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            _error.Text = "未能保存“不再提示”的选择，请重试；也可以选择本次关闭。\n" + ex.Message;
+            _error.Text = XCL2.App.Services.Loc.F("Str_Legacy_78ef78702e20f5ff", "未能保存“不再提示”的选择，请重试；也可以选择本次关闭。\n{0}", (ex.Message));
             _error.Visibility = Visibility.Visible;
             _thisStartup.IsEnabled = _suppress.IsEnabled = true;
             ErrorPresenter.LogFallback("保存启动公告提醒偏好失败", ex);

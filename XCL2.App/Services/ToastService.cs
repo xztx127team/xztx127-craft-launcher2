@@ -19,7 +19,8 @@ public static class ToastService
         public bool Entering;
         public int Generation;
         public bool Dismissing;
-        public bool SlideOutLeft;
+        public Guid ReminderId;
+        public bool TouchActive;
     }
     private static readonly Dictionary<Border, CardState> Cards = new();
 
@@ -45,15 +46,60 @@ public static class ToastService
     /// <summary>MainWindow 构造完成后注册一次，跟 OverlayDialogService.Register 同一个时机。</summary>
     public static void Register(MainWindow host)
     {
-        if (_host != null && !ReferenceEquals(_host, host))
+        if (ReferenceEquals(_host, host)) return;
+        if (_host != null)
+        {
+            _host.Closed -= HostClosed;
             foreach (var card in Cards.Keys.ToArray()) RemoveCard(card);
+        }
         _host = host;
+        host.Closed += HostClosed;
     }
 
-    private static void TrackCard(Border card, ItemsControl owner)
+    private static void HostClosed(object? sender, EventArgs e)
     {
-        Cards.Add(card, new CardState { Owner = owner, SlideOutLeft = ReferenceEquals(owner, _host?.ActionToastHost) });
+        if (!ReferenceEquals(sender, _host)) return;
+        foreach (var card in Cards.Keys.ToArray()) RemoveCard(card);
+        _host!.Closed -= HostClosed;
+        _host = null;
+    }
+
+    private static void TrackCard(Border card, ItemsControl owner, Guid reminderId)
+    {
+        Cards.Add(card, new CardState { Owner = owner, ReminderId = reminderId });
         card.Unloaded += Card_Unloaded;
+        card.MouseEnter += (_, _) => PauseLifetime(card);
+        card.MouseLeave += (_, _) => ResumeLifetime(card);
+        card.IsKeyboardFocusWithinChanged += (_, _) => ResumeLifetime(card);
+        card.PreviewTouchDown += (_, _) =>
+        {
+            if (Cards.TryGetValue(card, out var state)) state.TouchActive = true;
+            PauseLifetime(card);
+        };
+        card.PreviewTouchUp += (_, _) =>
+        {
+            if (Cards.TryGetValue(card, out var state)) state.TouchActive = false;
+            ResumeLifetime(card);
+        };
+        card.LostTouchCapture += (_, _) =>
+        {
+            if (Cards.TryGetValue(card, out var state)) state.TouchActive = false;
+            ResumeLifetime(card);
+        };
+    }
+
+    private static void PauseLifetime(Border card)
+    {
+        if (!Cards.TryGetValue(card, out var state)) return;
+        state.Timer?.Stop();
+        state.Timer = null;
+    }
+
+    private static void ResumeLifetime(Border card)
+    {
+        if (!Cards.TryGetValue(card, out var state) || state.Dismissing) return;
+        PauseLifetime(card);
+        if (state.LifetimeSeconds is { } seconds) StartLifetime(card, seconds);
     }
 
     private static void Card_Unloaded(object sender, RoutedEventArgs e)
@@ -96,6 +142,18 @@ public static class ToastService
         var owner = state.Owner;
         ReleaseCard(card);
         owner.Items.Remove(card);
+        ReminderCenterService.Archive(state.ReminderId);
+    }
+
+    internal static void ArchiveVisible()
+    {
+        foreach (var card in Cards.Keys.ToArray()) RemoveCard(card);
+    }
+
+    internal static void RemoveReminder(Guid reminderId)
+    {
+        foreach (var pair in Cards.Where(pair => pair.Value.ReminderId == reminderId).ToArray())
+            RemoveCard(pair.Key);
     }
 
     private static TranslateTransform ShowCard(Border card, double direction)
@@ -172,17 +230,19 @@ public static class ToastService
         if (!Cards.TryGetValue(card, out var state)) return;
         state.LifetimeSeconds = seconds;
         // 停留时间从入场完成算起，短提示不会在首次布局/0.2秒入场还没结束时就被移除。
-        if (state.Entering) return;
+        if (state.Entering || state.Dismissing || card.IsMouseOver || card.IsKeyboardFocusWithin || state.TouchActive) return;
         state.Timer?.Stop();
         var timer = new DispatcherTimer(DispatcherPriority.Background, card.Dispatcher)
         {
-            Interval = TimeSpan.FromSeconds(double.IsFinite(seconds) ? Math.Max(0.05, seconds) : 3.5)
+            Interval = TimeSpan.FromSeconds(double.IsFinite(seconds) ? Math.Max(0.05, seconds) : 3)
         };
         state.Timer = timer;
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (Cards.TryGetValue(card, out var current)) current.Timer = null;
+            if (!Cards.TryGetValue(card, out var current)) return;
+            current.Timer = null;
+            if (card.IsMouseOver || card.IsKeyboardFocusWithin || current.TouchActive) return;
             DismissCard(card);
         };
         timer.Start();
@@ -197,8 +257,7 @@ public static class ToastService
         card.ReleaseAllTouchCaptures();
         state.Timer?.Stop();
         state.Timer = null;
-        if (!slideTarget.HasValue && state.SlideOutLeft)
-            slideTarget = -10;
+        slideTarget ??= 10;
         var intensity = AnimationSettingsService.Intensity(AnimationKind.Toast);
         if (intensity <= 0) { RemoveCard(card); return; }
         var from = card.Opacity;
@@ -227,42 +286,62 @@ public static class ToastService
 
     public enum ToastKind { Info, Success, Warning, Error }
 
-    /// <summary>显示一条 Toast。durationSeconds 到点后自动淡出移除。</summary>
-    public static void Show(string message, ToastKind kind = ToastKind.Info, double durationSeconds = 3.5)
+    /// <summary>先悬浮显示；无人交互时默认三秒后收进通知中心。</summary>
+    public static void Show(string message, ToastKind kind = ToastKind.Info, double durationSeconds = 3)
+        => ReminderCenterService.PublishToast("toast-" + Guid.NewGuid().ToString("N"), KindTitle(kind), message,
+            kind, durationSeconds);
+
+    private static string KindTitle(ToastKind kind) => kind switch
     {
-        // 宿主还没准备好（比如启动过程中就有人报消息）时静默丢弃，
-        // 绝不能因为一条提示没地方显示就抛异常打断主流程。
-        if (_host?.ToastHost == null) return;
+        ToastKind.Success => "操作完成", ToastKind.Warning => "请留意", ToastKind.Error => "发生错误", _ => "提示"
+    };
 
-        if (!_host.Dispatcher.CheckAccess())
-        {
-            _host.Dispatcher.Invoke(() => Show(message, kind, durationSeconds));
-            return;
-        }
-
+    internal static bool ShowReminder(LauncherReminder reminder)
+    {
+        if (_host?.ToastHost == null || _host.Dispatcher.HasShutdownStarted) return false;
         try
         {
-            var card = BuildCard(message, kind);
-            TrackCard(card, _host.ToastHost);
-            _host.ToastHost.Items.Add(card);
-
-            // 同屏最多留 4 条，超出就把最老的挤掉——否则批量操作时会糊满整个右侧。
-            while (_host.ToastHost.Items.Count > 4)
-                if (_host.ToastHost.Items[0] is Border oldest) RemoveCard(oldest);
-                else _host.ToastHost.Items.RemoveAt(0);
-
-            ShowCard(card, 1);
-            StartLifetime(card, durationSeconds);
+            var hasAction = reminder.Action != null || reminder.SecondaryAction != null;
+            var owner = hasAction ? _host.ActionToastHost : _host.ToastHost;
+            var message = reminder.IsTransient ? reminder.Description : reminder.Title + "\n" + reminder.Description;
+            var card = hasAction
+                ? BuildActionCard(message, "3 秒无操作后收进通知中心，可稍后继续处理。",
+                    reminder.ActionLabel ?? "查看", () => _ = ReminderCenterService.ExecuteAsync(reminder.Id),
+                    reminder.SecondaryLabel, reminder.SecondaryAction == null ? null :
+                        () => _ = ReminderCenterService.ExecuteAsync(reminder.Id, secondary: true),
+                    dismissible: true, kind: reminder.Kind)
+                : BuildCard(message, reminder.Kind);
+            card.Tag = reminder.Key;
+            TrackCard(card, owner, reminder.Id);
+            owner.Items.Add(card);
+            // Both hosts share one right-bottom stack. Overflow is archived, never discarded.
+            var visibleLimit = Math.Clamp((int)((_host.ActualHeight - 110) / 150), 1, 3);
+            while (Cards.Count > visibleLimit)
+            {
+                var oldest = Cards.Keys.FirstOrDefault(candidate => !ReferenceEquals(candidate, card) &&
+                    !candidate.IsMouseOver && !candidate.IsKeyboardFocusWithin && !Cards[candidate].TouchActive);
+                if (oldest == null) oldest = card;
+                RemoveCard(oldest);
+            }
+            if (Cards.ContainsKey(card))
+            {
+                var slide = ShowCard(card, 1);
+                if (hasAction) EnableSwipeToDismiss(card, slide);
+                StartLifetime(card, reminder.LifetimeSeconds);
+            }
+            return true;
         }
-        catch
+        catch (Exception ex)
         {
-            // 提示层出任何问题都不该影响主流程。
+            RemoveReminder(reminder.Id);
+            LauncherLogService.AppendLine("[ToastService] 提示显示失败：" + ex);
+            return false;
         }
     }
 
     public static void ShowSuccess(string message) => Show(message, ToastKind.Success);
     public static void ShowInfo(string message) => Show(message, ToastKind.Info);
-    public static void ShowWarning(string message) => Show(message, ToastKind.Warning, 5);
+    public static void ShowWarning(string message) => Show(message, ToastKind.Warning);
 
     /// <summary>显示 Windows 系统原生通知（右下角系统通知中心）。</summary>
     public static void ShowSystemNotification(string message, string title = "XCL2")
@@ -310,89 +389,20 @@ public static class ToastService
             Windows.UI.Notifications.ToastNotificationManager.CreateToastNotifier("XCL2").Show(toast);
     }
 
-    /// <summary>
-    /// 左下角"操作类"通知：带 1-2 个按钮，点了按钮或点"关闭"之前不会自动消失
-    /// （跟右下角纯告知性 Toast 的关键区别——这里的选择有实际后果，不该在用户还没看到、
-    /// 还没决定之前就被计时器自动划走）。
-    ///
-    /// 典型用途：加载器版本转换/升级降级成功后，问"要不要删除这次操作前的自动备份"——
-    /// 按钳2要求，这里默认文案会建议用户"先启动游戏验证一次，确认没问题了再删除"，
-    /// 而不是鼓励用户一转换完就立刻删掉备份。
-    /// </summary>
-    /// <summary>同一个 key 的提示同时只保留一张卡片——比如"设置已保存"这种在短时间内
-    /// 可能被连续触发好几次的提示，不应该每次都在原有那张还没消失时再叠一张新的上去，
-    /// 那样会越堆越高、糊住下面的下拉框/按钮，甚至因为 ActionToastHost 本身可点击，
-    /// 用户点下面的控件时其实点到了压在上面的卡片，导致"选择被打断"。
-    /// key 为 null 时保持旧行为（允许堆叠），只有明确传了 key 的调用点才去重。</summary>
+    /// <summary>操作提示先在右下角显示，收起后仍可从通知中心继续处理。</summary>
     public static void ShowActionPrompt(string message, string primaryText, Action primaryAction,
         string? secondaryText = null, Action? secondaryAction = null, string? hint = null,
         double? autoDismissSeconds = null, string? key = null, bool dismissible = false)
-    {
-        if (_host?.ActionToastHost == null) return;
-        if (!_host.Dispatcher.CheckAccess())
-        {
-            _host.Dispatcher.Invoke(() => ShowActionPrompt(message, primaryText, primaryAction, secondaryText, secondaryAction, hint, autoDismissSeconds, key, dismissible));
-            return;
-        }
+        => ReminderCenterService.PublishToast("toast-action:" + (key ?? Guid.NewGuid().ToString("N")),
+            "操作提醒", string.IsNullOrWhiteSpace(hint) ? message : message + "\n" + hint,
+            ToastKind.Info, autoDismissSeconds is > 0 ? autoDismissSeconds.Value : 3,
+            primaryText, () => { primaryAction(); return Task.CompletedTask; }, secondaryText,
+            secondaryAction == null ? null : () => { secondaryAction(); return Task.CompletedTask; });
 
-        try
-        {
-            // 去重：同 key 的旧卡片直接原地移除（不走淡出动画，避免和新卡片的淡入
-            // 同时播放显得很跳），让新卡片顶替它的位置。
-            if (key != null)
-            {
-                for (int i = _host.ActionToastHost.Items.Count - 1; i >= 0; i--)
-                {
-                    if (_host.ActionToastHost.Items[i] is Border b && Equals(b.Tag, key))
-                        RemoveCard(b);
-                }
-            }
-
-            var card = BuildActionCard(message, hint, primaryText, primaryAction, secondaryText, secondaryAction, dismissible);
-            card.Tag = key;
-            TrackCard(card, _host.ActionToastHost);
-            _host.ActionToastHost.Items.Add(card);
-
-            // 同屏最多留 3 条，避免用户攒了一堆没处理的通知糊满左下角。
-            while (_host.ActionToastHost.Items.Count > 3)
-                if (_host.ActionToastHost.Items[0] is Border oldest) RemoveCard(oldest);
-                else _host.ActionToastHost.Items.RemoveAt(0);
-
-            var slide = ShowCard(card, -1);
-            if (dismissible) EnableSwipeToDismiss(card, slide);
-
-            // 操作卡片默认不会自动消失；只有某个调用点明确传入 autoDismissSeconds 时才挂计时器。
-            // 设置页的“自动保存 / 回退”和“未保存 / 保存 / 撤销”都不传该参数，因此会一直保留
-            // 到用户主动操作，避免回退入口在用户来得及点击前消失。
-            if (autoDismissSeconds is > 0)
-                StartLifetime(card, autoDismissSeconds.Value);
-        }
-        catch (Exception ex)
-        {
-            // 提示层出任何问题都不该影响主流程，但绝不能悄无声息地吞掉——之前这里是空 catch，
-            // "设置已修改"卡片如果因为某个资源/绑定问题在 BuildActionCard 阶段抛异常，
-            // 用户会看到的现象就是"改了设置但什么提示都没弹"，且日志里完全没有痕迹，
-            // 排查起来无从下手。改成记日志，方便定位类似问题。
-            LauncherLogService.AppendLine($"[ToastService] ShowActionPrompt(key={key ?? "null"}) 失败：{ex}");
-        }
-    }
-
-    /// <summary>按 key 主动移除一张操作类提示。用于设置页通过底部按钮、离页确认等
-    /// “不是点击提示卡自身按钮”的路径保存/放弃后，清掉已经过期的 settings-dirty 卡片。</summary>
+    /// <summary>撤销本条操作提示，包括收进通知中心的旧按钮。</summary>
     public static void DismissActionPrompt(string key)
     {
-        if (string.IsNullOrWhiteSpace(key) || _host?.ActionToastHost == null) return;
-        if (!_host.Dispatcher.CheckAccess())
-        {
-            _host.Dispatcher.Invoke(() => DismissActionPrompt(key));
-            return;
-        }
-
-        for (int i = _host.ActionToastHost.Items.Count - 1; i >= 0; i--)
-        {
-            if (_host.ActionToastHost.Items[i] is Border b && Equals(b.Tag, key))
-                DismissActionCard(b);
-        }
+        if (!string.IsNullOrWhiteSpace(key)) ReminderCenterService.Remove("toast-action:" + key);
     }
 
     private static void DismissActionCard(Border card)
@@ -529,15 +539,22 @@ public static class ToastService
     }
 
     private static Border BuildActionCard(string message, string? hint,
-        string primaryText, Action primaryAction, string? secondaryText, Action? secondaryAction, bool dismissible = false)
+        string primaryText, Action primaryAction, string? secondaryText, Action? secondaryAction, bool dismissible = false,
+        ToastKind kind = ToastKind.Info)
     {
-        var accent = (Brush)Application.Current.FindResource("SuccessTextBrush");
+        var accent = (Brush)Application.Current.FindResource(kind switch
+        {
+            ToastKind.Error => "DangerBrush", ToastKind.Warning => "WarningTextBrush",
+            ToastKind.Success => "SuccessTextBrush", _ => "AccentBrush"
+        });
 
         var text = new TextBlock
         {
             Text = message,
             FontSize = 13,
             MaxWidth = 320,
+            MaxHeight = 104,
+            TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = TextWrapping.Wrap,
         };
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
@@ -559,7 +576,7 @@ public static class ToastService
             content.Children.Add(hintBlock);
         }
 
-        var buttonRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        var buttonRow = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
 
         Border card = null!;
 
@@ -567,6 +584,8 @@ public static class ToastService
         primaryBtn.SetResourceReference(Button.StyleProperty, "SecondaryButton");
         primaryBtn.Click += (_, _) =>
         {
+            if (!Cards.TryGetValue(card, out var state) || state.Dismissing) return;
+            card.IsEnabled = false;
             try { primaryAction(); } finally { DismissActionCard(card); }
         };
         buttonRow.Children.Add(primaryBtn);
@@ -577,6 +596,8 @@ public static class ToastService
             secondaryBtn.SetResourceReference(Button.StyleProperty, "SecondaryButton");
             secondaryBtn.Click += (_, _) =>
             {
+                if (!Cards.TryGetValue(card, out var state) || state.Dismissing) return;
+                card.IsEnabled = false;
                 try { secondaryAction?.Invoke(); } finally { DismissActionCard(card); }
             };
             buttonRow.Children.Add(secondaryBtn);
@@ -600,7 +621,7 @@ public static class ToastService
                 BorderThickness = new Thickness(0),
                 Background = Brushes.Transparent,
                 Cursor = System.Windows.Input.Cursors.Hand,
-                ToolTip = "关闭",
+                ToolTip = "收进通知中心",
             };
             closeBtn.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
             closeBtn.Click += (_, _) => DismissActionCard(card);
@@ -653,12 +674,18 @@ public static class ToastService
             Text = message,
             FontSize = 13,
             MaxWidth = 340,
+            MaxHeight = 96,
+            TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center,
         };
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
 
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(text, 1);
         row.Children.Add(icon);
         row.Children.Add(text);
 
@@ -676,6 +703,16 @@ public static class ToastService
         card.BorderBrush = accent;
         card.BorderThickness = new Thickness(3, 1, 1, 1);
 
+        var close = new Button
+        {
+            Content = "✕", ToolTip = "收进通知中心", Padding = new Thickness(5, 1, 5, 1),
+            Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0)
+        };
+        close.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
+        close.Click += (_, _) => DismissCard(card);
+        Grid.SetColumn(close, 2);
+        row.Children.Add(close);
         return card;
     }
 }

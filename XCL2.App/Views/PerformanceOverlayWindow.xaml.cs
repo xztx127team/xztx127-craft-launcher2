@@ -241,10 +241,10 @@ public partial class PerformanceOverlayWindow : Window, IGlobalWindowTreatmentEx
         }
         ApplyTextWrapping(cfg);
         OverlayCard.ToolTip = cfg.PerformanceOverlayClickThrough
-            ? "鼠标穿透已开启；点击右上角齿轮可配置，拖动齿轮可移动窗口。其余区域的点击均交给后方窗口。"
+            ? XCL2.App.Services.Loc.T("Str_Legacy_1af41cac6c0e6114", "鼠标穿透已开启；点击右上角齿轮可配置，拖动齿轮可移动窗口。其余区域的点击均交给后方窗口。")
             : cfg.PerformanceOverlayLockPosition
-                ? "位置已锁定。右键可解锁、选择监测项目、调整颜色，或编辑带有自定义文字的字段模板。"
-                : "按住左键拖动位置。右键可选择监测项目、调整颜色、锁定位置，或编辑带有自定义文字的字段模板。";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_c958069cc1549362", "位置已锁定。右键可解锁、选择监测项目、调整颜色，或编辑带有自定义文字的字段模板。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_ee17fbe387324a0d", "按住左键拖动位置。右键可选择监测项目、调整颜色、锁定位置，或编辑带有自定义文字的字段模板。");
         ToolTipService.SetShowDuration(OverlayCard, 12000);
         if (_snapshot != null) Render(_snapshot);
         else
@@ -252,9 +252,9 @@ public partial class PerformanceOverlayWindow : Window, IGlobalWindowTreatmentEx
             SystemText.Visibility = HardwareText.Visibility = LauncherText.Visibility = GameTotalsText.Visibility = GamesPanel.Visibility = Visibility.Collapsed;
             var result = PerformanceOverlayTemplateFormatter.Format(null, cfg);
             LayoutText.Visibility = Visibility.Visible;
-            LayoutText.Text = string.IsNullOrWhiteSpace(result.Text) ? "未选择显示内容" : result.Text;
+            LayoutText.Text = string.IsNullOrWhiteSpace(result.Text) ? XCL2.App.Services.Loc.T("Str_Legacy_14a2c1af6255338e", "未选择显示内容") : result.Text;
             LayoutText.ToolTip = result.ToolTip;
-            StatusText.Text = result.Warning ?? "等待性能采样…";
+            StatusText.Text = result.Warning ?? XCL2.App.Services.Loc.T("Str_Legacy_392b6bdec05c8a22", "等待性能采样…");
             StatusText.Visibility = Visibility.Visible;
         }
         if (IsLoaded) ResetPosition(useSavedPosition: false);
@@ -273,7 +273,7 @@ public partial class PerformanceOverlayWindow : Window, IGlobalWindowTreatmentEx
             SystemText.Visibility = HardwareText.Visibility = LauncherText.Visibility = GameTotalsText.Visibility = GamesPanel.Visibility = Visibility.Collapsed;
             LayoutText.Visibility = Visibility.Visible;
             var result = PerformanceOverlayTemplateFormatter.Format(snapshot, cfg);
-            LayoutText.Text = string.IsNullOrWhiteSpace(result.Text) ? "未选择显示内容" : result.Text;
+            LayoutText.Text = string.IsNullOrWhiteSpace(result.Text) ? XCL2.App.Services.Loc.T("Str_Legacy_14a2c1af6255338e", "未选择显示内容") : result.Text;
             LayoutText.ToolTip = result.ToolTip;
             var notices = new[] { result.Warning, snapshot.DiscoveryWarning }.Where(value => !string.IsNullOrWhiteSpace(value));
             StatusText.Text = string.Join("\n", notices);
@@ -298,8 +298,7 @@ public partial class PerformanceOverlayWindow : Window, IGlobalWindowTreatmentEx
             .Where(value => !string.IsNullOrWhiteSpace(value)));
         RenderHardware(snapshot.Hardware, cfg, detailed);
         LauncherText.Visibility = cfg.PerformanceOverlayShowLauncher ? Visibility.Visible : Visibility.Collapsed;
-        LauncherText.Text = "启动器  CPU " + PerformanceOverlaySettings.FormatCpu(snapshot.LauncherCpuPercent) +
-            "  ·  " + PerformanceOverlaySettings.FormatMemory(snapshot.LauncherWorkingSetBytes, unit);
+        LauncherText.Text = XCL2.App.Services.Loc.F("Str_Legacy_ddec8172516fde21", "启动器  CPU {0}  ·  {1}", (PerformanceOverlaySettings.FormatCpu(snapshot.LauncherCpuPercent)), (PerformanceOverlaySettings.FormatMemory(snapshot.LauncherWorkingSetBytes, unit)));
         LauncherText.ToolTip = string.Join("\n", new[] { snapshot.LauncherCpuUnavailableReason, snapshot.LauncherMemoryUnavailableReason }
             .Where(value => !string.IsNullOrWhiteSpace(value)));
 
@@ -318,8 +317,8 @@ public partial class PerformanceOverlayWindow : Window, IGlobalWindowTreatmentEx
         }
         if (games.Count == 0)
         {
-            AddGameText(cfg.PerformanceOverlayAllInstances ? "暂无运行中的游戏实例" :
-                "所选实例未运行：" + (string.IsNullOrWhiteSpace(cfg.PerformanceOverlayInstanceName) ? "请右键选择实例" : cfg.PerformanceOverlayInstanceName), secondary: true);
+            AddGameText(cfg.PerformanceOverlayAllInstances ? XCL2.App.Services.Loc.T("Str_Legacy_aadba82f8f65707e", "暂无运行中的游戏实例") :
+                XCL2.App.Services.Loc.F("Str_Legacy_ec3f4e71aeabfc47", "所选实例未运行：{0}", ((string.IsNullOrWhiteSpace(cfg.PerformanceOverlayInstanceName) ? "请右键选择实例" : cfg.PerformanceOverlayInstanceName))), secondary: true);
         }
         foreach (var game in games)
         {
@@ -398,14 +397,14 @@ public partial class PerformanceOverlayWindow : Window, IGlobalWindowTreatmentEx
     {
         _snapshot = null;
         // 清除旧读数，不能把上次成功数据继续显示为当前占用。
-        LayoutText.Text = "性能数据暂不可用";
-        SystemText.Text = "系统数据暂不可用";
-        HardwareText.Text = "硬件数据暂不可用";
-        LauncherText.Text = "启动器数据暂不可用";
+        LayoutText.Text = XCL2.App.Services.Loc.T("Str_Legacy_00e0d95a2cd455cc", "性能数据暂不可用");
+        SystemText.Text = XCL2.App.Services.Loc.T("Str_Legacy_f28ca958c7b52553", "系统数据暂不可用");
+        HardwareText.Text = XCL2.App.Services.Loc.T("Str_Legacy_a1f0194255db086a", "硬件数据暂不可用");
+        LauncherText.Text = XCL2.App.Services.Loc.T("Str_Legacy_9b1a450b22895ae9", "启动器数据暂不可用");
         GamesPanel.Children.Clear();
         GameTotalsText.Visibility = Visibility.Collapsed;
-        AddGameText("游戏数据暂不可用", secondary: true);
-        StatusText.Text = "读取已暂停，稍后将重试。";
+        AddGameText(XCL2.App.Services.Loc.T("Str_Legacy_ac9babd66eafea7e", "游戏数据暂不可用"), secondary: true);
+        StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_14d3679c979240ef", "读取已暂停，稍后将重试。");
         StatusText.Visibility = Visibility.Visible;
     }
 
@@ -480,95 +479,95 @@ public partial class PerformanceOverlayWindow : Window, IGlobalWindowTreatmentEx
         menu.Items.Clear();
         MemoryOptimizationMenu.AddMenu(menu, cfg, Change);
         menu.Items.Add(new Separator());
-        var style = new MenuItem { Header = "显示样式" };
-        AddOption(style, "简洁", !PerformanceOverlaySettings.Detailed(cfg), () => Change(c => c.PerformanceOverlayStyle = "Compact"));
-        AddOption(style, "详细", PerformanceOverlaySettings.Detailed(cfg), () => Change(c => c.PerformanceOverlayStyle = "Detailed"));
+        var style = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_7c498533c91780c4", "显示样式") };
+        AddOption(style, XCL2.App.Services.Loc.T("Str_Legacy_d2f88fd98c8bc667", "简洁"), !PerformanceOverlaySettings.Detailed(cfg), () => Change(c => c.PerformanceOverlayStyle = "Compact"));
+        AddOption(style, XCL2.App.Services.Loc.T("Str_Legacy_04d8b4440214675c", "详细"), PerformanceOverlaySettings.Detailed(cfg), () => Change(c => c.PerformanceOverlayStyle = "Detailed"));
         menu.Items.Add(style);
-        var layout = new MenuItem { Header = "布局与换行", ToolTip = "字段模板可混合自己的文字与实时数据；详细设置提供字段说明与一键插入。" };
-        AddOption(layout, "保留现有布局", PerformanceOverlayTemplateFormatter.LayoutMode(cfg) == "Default", () => Change(c => c.PerformanceOverlayLayoutMode = "Default"));
-        AddOption(layout, "使用字段模板", PerformanceOverlayTemplateFormatter.LayoutMode(cfg) == "Template", () => Change(c => c.PerformanceOverlayLayoutMode = "Template"));
+        var layout = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_6362cecbd75cfa41", "布局与换行"), ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_c682249068428c1b", "字段模板可混合自己的文字与实时数据；详细设置提供字段说明与一键插入。") };
+        AddOption(layout, XCL2.App.Services.Loc.T("Str_Legacy_1a68c536ae8a59b4", "保留现有布局"), PerformanceOverlayTemplateFormatter.LayoutMode(cfg) == "Default", () => Change(c => c.PerformanceOverlayLayoutMode = "Default"));
+        AddOption(layout, XCL2.App.Services.Loc.T("Str_Legacy_9ee026febb04ea5b", "使用字段模板"), PerformanceOverlayTemplateFormatter.LayoutMode(cfg) == "Template", () => Change(c => c.PerformanceOverlayLayoutMode = "Template"));
         layout.Items.Add(new Separator());
-        foreach (var (value, label) in new[] { ("Preserve", "全部保留换行"), ("SingleLine", "全部取消换行"), ("EachField", "每项独立一行") })
+        foreach (var (value, label) in new[] { ("Preserve", XCL2.App.Services.Loc.T("Str_Legacy_583e8c3e47a1a16e", "全部保留换行")), ("SingleLine", XCL2.App.Services.Loc.T("Str_Legacy_a22e11350babda8d", "全部取消换行")), ("EachField", XCL2.App.Services.Loc.T("Str_Legacy_f78a225ef2ceab6d", "每项独立一行")) })
             AddOption(layout, label, PerformanceOverlayTemplateFormatter.LineBreakMode(cfg) == value, () => Change(c => c.PerformanceOverlayLineBreakMode = value));
-        AddOption(layout, "超出宽度自动换行", cfg.PerformanceOverlayAutoWrap, () => Change(c => c.PerformanceOverlayAutoWrap = !c.PerformanceOverlayAutoWrap));
+        AddOption(layout, XCL2.App.Services.Loc.T("Str_Legacy_6128ee166198a264", "超出宽度自动换行"), cfg.PerformanceOverlayAutoWrap, () => Change(c => c.PerformanceOverlayAutoWrap = !c.PerformanceOverlayAutoWrap));
         ((MenuItem)layout.Items[layout.Items.Count - 1]).IsEnabled = PerformanceOverlayTemplateFormatter.LineBreakMode(cfg) != "SingleLine";
-        AddAction(layout, "编辑模板…", _openSettings, "打开性能设置，编辑自定义文字、查看字段帮助并一键插入数据字段。");
+        AddAction(layout, XCL2.App.Services.Loc.T("Str_Legacy_a929d08994a1faed", "编辑模板…"), _openSettings, XCL2.App.Services.Loc.T("Str_Legacy_ccf6dbfd533d2a71", "打开性能设置，编辑自定义文字、查看字段帮助并一键插入数据字段。"));
         menu.Items.Add(layout);
-        var appearance = new MenuItem { Header = "外观" };
-        var colors = new MenuItem { Header = "配色" };
-        foreach (var (value, label) in new[] { ("Theme", "跟随启动器"), ("Dark", "深色"), ("Light", "浅色") })
+        var appearance = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Settings_Appearance", "外观") };
+        var colors = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_b43971c67629036d", "配色") };
+        foreach (var (value, label) in new[] { ("Theme", XCL2.App.Services.Loc.T("Str_Legacy_18b0da636b8e3a9c", "跟随启动器")), ("Dark", XCL2.App.Services.Loc.T("Str_Legacy_ceec05770d466d18", "深色")), ("Light", XCL2.App.Services.Loc.T("Str_Legacy_506df45a4b1f72a5", "浅色")) })
             AddOption(colors, label, PerformanceOverlaySettings.ColorScheme(cfg) == value, () => Change(c => c.PerformanceOverlayColorScheme = value));
         appearance.Items.Add(colors);
-        var font = new MenuItem { Header = "字号" };
+        var font = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_cf5c8919024f4dbb", "字号") };
         foreach (var size in new[] { 10, 12, 14, 16, 20, 24, 26 })
             AddOption(font, size.ToString(), PerformanceOverlaySettings.FontSize(cfg) == size, () => Change(c => c.PerformanceOverlayFontSize = size));
         appearance.Items.Add(font);
-        var opacity = new MenuItem { Header = "不透明度" };
+        var opacity = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_97f1f6d0c9c50542", "不透明度") };
         foreach (var percent in new[] { 100, 90, 75, 50, 25 })
             AddOption(opacity, percent + "%", Math.Abs(PerformanceOverlaySettings.Opacity(cfg) * 100 - percent) < 0.1,
                 () => Change(c => c.PerformanceOverlayOpacityPercent = percent));
         appearance.Items.Add(opacity);
-        var width = new MenuItem { Header = "窗口宽度" };
-        AddOption(width, "随样式自动", cfg.PerformanceOverlayWindowWidth <= 0, () => Change(c => c.PerformanceOverlayWindowWidth = 0));
+        var width = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_579068b440e5e2b5", "窗口宽度") };
+        AddOption(width, XCL2.App.Services.Loc.T("Str_Legacy_1a335caf74630c1c", "随样式自动"), cfg.PerformanceOverlayWindowWidth <= 0, () => Change(c => c.PerformanceOverlayWindowWidth = 0));
         foreach (var value in new[] { 280, 320, 420, 520, 600 })
             AddOption(width, value + "", cfg.PerformanceOverlayWindowWidth == value, () => Change(c => c.PerformanceOverlayWindowWidth = value));
         appearance.Items.Add(width);
         menu.Items.Add(appearance);
-        var refresh = new MenuItem { Header = "刷新间隔", ToolTip = "较短间隔更及时，较长间隔可减少后台采样开销。" };
-        foreach (var (value, label) in new[] { (500, "0.5 秒"), (1000, "1 秒"), (2000, "2 秒"), (5000, "5 秒"), (10000, "10 秒") })
+        var refresh = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_0035719a1205197c", "刷新间隔"), ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_9393f8c702e547e3", "较短间隔更及时，较长间隔可减少后台采样开销。") };
+        foreach (var (value, label) in new[] { (500, XCL2.App.Services.Loc.T("Str_Legacy_e1177b6ea4915630", "0.5 秒")), (1000, XCL2.App.Services.Loc.T("Str_Legacy_fac6a3284cfae3e2", "1 秒")), (2000, XCL2.App.Services.Loc.T("Str_Legacy_cd983db2accfac2b", "2 秒")), (5000, XCL2.App.Services.Loc.T("Str_Legacy_56e812a37148a075", "5 秒")), (10000, XCL2.App.Services.Loc.T("Str_Legacy_9fa0feaae76763a2", "10 秒")) })
             AddOption(refresh, label, PerformanceOverlaySettings.RefreshMilliseconds(cfg) == value,
                 () => Change(c => c.PerformanceOverlayRefreshMilliseconds = value));
         menu.Items.Add(refresh);
-        var units = new MenuItem { Header = "系统 / 进程内存单位" };
-        foreach (var (value, label) in new[] { ("Auto", "自动"), ("MB", "MB"), ("GB", "GB") })
+        var units = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_caab00e08514dbb7", "系统 / 进程内存单位") };
+        foreach (var (value, label) in new[] { ("Auto", XCL2.App.Services.Loc.T("Str_Legacy_083400b9d811e0dd", "自动")), ("MB", "MB"), ("GB", "GB") })
             AddOption(units, label, PerformanceOverlaySettings.MemoryUnit(cfg) == value, () => Change(c => c.PerformanceOverlayMemoryUnit = value));
         menu.Items.Add(units);
-        var scope = new MenuItem { Header = "显示游戏" };
-        AddOption(scope, "所有运行中的游戏", cfg.PerformanceOverlayAllInstances, () => Change(c => c.PerformanceOverlayAllInstances = true));
+        var scope = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_184a9971ecdfaa9b", "显示游戏") };
+        AddOption(scope, XCL2.App.Services.Loc.T("Str_Legacy_ba7af3d54561e5da", "所有运行中的游戏"), cfg.PerformanceOverlayAllInstances, () => Change(c => c.PerformanceOverlayAllInstances = true));
         foreach (var group in (_snapshot?.Games ?? Array.Empty<PerformanceGameSample>()).GroupBy(game => game.InstanceId))
         {
             var first = group.First();
-            var label = first.DisplayName + $" · PID {first.ProcessId}" + (group.Count() > 1 ? $" 等 {group.Count()} 个进程" : "");
+            var label = first.DisplayName + $" · PID {first.ProcessId}" + (group.Count() > 1 ? XCL2.App.Services.Loc.F("Str_Legacy_ad8eaf6b4afcd440", " 等 {0} 个进程", (group.Count())) : "");
             AddOption(scope, label, !cfg.PerformanceOverlayAllInstances && cfg.PerformanceOverlayInstanceId == first.InstanceId,
                 () => Change(c => { c.PerformanceOverlayAllInstances = false; c.PerformanceOverlayInstanceId = first.InstanceId; c.PerformanceOverlayInstanceName = first.DisplayName; }));
         }
-        if (_snapshot?.Games.Count is null or 0) scope.Items.Add(new MenuItem { Header = "暂无可选择的运行实例", IsEnabled = false });
+        if (_snapshot?.Games.Count is null or 0) scope.Items.Add(new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_97537dcce3c1752f", "暂无可选择的运行实例"), IsEnabled = false });
         menu.Items.Add(scope);
-        var sort = new MenuItem { Header = "游戏排序" };
-        foreach (var (value, label) in new[] { ("Name", "按实例名称"), ("Cpu", "CPU 从高到低"), ("Memory", "内存从高到低") })
+        var sort = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_7d29840a7dd3b5ba", "游戏排序") };
+        foreach (var (value, label) in new[] { ("Name", XCL2.App.Services.Loc.T("Str_Legacy_f4eaaa66d5bead63", "按实例名称")), ("Cpu", XCL2.App.Services.Loc.T("Str_Legacy_49e64b298f77ad17", "CPU 从高到低")), ("Memory", XCL2.App.Services.Loc.T("Str_Legacy_d0948fc676457b9a", "内存从高到低")) })
             AddOption(sort, label, PerformanceOverlaySettings.GameSort(cfg) == value, () => Change(c => c.PerformanceOverlayGameSort = value));
         menu.Items.Add(sort);
-        var items = new MenuItem { Header = "显示项目" };
-        AddOption(items, "系统 CPU", cfg.PerformanceOverlayShowSystemCpu, () => Change(c => c.PerformanceOverlayShowSystemCpu = !c.PerformanceOverlayShowSystemCpu));
+        var items = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_cff50a848a5f5fcc", "显示项目") };
+        AddOption(items, XCL2.App.Services.Loc.T("Str_Legacy_1a6ef24486f08dbb", "系统 CPU"), cfg.PerformanceOverlayShowSystemCpu, () => Change(c => c.PerformanceOverlayShowSystemCpu = !c.PerformanceOverlayShowSystemCpu));
         AddHardwareMenu(menu, cfg, "GPU");
         AddHardwareMenu(menu, cfg, "NPU");
-        AddOption(items, "磁盘读写速率", cfg.PerformanceOverlayShowDisk, () => Change(c => c.PerformanceOverlayShowDisk = !c.PerformanceOverlayShowDisk));
-        AddOption(items, "网卡收发速率", cfg.PerformanceOverlayShowNetwork, () => Change(c => c.PerformanceOverlayShowNetwork = !c.PerformanceOverlayShowNetwork));
-        AddOption(items, "系统内存", cfg.PerformanceOverlayShowSystemMemory, () => Change(c => c.PerformanceOverlayShowSystemMemory = !c.PerformanceOverlayShowSystemMemory));
-        AddOption(items, "内存使用百分比", cfg.PerformanceOverlayShowMemoryPercent, () => Change(c => c.PerformanceOverlayShowMemoryPercent = !c.PerformanceOverlayShowMemoryPercent));
-        AddOption(items, "启动器 CPU / 内存", cfg.PerformanceOverlayShowLauncher, () => Change(c => c.PerformanceOverlayShowLauncher = !c.PerformanceOverlayShowLauncher));
-        AddOption(items, "游戏列表", cfg.PerformanceOverlayShowGames, () => Change(c => c.PerformanceOverlayShowGames = !c.PerformanceOverlayShowGames));
-        AddOption(items, "所选范围的游戏合计", cfg.PerformanceOverlayShowGameTotals, () => Change(c => c.PerformanceOverlayShowGameTotals = !c.PerformanceOverlayShowGameTotals));
-        AddOption(items, "游戏 CPU", cfg.PerformanceOverlayShowGameCpu, () => Change(c => c.PerformanceOverlayShowGameCpu = !c.PerformanceOverlayShowGameCpu));
-        AddOption(items, "游戏内存", cfg.PerformanceOverlayShowGameMemory, () => Change(c => c.PerformanceOverlayShowGameMemory = !c.PerformanceOverlayShowGameMemory));
-        AddOption(items, "进程 PID", cfg.PerformanceOverlayShowProcessId, () => Change(c => c.PerformanceOverlayShowProcessId = !c.PerformanceOverlayShowProcessId));
+        AddOption(items, XCL2.App.Services.Loc.T("Str_Legacy_5984065610f370b9", "磁盘读写速率"), cfg.PerformanceOverlayShowDisk, () => Change(c => c.PerformanceOverlayShowDisk = !c.PerformanceOverlayShowDisk));
+        AddOption(items, XCL2.App.Services.Loc.T("Str_Legacy_21389f736c18b1d1", "网卡收发速率"), cfg.PerformanceOverlayShowNetwork, () => Change(c => c.PerformanceOverlayShowNetwork = !c.PerformanceOverlayShowNetwork));
+        AddOption(items, XCL2.App.Services.Loc.T("Str_Legacy_cc939ccd83a3b7e4", "系统内存"), cfg.PerformanceOverlayShowSystemMemory, () => Change(c => c.PerformanceOverlayShowSystemMemory = !c.PerformanceOverlayShowSystemMemory));
+        AddOption(items, XCL2.App.Services.Loc.T("Str_Legacy_54802c5033c124ce", "内存使用百分比"), cfg.PerformanceOverlayShowMemoryPercent, () => Change(c => c.PerformanceOverlayShowMemoryPercent = !c.PerformanceOverlayShowMemoryPercent));
+        AddOption(items, XCL2.App.Services.Loc.T("Str_Legacy_bf01bfbbc0594cc0", "启动器 CPU / 内存"), cfg.PerformanceOverlayShowLauncher, () => Change(c => c.PerformanceOverlayShowLauncher = !c.PerformanceOverlayShowLauncher));
+        AddOption(items, XCL2.App.Services.Loc.T("Str_Legacy_593a01cf65ca396a", "游戏列表"), cfg.PerformanceOverlayShowGames, () => Change(c => c.PerformanceOverlayShowGames = !c.PerformanceOverlayShowGames));
+        AddOption(items, XCL2.App.Services.Loc.T("Str_Legacy_1f8335050c973b51", "所选范围的游戏合计"), cfg.PerformanceOverlayShowGameTotals, () => Change(c => c.PerformanceOverlayShowGameTotals = !c.PerformanceOverlayShowGameTotals));
+        AddOption(items, XCL2.App.Services.Loc.T("Str_Legacy_f71b1ce8d0178095", "游戏 CPU"), cfg.PerformanceOverlayShowGameCpu, () => Change(c => c.PerformanceOverlayShowGameCpu = !c.PerformanceOverlayShowGameCpu));
+        AddOption(items, XCL2.App.Services.Loc.T("Str_Legacy_7fcbc66a4adb91e4", "游戏内存"), cfg.PerformanceOverlayShowGameMemory, () => Change(c => c.PerformanceOverlayShowGameMemory = !c.PerformanceOverlayShowGameMemory));
+        AddOption(items, XCL2.App.Services.Loc.T("Str_Legacy_fc1995e00a8c8843", "进程 PID"), cfg.PerformanceOverlayShowProcessId, () => Change(c => c.PerformanceOverlayShowProcessId = !c.PerformanceOverlayShowProcessId));
         menu.Items.Add(items);
         menu.Items.Add(new Separator());
-        AddOption(menu, "固定在最上层", cfg.PerformanceOverlayAlwaysOnTop, () => Change(c => c.PerformanceOverlayAlwaysOnTop = !c.PerformanceOverlayAlwaysOnTop), "让性能窗口显示在其他普通应用窗口上方。");
-        AddOption(menu, "强制置顶（优先于其他置顶窗口）", cfg.PerformanceOverlayForceTopmost,
+        AddOption(menu, XCL2.App.Services.Loc.T("Str_Legacy_8544456ee79ecc2b", "固定在最上层"), cfg.PerformanceOverlayAlwaysOnTop, () => Change(c => c.PerformanceOverlayAlwaysOnTop = !c.PerformanceOverlayAlwaysOnTop), XCL2.App.Services.Loc.T("Str_Legacy_a7e8e8265769e6b5", "让性能窗口显示在其他普通应用窗口上方。"));
+        AddOption(menu, XCL2.App.Services.Loc.T("Str_Legacy_55ae1a929b4f79cc", "强制置顶（优先于其他置顶窗口）"), cfg.PerformanceOverlayForceTopmost,
             () => Change(c => c.PerformanceOverlayForceTopmost = !c.PerformanceOverlayForceTopmost),
-            "关闭此项仍保留普通置顶；固定在最上层开启时才会强制提升。");
-        AddOption(menu, "鼠标穿透", cfg.PerformanceOverlayClickThrough, () => Change(c => c.PerformanceOverlayClickThrough = !c.PerformanceOverlayClickThrough), "默认关闭，可直接拖动主体或右键设置。开启后显示小齿轮：点击设置、按住拖动，其余区域全部穿透。");
-        AddOption(menu, "锁定位置", cfg.PerformanceOverlayLockPosition, () => Change(c => c.PerformanceOverlayLockPosition = !c.PerformanceOverlayLockPosition), "防止误拖动；不影响右键菜单和数据显示。");
-        AddAction(menu, "重置位置", () => { Change(c => { c.PerformanceOverlayLeft = null; c.PerformanceOverlayTop = null; }); ResetPosition(true); }, "将性能窗口移回当前显示器的右上角。");
-        AddAction(menu, "硬件厂商、速率与内存通道…", () =>
+            XCL2.App.Services.Loc.T("Str_Legacy_57dfe04cb5c74eb2", "关闭此项仍保留普通置顶；固定在最上层开启时才会强制提升。"));
+        AddOption(menu, XCL2.App.Services.Loc.T("Str_Legacy_21790010f6b376f4", "鼠标穿透"), cfg.PerformanceOverlayClickThrough, () => Change(c => c.PerformanceOverlayClickThrough = !c.PerformanceOverlayClickThrough), XCL2.App.Services.Loc.T("Str_Legacy_59ad3376714628df", "默认关闭，可直接拖动主体或右键设置。开启后显示小齿轮：点击设置、按住拖动，其余区域全部穿透。"));
+        AddOption(menu, XCL2.App.Services.Loc.T("Str_Legacy_00bd3b7a45a02727", "锁定位置"), cfg.PerformanceOverlayLockPosition, () => Change(c => c.PerformanceOverlayLockPosition = !c.PerformanceOverlayLockPosition), XCL2.App.Services.Loc.T("Str_Legacy_a9d1042c4a6e1472", "防止误拖动；不影响右键菜单和数据显示。"));
+        AddAction(menu, XCL2.App.Services.Loc.T("Str_Legacy_a65baa4e3d53ef81", "重置位置"), () => { Change(c => { c.PerformanceOverlayLeft = null; c.PerformanceOverlayTop = null; }); ResetPosition(true); }, XCL2.App.Services.Loc.T("Str_Legacy_cb9affa53bb9ed63", "将性能窗口移回当前显示器的右上角。"));
+        AddAction(menu, XCL2.App.Services.Loc.T("Str_Legacy_0f616ea4af5f1ef7", "硬件厂商、速率与内存通道…"), () =>
         {
             var dialog = new PerformanceHardwareDetailsDialog(_config(), _changeSettings);
             if (Application.Current?.MainWindow is { IsVisible: true } main) dialog.Owner = main;
             dialog.ShowDialog();
-        }, "配置硬件厂商、默认与标准速率、当前速度、内存通道等显示信息。");
-        AddAction(menu, "详细设置…", _openSettings, "设置字段模板、显示数据、透明度、刷新频率和监测范围。");
-        AddAction(menu, "关闭性能悬浮窗", () => Change(c => c.PerformanceOverlayEnabled = false), "关闭显示并停止采样；可右键启动器的设置按钮重新开启。");
+        }, XCL2.App.Services.Loc.T("Str_Legacy_4a1c447305822154", "配置硬件厂商、默认与标准速率、当前速度、内存通道等显示信息。"));
+        AddAction(menu, XCL2.App.Services.Loc.T("Str_Legacy_43181dd7020675d6", "详细设置…"), _openSettings, XCL2.App.Services.Loc.T("Str_Legacy_1343279d9c5333d8", "设置字段模板、显示数据、透明度、刷新频率和监测范围。"));
+        AddAction(menu, XCL2.App.Services.Loc.T("Str_Legacy_853340b7e6bd738c", "关闭性能悬浮窗"), () => Change(c => c.PerformanceOverlayEnabled = false), XCL2.App.Services.Loc.T("Str_Legacy_a92dd924c00909fb", "关闭显示并停止采样；可右键启动器的设置按钮重新开启。"));
         return menu;
     }
 
@@ -576,20 +575,20 @@ public partial class PerformanceOverlayWindow : Window, IGlobalWindowTreatmentEx
     {
         var gpu = kind == "GPU";
         var display = PerformanceOverlaySettings.HardwareDisplay(cfg, kind);
-        var hardware = new MenuItem { Header = kind + " 显示设置" };
-        AddOption(hardware, "显示 " + kind, display.Show, () => Change(c => { if (gpu) c.PerformanceOverlayShowGpu = !c.PerformanceOverlayShowGpu; else c.PerformanceOverlayShowNpu = !c.PerformanceOverlayShowNpu; }));
-        AddOption(hardware, "显示使用率", display.ShowUtilization, () => Change(c => { if (gpu) c.PerformanceOverlayGpuShowUtilization = !c.PerformanceOverlayGpuShowUtilization; else c.PerformanceOverlayNpuShowUtilization = !c.PerformanceOverlayNpuShowUtilization; }));
-        var format = new MenuItem { Header = "使用率格式" };
-        foreach (var (value, label) in new[] { ("Percent", "百分比 · 0.0%"), ("PercentInteger", "整数百分比 · 0%"), ("Ratio", "比例 · 0–1") })
+        var hardware = new MenuItem { Header = XCL2.App.Services.Loc.F("Str_Legacy_f3a2d5c7ded79ddc", "{0} 显示设置", (kind)) };
+        AddOption(hardware, XCL2.App.Services.Loc.F("Str_Legacy_a731124412072646", "显示 {0}", (kind)), display.Show, () => Change(c => { if (gpu) c.PerformanceOverlayShowGpu = !c.PerformanceOverlayShowGpu; else c.PerformanceOverlayShowNpu = !c.PerformanceOverlayShowNpu; }));
+        AddOption(hardware, XCL2.App.Services.Loc.T("Str_Legacy_87df776cd026d837", "显示使用率"), display.ShowUtilization, () => Change(c => { if (gpu) c.PerformanceOverlayGpuShowUtilization = !c.PerformanceOverlayGpuShowUtilization; else c.PerformanceOverlayNpuShowUtilization = !c.PerformanceOverlayNpuShowUtilization; }));
+        var format = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_2ae819f650cfa9e1", "使用率格式") };
+        foreach (var (value, label) in new[] { ("Percent", XCL2.App.Services.Loc.T("Str_Legacy_6ceb1a2b44f82106", "百分比 · 0.0%")), ("PercentInteger", XCL2.App.Services.Loc.T("Str_Legacy_1b849b9adde46496", "整数百分比 · 0%")), ("Ratio", XCL2.App.Services.Loc.T("Str_Legacy_4779ed7b1a96f6e7", "比例 · 0–1")) })
             AddOption(format, label, display.UtilizationFormat == value, () => Change(c => { if (gpu) c.PerformanceOverlayGpuUtilizationFormat = value; else c.PerformanceOverlayNpuUtilizationFormat = value; }));
         hardware.Items.Add(format);
-        AddOption(hardware, gpu ? "显示专用显存" : "显示专用内存", display.ShowDedicatedMemory,
+        AddOption(hardware, gpu ? XCL2.App.Services.Loc.T("Str_Legacy_9942329a99a3ca49", "显示专用显存") : XCL2.App.Services.Loc.T("Str_Legacy_df76eec59f97bda5", "显示专用内存"), display.ShowDedicatedMemory,
             () => Change(c => { var value = !PerformanceOverlaySettings.HardwareDisplay(c, kind).ShowDedicatedMemory; if (gpu) c.PerformanceOverlayGpuShowDedicatedMemory = value; else c.PerformanceOverlayNpuShowDedicatedMemory = value; }));
-        AddHardwareMemoryUnits(hardware, "专用内存单位", display.DedicatedMemoryUnit,
+        AddHardwareMemoryUnits(hardware, XCL2.App.Services.Loc.T("Str_Legacy_ab5364197c97f0a2", "专用内存单位"), display.DedicatedMemoryUnit,
             value => Change(c => { if (gpu) c.PerformanceOverlayGpuDedicatedMemoryUnit = value; else c.PerformanceOverlayNpuDedicatedMemoryUnit = value; }));
-        AddOption(hardware, "显示共享内存", display.ShowSharedMemory,
+        AddOption(hardware, XCL2.App.Services.Loc.T("Str_Legacy_d080c92b5a7c5ce6", "显示共享内存"), display.ShowSharedMemory,
             () => Change(c => { var value = !PerformanceOverlaySettings.HardwareDisplay(c, kind).ShowSharedMemory; if (gpu) c.PerformanceOverlayGpuShowSharedMemory = value; else c.PerformanceOverlayNpuShowSharedMemory = value; }));
-        AddHardwareMemoryUnits(hardware, "共享内存单位", display.SharedMemoryUnit,
+        AddHardwareMemoryUnits(hardware, XCL2.App.Services.Loc.T("Str_Legacy_c0b047bab32d0b32", "共享内存单位"), display.SharedMemoryUnit,
             value => Change(c => { if (gpu) c.PerformanceOverlayGpuSharedMemoryUnit = value; else c.PerformanceOverlayNpuSharedMemoryUnit = value; }));
         menu.Items.Add(hardware);
     }

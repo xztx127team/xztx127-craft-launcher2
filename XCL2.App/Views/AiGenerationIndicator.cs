@@ -26,7 +26,7 @@ public sealed class AiGenerationIndicator : Border
     {
         if (!Dispatcher.CheckAccess()) { _ = Dispatcher.BeginInvoke(new Action(Refresh)); return; }
         Stop();
-        if (!IsLoaded || !IsVisible || !AnimationSettingsService.IsEnabled(AnimationKind.Loading) || !SystemParameters.ClientAreaAnimation) return;
+        if (!IsLoaded || !IsVisible || WindowsCompatibilityService.Current.IsEnabled || !AnimationSettingsService.IsEnabled(AnimationKind.Loading) || !SystemParameters.ClientAreaAnimation) return;
         var duration = AnimationSettingsService.Duration(520, AnimationKind.Loading);
         for (int i = 0; i < _dots.Length; i++)
             _dots[i].BeginAnimation(OpacityProperty, new DoubleAnimation(.2, 1, duration)

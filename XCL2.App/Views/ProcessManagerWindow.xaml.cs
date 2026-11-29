@@ -45,15 +45,15 @@ public partial class ProcessManagerWindow : OverlayDialogControl
         InitializeComponent();
         if (mode == Mode.SelectToClose)
         {
-            TitleText.Text = "关闭所选的游戏";
-            HintText.Text = "选择需要关闭的游戏（包括其他启动器启动的实例），再点击关闭所选。";
-            ActionButton.Content = "关闭所选";
+            TitleText.Text = XCL2.App.Services.Loc.T("Str_Legacy_2e6863ad1e1b4009", "关闭所选的游戏");
+            HintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_b0faecc5d73504ca", "选择需要关闭的游戏（包括其他启动器启动的实例），再点击关闭所选。");
+            ActionButton.Content = XCL2.App.Services.Loc.T("Str_Launch_CloseSelected", "关闭所选");
         }
         else
         {
-            TitleText.Text = "关闭未响应的游戏";
-            HintText.Text = "包含其他启动器启动的游戏。勾选确认无响应的实例后强制结束；系统响应状态仅供参考。";
-            ActionButton.Content = "强制结束已勾选的游戏";
+            TitleText.Text = XCL2.App.Services.Loc.T("Str_Legacy_928306aab6828f91", "关闭未响应的游戏");
+            HintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_5d537708b3c25f38", "包含其他启动器启动的游戏。勾选确认无响应的实例后强制结束；系统响应状态仅供参考。");
+            ActionButton.Content = XCL2.App.Services.Loc.T("Str_Legacy_c889d53fdeb105b4", "强制结束已勾选的游戏");
         }
         Loaded += (_, _) => _manager.Changed += Reload;
         Unloaded += (_, _) => _manager.Changed -= Reload;
@@ -78,7 +78,7 @@ public partial class ProcessManagerWindow : OverlayDialogControl
         if (games.Count == 0)
         {
             MessageBoxDialog.ShowInfo(_mode == Mode.SelectToClose
-                ? "请先在列表中选择游戏。" : "请先勾选至少一个确认无响应的游戏。", Loc.T("Str_Status_Tip", "提示"));
+                ? XCL2.App.Services.Loc.T("Str_Legacy_a9345e135dc07ce6", "请先在列表中选择游戏。") : XCL2.App.Services.Loc.T("Str_Legacy_e972cfef2dab3c88", "请先勾选至少一个确认无响应的游戏。"), Loc.T("Str_Status_Tip", "提示"));
             return;
         }
         _busy = true;
@@ -89,7 +89,7 @@ public partial class ProcessManagerWindow : OverlayDialogControl
             if (failures.Count == 0) CloseWith(null);
             else
             {
-                MessageBoxDialog.ShowWarning(GameProcessManager.DescribeCloseFailures(failures), "关闭失败");
+                MessageBoxDialog.ShowWarning(GameProcessManager.DescribeCloseFailures(failures), XCL2.App.Services.Loc.T("Str_Legacy_b9ff9803575c64f0", "关闭失败"));
                 Reload();
             }
         }

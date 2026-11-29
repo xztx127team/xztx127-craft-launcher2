@@ -19,9 +19,13 @@ public partial class DownloadCenterPage : UserControl
     {
         var suggestedDir = _downloadDirectoryMemory.Resolve(defaultDir);
 
-        var choice = MessageBoxDialog.ShowYesNoCancel(
-            $"「{itemName}」将下载到：\n{suggestedDir}\n\n点击「是」使用该目录，点击「否」选择其他目录，点击「取消」放弃本次下载。",
-            "选择保存位置");
+        var title = Loc.F("Str_Legacy_11688edca5a9280e", "选择“{0}”的保存位置", itemName);
+        var choice = NativeApprovalService.ShouldUseNative
+            ? MessageBoxDialog.ShowYesNoCancel(Loc.F("Str_Legacy_c629c7e33390a7a1",
+                "「{0}」将下载到：\n{1}\n\n点击「是」使用该目录，点击「否」选择其他目录，点击「取消」放弃本次下载。", itemName, suggestedDir), title)
+            : MessageBoxDialog.ShowThreeChoice(suggestedDir, title,
+                Loc.T("Str_Common_Cancel", "取消"), Loc.T("Str_Ui_Browse_Another_Location", "选择其他位置…"),
+                Loc.T("Str_Ui_Start_Download", "开始下载"));
 
         if (choice == XclMessageResult.Cancel) return null;
         if (choice == XclMessageResult.Yes)
@@ -30,15 +34,15 @@ public partial class DownloadCenterPage : UserControl
             return suggestedDir;
         }
 
-        // 用户选"否"：调起 Windows 原生资源管理器文件夹选择框，起始位置用当前建议目录，
+        // 选择其他位置时调起 Windows 原生资源管理器文件夹选择框，起始位置用当前建议目录，
         // 而不是每次都回到默认目录——同一会话内连续下载多个东西到同一个自定义目录时，
         // 不用每次都重新点好几层文件夹。
         var dialog = new XCL2.App.Services.CompatibleFolderDialog
         {
-            Title = "选择下载保存目录",
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_795fc93207655c22", "选择下载保存目录"),
             InitialDirectory = Directory.Exists(suggestedDir) ? suggestedDir : string.Empty
         };
-        if (dialog.ShowDialog() != true) return null;
+        if (dialog.ShowDialog(_owner) != true) return null;
 
         _downloadDirectoryMemory.Remember(defaultDir, dialog.FolderName);
         return dialog.FolderName;
@@ -217,6 +221,7 @@ public partial class DownloadCenterPage : UserControl
         _initialized = true;
         InitializeContinuousLists();
         InitializePluginSources();
+        InitializeJavaDownloads();
         Category_Checked(CatVersion, new RoutedEventArgs()); // 补上初始化阶段被跳过的那次面板显隐
         Loaded += (_, _) =>
         {
@@ -226,14 +231,14 @@ public partial class DownloadCenterPage : UserControl
         Unloaded += (_, _) =>
         {
             ++_manifestRequestGeneration;
-            _manifestCancellation?.Cancel();
-            if (_manifestCache == null)
-            {
-                // 同一实例很快重新 Loaded 时必须能够重取；旧请求由自己的 using 释放。
-                _manifestCancellation = null;
-                _autoLoadedCategories.Remove("version");
-            }
+            BackgroundCatalogRequest.Cancel(_manifestCancellation);
+            // Detach even when refreshing an existing cache: reloading this page must
+            // never retain a canceled request as its active request.
+            _manifestCancellation = null;
+            if (_manifestCache == null) _autoLoadedCategories.Remove("version");
             VersionLoadingHost.Visibility = Visibility.Collapsed;
+            VersionRefreshButton.IsEnabled = true;
+            SetVersionCatalogStatus(null);
             ++_modSearchSeq;
             ++_resourceSearchSeq;
             ++_mapSearchSeq;
@@ -288,6 +293,7 @@ public partial class DownloadCenterPage : UserControl
         MapKeyMissingPanel.Visibility = Visibility.Collapsed;
         FavoritesPanel.Visibility = Visibility.Collapsed;
         BedrockDownloadHost.Visibility = Visibility.Collapsed;
+        JavaPanel.Visibility = Visibility.Collapsed;
 
         switch (tag)
         {
@@ -295,6 +301,10 @@ public partial class DownloadCenterPage : UserControl
                 VersionPanel.Visibility = Visibility.Visible;
                 if (ContinuousGames && _versionWindowInvalid && _manifestCache != null) ApplyVersionFilter();
                 if (_autoLoadedCategories.Add("version")) _ = FetchOnlineAsync();
+                break;
+            case "java":
+                JavaPanel.Visibility = Visibility.Visible;
+                if (_javaCatalogCancellation == null && JavaAssetList.Items.Count == 0) _ = LoadJavaCatalogAsync();
                 break;
             case "bedrock":
                 OpenBedrockDownloads();
@@ -309,16 +319,16 @@ public partial class DownloadCenterPage : UserControl
                 }
                 break;
             case "resourcepack":
-                SwitchResourceCategory(ModrinthResourceType.ResourcePack, "材质包下载");
+                SwitchResourceCategory(ModrinthResourceType.ResourcePack, XCL2.App.Services.Loc.T("Str_Ui_Resource_Pack_Downloads", "材质包下载"));
                 break;
             case "datapack":
-                SwitchResourceCategory(ModrinthResourceType.DataPack, "数据包下载");
+                SwitchResourceCategory(ModrinthResourceType.DataPack, XCL2.App.Services.Loc.T("Str_Legacy_98ccc015ae47b58d", "数据包下载"));
                 break;
             case "shader":
-                SwitchResourceCategory(ModrinthResourceType.Shader, "光影包下载");
+                SwitchResourceCategory(ModrinthResourceType.Shader, XCL2.App.Services.Loc.T("Str_Legacy_ff2f0ee2b05f5634", "光影包下载"));
                 break;
             case "modpack":
-                SwitchResourceCategory(ModrinthResourceType.Modpack, "整合包下载");
+                SwitchResourceCategory(ModrinthResourceType.Modpack, XCL2.App.Services.Loc.T("Str_Legacy_f7756ce4b609109d", "整合包下载"));
                 break;
             case "map":
                 if (_curseForgeKeyService.HasKey())
@@ -374,7 +384,7 @@ public partial class DownloadCenterPage : UserControl
 
         if (!string.IsNullOrWhiteSpace(loader))
         {
-            ToastService.ShowInfo($"已按版本号「{mcVersion}」筛选，点击下载安装后请选择「{loader}」加载器。");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_81d81e6a28ed196f", "已按版本号「{0}」筛选，点击下载安装后请选择「{1}」加载器。", (mcVersion), (loader)));
         }
     }
 
@@ -521,8 +531,8 @@ public partial class DownloadCenterPage : UserControl
 
         FavoritesEmptyHint.Visibility = showEmpty ? Visibility.Visible : Visibility.Collapsed;
         FavoritesEmptyHint.Text = showManifestHint
-            ? "已收藏版本，但还没拉取过版本清单，请先去「游戏版本」分类点一次「刷新版本列表」。"
-            : "还没有收藏任何内容，去「游戏版本」/「Mod」/「材质包」等分类点击 ☆ 收藏 试试。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_f22fee01782bac8e", "已收藏版本，但还没拉取过版本清单，请先去「游戏版本」分类点一次「刷新版本列表」。")
+            : XCL2.App.Services.Loc.T("Str_Ui_Nothing_Saved_Yet_Try_The_Button_In_The_", "还没有收藏任何内容，去「游戏版本」/「Mod」/「材质包」等分类点击 ☆ 收藏 试试。");
         if (showManifestHint) FavoritesEmptyHint.Visibility = Visibility.Visible;
 
         FavoritesListBox.Visibility = _favorites.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -591,20 +601,29 @@ public partial class DownloadCenterPage : UserControl
         }
         _autoLoadedCategories.Add("version");
         var generation = ++_manifestRequestGeneration;
-        _manifestCancellation?.Cancel();
+        BackgroundCatalogRequest.Cancel(_manifestCancellation);
         using var cancellation = new CancellationTokenSource();
         _manifestCancellation = cancellation;
-        VersionLoadingHost.Content ??= LoadingPlaceholderFactory.Create("正在获取游戏版本列表");
-        VersionLoadingHost.Visibility = Visibility.Visible;
+        VersionLoadingHost.Content ??= LoadingPlaceholderFactory.Create(XCL2.App.Services.Loc.T("Str_Legacy_afca5c02b8aed28a", "正在获取游戏版本列表"));
+        VersionLoadingHost.Visibility = _manifestCache == null ? Visibility.Visible : Visibility.Collapsed;
+        VersionRefreshButton.IsEnabled = false;
         SetContextHint(OnlineListBox, null);
+        SetVersionCatalogStatus(_manifestCache == null ? null : XCL2.App.Services.Loc.T("Str_Legacy_0c8bcbdba77e54c8", "正在刷新版本列表，当前列表仍可使用…"));
         try
         {
-            using var svc = new DownloadService(_owner.ConfigService.Config.Source);
-            var manifest = await svc.GetVersionManifestAsync(cancellation.Token);
+            var source = _owner.ConfigService.Config.Source;
+            var manifest = await BackgroundCatalogRequest.RunAsync(async token =>
+            {
+                using var svc = new DownloadService(source);
+                return await svc.GetVersionManifestAsync(token).ConfigureAwait(false);
+            }, TimeSpan.FromSeconds(30), cancellation.Token);
+            if (manifest.Versions == null || manifest.Versions.Count == 0)
+                throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_b29a5d9415f5ac2c", "下载源返回的游戏版本列表为空。"));
             await Dispatcher.InvokeAsync(() =>
             {
                 if (!IsLoaded || generation != _manifestRequestGeneration || cancellation.IsCancellationRequested) return;
                 _manifestCache = manifest;
+                SetVersionCatalogStatus(null);
                 ApplyVersionFilter();
             }, DispatcherPriority.Background);
         }
@@ -613,9 +632,14 @@ public partial class DownloadCenterPage : UserControl
         {
             if (IsLoaded && generation == _manifestRequestGeneration)
             {
-                SetContextHint(OnlineListBox, "暂时无法获取游戏版本列表。请检查网络或切换上方下载来源后重试。",
-                    "重新获取", () => _ = FetchOnlineAsync());
-                ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[获取版本列表失败] {ex}", "获取版本列表失败");
+                _autoLoadedCategories.Remove("version");
+                var message = ex is TimeoutException ? XCL2.App.Services.Loc.T("Str_Legacy_1102626e878aae61", "获取游戏版本列表超时。请检查网络或切换下载来源后重试。")
+                    : XCL2.App.Services.Loc.T("Str_Legacy_fe122367085f6cc7", "暂时无法获取游戏版本列表。请检查网络或切换上方下载来源后重试。");
+                SetVersionCatalogStatus(message + (_manifestCache == null ? "" : XCL2.App.Services.Loc.T("Str_Legacy_6c43cc7aefc98f9b", " 当前仍显示上次成功获取的列表。")));
+                SetContextHint(OnlineListBox, message, XCL2.App.Services.Loc.T("Str_Legacy_d4da73234281e938", "重新获取"), () => _ = FetchOnlineAsync());
+                // A network failure is a page state, never a modal nested Dispatcher loop
+                // during navigation. Keep retry/source selection/sidebar available.
+                LauncherLogService.AppendLine($"[获取版本列表失败] {ex}");
             }
         }
         finally
@@ -624,7 +648,10 @@ public partial class DownloadCenterPage : UserControl
             {
                 _manifestCancellation = null;
                 if (IsLoaded && generation == _manifestRequestGeneration)
+                {
                     VersionLoadingHost.Visibility = Visibility.Collapsed;
+                    VersionRefreshButton.IsEnabled = true;
+                }
             }
         }
     }
@@ -673,7 +700,7 @@ public partial class DownloadCenterPage : UserControl
             .Where(v => ExperienceSearchState.Matches(v.Id, keyword, _owner.ConfigService.Config.Ux50SearchMultipleKeywords))
             .SortNewestFirst();
         filtered = OrderExperienceVersions(filtered);
-        SetContextHint(OnlineListBox, "没有找到匹配的游戏版本。可以清除搜索词，或切换上方的版本分类。", "清除搜索词", ResetVersionSearch);
+        SetContextHint(OnlineListBox, XCL2.App.Services.Loc.T("Str_Legacy_1025e82a0d112c84", "没有找到匹配的游戏版本。可以清除搜索词，或切换上方的版本分类。"), XCL2.App.Services.Loc.T("Str_Legacy_2c41b8daded4b424", "清除搜索词"), ResetVersionSearch);
         if (ContinuousGames)
         {
             ResetContinuousVersions(filtered);
@@ -691,10 +718,10 @@ public partial class DownloadCenterPage : UserControl
             .Where(f => f.Type == FavoriteItemType.Version).Select(f => f.SourceId).ToHashSet();
         foreach (var v in page) _online.Add(new VersionListItem(v, favoriteIds.Contains(v.Id)));
 
-        SetContextHint(OnlineListBox, "没有找到匹配的游戏版本。可以清除搜索词，或切换上方的版本分类。", "清除搜索词", ResetVersionSearch);
+        SetContextHint(OnlineListBox, XCL2.App.Services.Loc.T("Str_Legacy_1025e82a0d112c84", "没有找到匹配的游戏版本。可以清除搜索词，或切换上方的版本分类。"), XCL2.App.Services.Loc.T("Str_Legacy_2c41b8daded4b424", "清除搜索词"), ResetVersionSearch);
         VersionPageSummaryText.Text = _owner.ConfigService.Config.Ux50SearchLoadedCounts
-            ? $"本页已加载 {_online.Count} 条 · 共 {filtered.Count} 条 · {VersionSortCaption} · 第 {_versionPageIndex + 1} 页"
-            : totalPages > 0 ? $"第 {_versionPageIndex + 1} 页 / 共 {totalPages} 页" : "第 1 页";
+            ? XCL2.App.Services.Loc.F("Str_Legacy_71aa091aeb9f181b", "本页已加载 {0} 条 · 共 {1} 条 · {2} · 第 {3} 页", (_online.Count), (filtered.Count), (VersionSortCaption), (_versionPageIndex + 1))
+            : totalPages > 0 ? XCL2.App.Services.Loc.F("Str_Legacy_66095d58b8934505", "第 {0} 页 / 共 {1} 页", (_versionPageIndex + 1), (totalPages)) : XCL2.App.Services.Loc.T("Str_Legacy_87711348266ca3ee", "第 1 页");
         VersionPrevPageButton.IsEnabled = _versionPageIndex > 0;
         VersionNextPageButton.IsEnabled = _versionPageIndex < totalPages - 1;
     }
@@ -733,7 +760,7 @@ public partial class DownloadCenterPage : UserControl
         if (choiceDialog.SelectedLoader is ServerCoreType.LiteLoader or ServerCoreType.Cleanroom or ServerCoreType.LabyMod)
         {
             MessageBoxDialog.ShowInfo(
-                $"{choiceDialog.SelectedLoader} 的自动安装还在开发中，暂时需要前往对应官网手动下载安装。",
+                XCL2.App.Services.Loc.F("Str_Legacy_3ff95ddd385236eb", "{0} 的自动安装还在开发中，暂时需要前往对应官网手动下载安装。", (choiceDialog.SelectedLoader)),
                 Loc.T("Str_Status_Tip", "提示"));
             return;
         }
@@ -750,14 +777,14 @@ public partial class DownloadCenterPage : UserControl
                 _owner.ConfigService.Config.SelectedVersionId = loaderWindow.InstalledVersionId;
                 _owner.ConfigService.Save();
                 _owner.RefreshSidebar();
-                MessageBoxDialog.ShowSuccess($"版本「{loaderWindow.InstalledVersionId}」安装完成，已自动选中。");
+                MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_20d5ef3df92c0a9b", "版本「{0}」安装完成，已自动选中。", (loaderWindow.InstalledVersionId)));
             }
             return;
         }
 
-        ToastService.ShowInfo($"已开始下载「{entry.Id}」，可在标题栏下载列表查看进度");
+        ToastService.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_68497427947046f4", "已开始下载「{0}」，可在标题栏下载列表查看进度", (entry.Id)));
 
-        DownloadQueueService.Instance.StartNew($"安装 {entry.Id}", async (item, ct) =>
+        DownloadQueueService.Instance.StartNew(XCL2.App.Services.Loc.F("Str_Legacy_20b3aa576541df45", "安装 {0}", (entry.Id)), async (item, ct) =>
         {
             // 用 CreateFromConfig 而不是直接 new：这里是真正会下载大批 libraries/assets 文件的
             // 场景，应该按设置页里的"多线程下载/限速/智能限速"配置来，而不是永远单线程不限速。
@@ -775,7 +802,7 @@ public partial class DownloadCenterPage : UserControl
                     _owner.ConfigService.Save();
                     _owner.RefreshSidebar();
                 }
-                MessageBoxDialog.ShowSuccess($"{entry.Id} 安装完成" + (folder.Path == _owner.ConfigService.Config.SelectedFolderPath ? "，已自动选中。" : "！"));
+                MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_3d42ffcf9275d8e9", "{0} 安装完成{1}", (entry.Id), ((folder.Path == _owner.ConfigService.Config.SelectedFolderPath ? "，已自动选中。" : "！"))));
             });
         },
 
@@ -1007,14 +1034,24 @@ public partial class DownloadCenterPage : UserControl
         RefreshExperiencePageButtons();
         ResourcePrevPageButton.IsEnabled = false;
         ResourceNextPageButton.IsEnabled = false;
-        ResourcePageSummaryText.Text = "正在加载第 " + (requestedPageIndex + 1) + " 页…";
-        SetContextHint(ResourceListBox, "正在搜索资源…");
+        ResourcePageSummaryText.Text = XCL2.App.Services.Loc.F("Str_Legacy_c859b309b4ca1fec", "正在加载第 {0} 页…", ((requestedPageIndex + 1)));
+        SetContextHint(ResourceListBox, XCL2.App.Services.Loc.T("Str_Legacy_bb48c75914f2a296", "正在搜索资源…"));
         try
         {
             var keyword = ResourceSearchBox.Text?.Trim() ?? "";
             var gameVersion = ResourceGameVersionBox.Text?.Trim();
             var outcome = await GetModSearch().SearchResourcesAsync(_currentResourceSource, _currentResourceType,
-                keyword, string.IsNullOrEmpty(gameVersion) ? null : gameVersion, requestedPageIndex, PageSize, searchToken);
+                keyword, string.IsNullOrEmpty(gameVersion) ? null : gameVersion, requestedPageIndex, PageSize, searchToken, firstSource: (source, rows) =>
+                {
+                    if (searchToken.IsCancellationRequested || seq != _resourceSearchSeq || !IsLoaded) return;
+                    _resources.Clear();
+                    foreach (var row in rows)
+                    {
+                        row.ShowIcon = _owner.ConfigService.Config.ShowModIcons;
+                        _resources.Add(row);
+                    }
+                    ResourcePageSummaryText.Text = $"已显示 {source}，正在等待另一平台…";
+                });
 
             searchToken.ThrowIfCancellationRequested();
             if (seq != _resourceSearchSeq) return; // 期间已有更新的搜索发出，这次结果已过时，丢弃
@@ -1038,15 +1075,17 @@ public partial class DownloadCenterPage : UserControl
 
             RecordDisplayedSearchPage("resources", requestedPageIndex, _resources.Count, outcome.ModrinthTotal, outcome.CurseForgeTotal);
             UpdatePageSummary(ResourcePageSummaryText, requestedPageIndex, outcome.ModrinthTotal, outcome.CurseForgeTotal, _resources.Count);
+            if (_currentResourceSource == ModSource.Combined && outcome.CurseForgeFailed != outcome.ModrinthFailed)
+                ResourcePageSummaryText.Text += PartialPlatformNotice(outcome.CurseForgeFailed ? "Modrinth" : "CurseForge", outcome.Warnings);
             ResourcePrevPageButton.IsEnabled = _resourcePageIndex > 0;
             ResourceNextPageButton.IsEnabled = HasMorePages(_resourcePageIndex, outcome.ModrinthTotal, outcome.CurseForgeTotal);
 
             if (showEmptyHint && outcome.Warnings.Count > 0)
-                ReminderCenterService.Publish("download-resource-source-warning", "部分资源来源暂不可用", string.Join("\n", outcome.Warnings));
+                ReminderCenterService.Publish("download-resource-source-warning", XCL2.App.Services.Loc.T("Str_Legacy_75c73d43a331e8c9", "部分资源来源暂不可用"), string.Join("\n", outcome.Warnings));
             SetContextHint(ResourceListBox, outcome.Warnings.Count > 0
-                ? "资源来源暂时未返回结果。可以更换来源或稍后重试。"
-                : "没有找到匹配的资源。可以更换关键词，或清除名称和游戏版本筛选。",
-                "清除筛选", () => ResourceFilterReset_Click(this, new RoutedEventArgs()));
+                ? XCL2.App.Services.Loc.T("Str_Legacy_88621b496b068df4", "资源来源暂时未返回结果。可以更换来源或稍后重试。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_a43be6bc936d8e91", "没有找到匹配的资源。可以更换关键词，或清除名称和游戏版本筛选。"),
+                XCL2.App.Services.Loc.T("Str_Legacy_60814e869d97b7b8", "清除筛选"), () => ResourceFilterReset_Click(this, new RoutedEventArgs()));
         }
         catch (OperationCanceledException) { if (seq == _resourceSearchSeq) RestoreCanceledSearch("resources"); return; }
         catch (Exception ex)
@@ -1055,10 +1094,10 @@ public partial class DownloadCenterPage : UserControl
             _pendingSearchScopes.Remove("resources");
             ResourcePrevPageButton.IsEnabled = requestedPageIndex > 0;
             ResourceNextPageButton.IsEnabled = false;
-            ResourcePageSummaryText.Text = "加载失败；保留原结果 " + _resources.Count + " 条";
-            SetContextHint(ResourceListBox, "暂时无法获取结果。请检查网络或更换下载来源后重试。", "重新搜索", () => _ = RunResourceSearchAsync());
+            ResourcePageSummaryText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1a329e3daf3aecd7", "加载失败；保留原结果 {0} 条", (_resources.Count));
+            SetContextHint(ResourceListBox, XCL2.App.Services.Loc.T("Str_Legacy_f72e2d8d3acb1996", "暂时无法获取结果。请检查网络或更换下载来源后重试。"), XCL2.App.Services.Loc.T("Str_Legacy_e2445c1c69e06c11", "重新搜索"), () => _ = RunResourceSearchAsync());
             if (showEmptyHint)
-                ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Search_Failed_Most_Likely_A_Network_Prob", "搜索失败，可能是网络连接问题，请检查网络后重试。"), $"[搜索失败] {ex}", "搜索失败");
+                ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Search_Failed_Most_Likely_A_Network_Prob", "搜索失败，可能是网络连接问题，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_4769d633e35795fa", "[搜索失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Search_Failed", "搜索失败"));
             // 自动触发的搜索静默失败即可：切换分类/防抖引发的请求本来就是"锦上添花"，
             // 网络抖动没必要每次都弹窗打扰用户，用户仍可点"手动刷新"重试并看到明确错误。
         }
@@ -1079,6 +1118,21 @@ public partial class DownloadCenterPage : UserControl
         _ = RunResourceSearchAsync();
     }
 
+    private async void OpenSelectedResource_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Enter || e.OriginalSource is Button || sender is not ListBox list) return;
+        if (list.SelectedItem is UnifiedResourceItem resource)
+        {
+            e.Handled = true;
+            await OpenResourceDetailAsync(resource);
+        }
+        else if (list.SelectedItem is UnifiedModItem mod)
+        {
+            e.Handled = true;
+            await OpenModDetailAsync(mod);
+        }
+    }
+
     private void ResourceListBox_SelectionChanged(object sender, SelectionChangedEventArgs e) { }
 
     private async void ResourceListItem_Click(object sender, MouseButtonEventArgs e)
@@ -1087,17 +1141,13 @@ public partial class DownloadCenterPage : UserControl
         await OpenResourceDetailAsync(item);
     }
 
-    private string GetEffectiveResourceDir(string folderPath)
+    private string GetEffectiveResourceDir(string folderPath, string category)
     {
         var cfg = _owner.ConfigService.Config;
         var versionId = cfg.SelectedVersionId;
         if (string.IsNullOrEmpty(versionId)) return folderPath;
 
-        var isolate = cfg.VersionResourcePackIsolationOverrides.TryGetValue(versionId, out var overrideValue)
-            ? overrideValue
-            : cfg.IsolateResourcePacksByDefault;
-
-        return isolate ? Path.Combine(folderPath, "versions", versionId) : folderPath;
+        return InstanceDirectoryPaths.CategoryParent(cfg, folderPath, versionId, category);
     }
 
     /// <summary>
@@ -1110,9 +1160,7 @@ public partial class DownloadCenterPage : UserControl
         var config = _owner.ConfigService.Config;
         var versionId = config.SelectedVersionId;
         hasSelectedVersion = !string.IsNullOrWhiteSpace(versionId);
-        var gameDirectory = ModManagementPresentation.GameDirectory(folderPath, versionId,
-            config.IsolateVersionsByDefault, config.VersionIsolationOverrides);
-        return Path.Combine(gameDirectory, "mods");
+        return InstanceDirectoryPaths.ForCategory(config, folderPath, versionId, "mods");
     }
 
     /// <summary>
@@ -1136,10 +1184,12 @@ public partial class DownloadCenterPage : UserControl
         item.IsDataPack = _currentResourceType == ModrinthResourceType.DataPack;
         if (item.IsDataPack && item.SaveNames.Count == 0)
         {
-            foreach (var name in _folderService.ScanSaves(folder.Path)) item.SaveNames.Add(name);
+            try { foreach (var name in _folderService.ScanSaves(GetEffectiveResourceDir(folder.Path, "saves"))) item.SaveNames.Add(name); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            { ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_4b2acc70e9ef6e86", "无法确定存档目录，请先修复实例目录设置。"), ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_f1706f5ff0b66fc6", "存档目录")); return; }
             if (item.SaveNames.Count == 0)
             {
-                MessageBoxDialog.ShowInfo("当前文件夹下还没有任何存档，数据包必须安装到具体存档里，请先创建一个存档再来下载。");
+                MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_1776dff017266e03", "当前文件夹下还没有任何存档，数据包必须安装到具体存档里，请先创建一个存档再来下载。"));
                 return;
             }
             item.SelectedSaveName = item.SaveNames[0];
@@ -1221,7 +1271,7 @@ public partial class DownloadCenterPage : UserControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[获取版本列表失败] {ex}", "获取版本列表失败");
+            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_31bc3bf2c0773f8d", "[获取版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Versions", "获取版本列表失败"));
         }
         finally
         {
@@ -1332,9 +1382,11 @@ public partial class DownloadCenterPage : UserControl
             ?? _owner.ConfigService.Config.Folders.FirstOrDefault();
         if (folder == null) return; // 展开阶段已经校验过，这里理论上不会触发
 
-        var effectiveDir = item.IsDataPack
-            ? folder.Path // 数据包必须挂在具体存档下，走 folder.Path + saveName 拼接，不受资源包作用域设置影响
-            : GetEffectiveResourceDir(folder.Path);
+        var category = item.IsDataPack ? "saves" : _currentResourceType == ModrinthResourceType.Shader ? "shaderpacks" : "resourcepacks";
+        string effectiveDir;
+        try { effectiveDir = GetEffectiveResourceDir(folder.Path, category); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_0849d425a64628e9", "无法确定资源目录，请先修复实例目录设置。"), ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_db402233109d647f", "资源目录")); return; }
 
         if (!item.IsDataPack)
         {
@@ -1347,7 +1399,7 @@ public partial class DownloadCenterPage : UserControl
         var isDataPack = item.IsDataPack;
         var selectedSaveName = item.SelectedSaveName;
 
-        DownloadQueueService.Instance.StartNew($"下载 {entry.Name}", async (queueItem, ct) =>
+        DownloadQueueService.Instance.StartNew(XCL2.App.Services.Loc.F("Str_Plugin_ModDownloadName", "下载 {0}", (entry.Name)), async (queueItem, ct) =>
         {
             var progress = new Progress<string>(msg => queueItem.StatusText = msg);
             string path;
@@ -1377,7 +1429,7 @@ public partial class DownloadCenterPage : UserControl
             await _owner.Dispatcher.InvokeAsync(() =>
             {
                 _owner.EnsureVisibleForDialog();
-                MessageBoxDialog.ShowSuccess($"下载完成：\n{path}");
+                MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_35eb4f13682cd64c", "下载完成：\n{0}", (path)));
             });
         });
     }
@@ -1387,7 +1439,7 @@ public partial class DownloadCenterPage : UserControl
         if (entry.Source != ModSource.Modrinth)
         {
 
-            MessageBoxDialog.ShowInfo("整合包目前只支持 Modrinth 来源，该结果暂时无法安装。");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_5717472c5b5e389c", "整合包目前只支持 Modrinth 来源，该结果暂时无法安装。"));
             return;
         }
 
@@ -1408,8 +1460,7 @@ public partial class DownloadCenterPage : UserControl
         if (!targetDialog.IsNewVersion)
         {
             var confirm = MessageBoxDialog.ShowConfirm(
-                $"整合包「{item.Title}」会合并安装到版本目录「{targetDialog.TargetVersionId}」，\n" +
-                "同名的 mod/config 文件会被覆盖，可能和已有 Mod 冲突。确定要继续吗？", "确认安装");
+                XCL2.App.Services.Loc.F("Str_Legacy_a7402bbcca6038cc", "整合包「{0}」会合并安装到版本目录「{1}」，\n同名的 mod/config 文件会被覆盖，可能和已有 Mod 冲突。确定要继续吗？", (item.Title), (targetDialog.TargetVersionId)), XCL2.App.Services.Loc.T("Str_Legacy_20e074c848ba19d8", "确认安装"));
             if (!confirm) return;
         }
 
@@ -1420,16 +1471,16 @@ public partial class DownloadCenterPage : UserControl
         // `item.Name.StartsWith("整合包 ")` 分支对上，"下载完成不弹窗"该设置项才会对
         // 整合包这类任务真正生效（之前整合包走独立 ProgressDialog，完全没进过该判断，
         // 那个开关形同虚设——即使用户在设置里关掉了整合包完成提示，装完整合包也照样弹）。
-        DownloadQueueService.Instance.StartNew($"整合包 {item.Title}", async (queueItem, ct) =>
+        DownloadQueueService.Instance.StartNew(XCL2.App.Services.Loc.F("Str_Legacy_c12ddf9ceed3c889", "整合包 {0}", (item.Title)), async (queueItem, ct) =>
         {
             var tempMrpackPath = Path.Combine(Path.GetTempPath(), $"xcl2_dl_{Guid.NewGuid():N}.mrpack");
             try
             {
                 var version = (ModrinthVersion)entry.RawVersion;
                 var file = version.Files.FirstOrDefault(f => f.Primary) ?? version.Files.FirstOrDefault();
-                if (file == null) throw new InvalidOperationException("该整合包版本没有可下载的文件。");
+                if (file == null) throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_7b553201f01dcc92", "该整合包版本没有可下载的文件。"));
 
-                queueItem.StatusText = $"下载整合包清单 {file.Filename}";
+                queueItem.StatusText = XCL2.App.Services.Loc.F("Str_Legacy_75453416a296375d", "下载整合包清单 {0}", (file.Filename));
                 using (var http = new HttpClient())
                 using (var resp = await http.GetAsync(file.Url, ct))
                 {
@@ -1448,14 +1499,11 @@ public partial class DownloadCenterPage : UserControl
                     if (result.FailedFiles.Count > 0)
                     {
                         MessageBoxDialog.ShowWarning(
-                            $"整合包「{result.Name}」已安装到版本目录「{targetDialog.TargetVersionId}」，\n" +
-                            $"但有 {result.FailedFiles.Count} 个文件下载失败（可能是对应的 Mod 已在源站下架），\n" +
-                            "可以之后在「Mod 管理」页手动补装：\n" + string.Join("\n", result.FailedFiles.Take(10)) +
-                            (result.FailedFiles.Count > 10 ? $"\n... 等共 {result.FailedFiles.Count} 个" : ""), "部分安装失败");
+                            XCL2.App.Services.Loc.F("Str_Legacy_20be78d36238befa", "整合包「{0}」已安装到版本目录「{1}」，\n但有 {2} 个文件下载失败（可能是对应的 Mod 已在源站下架），\n可以之后在「Mod 管理」页手动补装：\n{3}{4}", (result.Name), (targetDialog.TargetVersionId), (result.FailedFiles.Count), (string.Join("\n", result.FailedFiles.Take(10))), ((result.FailedFiles.Count > 10 ? $"\n... 等共 {result.FailedFiles.Count} 个" : ""))), XCL2.App.Services.Loc.T("Str_Legacy_32de24c9e473c34a", "部分安装失败"));
                     }
                     else
                     {
-                        MessageBoxDialog.ShowSuccess($"整合包「{result.Name}」已安装到版本目录：\n{targetVersionDir}");
+                        MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_d08851c6be24295e", "整合包「{0}」已安装到版本目录：\n{1}", (result.Name), (targetVersionDir)));
                     }
                 });
             }
@@ -1474,13 +1522,13 @@ public partial class DownloadCenterPage : UserControl
         if (_owner.ConfigService.Config.Ux50SearchLoadedCounts)
         {
             text.Text = ExperienceSearchState.LoadedSummary(pageIndex, loaded, modrinthTotal, curseForgeTotal, PageSize);
-            text.ToolTip = "仅统计当前页实际显示的项目；综合来源可能包含同一个项目，不把来源总数相加。";
+            text.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_6c035004760b1636", "仅统计当前页实际显示的项目；综合来源可能包含同一个项目，不把来源总数相加。");
             return;
         }
         var totalPages = Math.Max(
             modrinthTotal > 0 ? (int)Math.Ceiling(modrinthTotal / (double)PageSize) : 0,
             curseForgeTotal > 0 ? (int)Math.Ceiling(curseForgeTotal / (double)PageSize) : 0);
-        text.Text = totalPages > 0 ? $"第 {pageIndex + 1} 页 / 共 {totalPages} 页" : $"第 {pageIndex + 1} 页";
+        text.Text = totalPages > 0 ? XCL2.App.Services.Loc.F("Str_Legacy_66095d58b8934505", "第 {0} 页 / 共 {1} 页", (pageIndex + 1), (totalPages)) : XCL2.App.Services.Loc.F("Str_Legacy_c57ebd3df2d6db8e", "第 {0} 页", (pageIndex + 1));
     }
 
     /// <summary>是否还有下一页：只要任意一个来源的总条数大于"下一页的起始 offset"就有。</summary>
@@ -1494,6 +1542,11 @@ public partial class DownloadCenterPage : UserControl
 
     /// <summary>同理，ModSearchService 内部持有 CurseForgeService，每次搜索前重建以拿到最新 key。</summary>
     private ModSearchService GetModSearch() => _modSearch ??= new ModSearchService(_modrinth, GetCurseForge());
+
+    private static string PartialPlatformNotice(string available, IEnumerable<string> warnings) =>
+        warnings.Any(w => w.Contains("API Key", StringComparison.OrdinalIgnoreCase))
+            ? $" · 缺少 API Key，暂时只显示 {available}"
+            : $" · 另一平台连接失败，请检查网络。暂时只显示 {available}";
 
     private void ModSourceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -1585,8 +1638,8 @@ public partial class DownloadCenterPage : UserControl
         RefreshExperiencePageButtons();
         ModPrevPageButton.IsEnabled = false;
         ModNextPageButton.IsEnabled = false;
-        ModPageSummaryText.Text = "正在加载第 " + (requestedPageIndex + 1) + " 页…";
-        SetContextHint(ModListBox, "正在搜索模组…");
+        ModPageSummaryText.Text = XCL2.App.Services.Loc.F("Str_Legacy_c859b309b4ca1fec", "正在加载第 {0} 页…", ((requestedPageIndex + 1)));
+        SetContextHint(ModListBox, XCL2.App.Services.Loc.T("Str_Legacy_db4f88932aa9b621", "正在搜索模组…"));
         var keyword = ModSearchBox.Text?.Trim() ?? "";
         var gameVersion = ModGameVersionBox.Text?.Trim();
         var loaderTag = (ModLoaderCombo.SelectedItem as ComboBoxItem)?.Tag as string;
@@ -1596,7 +1649,17 @@ public partial class DownloadCenterPage : UserControl
             var outcome = await GetModSearch().SearchAsync(_currentModSource, keyword,
                 string.IsNullOrEmpty(gameVersion) ? null : gameVersion,
                 string.IsNullOrEmpty(loaderTag) ? null : loaderTag,
-                requestedPageIndex, PageSize, searchToken);
+                requestedPageIndex, PageSize, searchToken, firstSource: (source, rows) =>
+                {
+                    if (searchToken.IsCancellationRequested || seq != _modSearchSeq || !IsLoaded) return;
+                    _mods.Clear();
+                    foreach (var row in rows)
+                    {
+                        row.ShowIcon = _owner.ConfigService.Config.ShowModIcons;
+                        _mods.Add(row);
+                    }
+                    ModPageSummaryText.Text = $"已显示 {source}，正在等待另一平台…";
+                });
 
             searchToken.ThrowIfCancellationRequested();
             if (seq != _modSearchSeq) return; // 期间已有更新的搜索发出，这次结果已过时，丢弃
@@ -1613,6 +1676,8 @@ public partial class DownloadCenterPage : UserControl
 
             RecordDisplayedSearchPage("mods", requestedPageIndex, _mods.Count, outcome.ModrinthTotal, outcome.CurseForgeTotal);
             UpdatePageSummary(ModPageSummaryText, requestedPageIndex, outcome.ModrinthTotal, outcome.CurseForgeTotal, _mods.Count);
+            if (_currentModSource == ModSource.Combined && outcome.CurseForgeFailed != outcome.ModrinthFailed)
+                ModPageSummaryText.Text += PartialPlatformNotice(outcome.CurseForgeFailed ? "Modrinth" : "CurseForge", outcome.Warnings);
             ModPrevPageButton.IsEnabled = _modPageIndex > 0;
             ModNextPageButton.IsEnabled = HasMorePages(_modPageIndex, outcome.ModrinthTotal, outcome.CurseForgeTotal);
 
@@ -1621,13 +1686,13 @@ public partial class DownloadCenterPage : UserControl
             if (outcome.TranslatedFrom != null)
             {
                 ModTranslationHintText.Text = !string.IsNullOrWhiteSpace(outcome.TranslatedKeyword)
-                    ? $"“{outcome.TranslatedFrom}” 已自动转换为 “{outcome.TranslatedKeyword}” 后优先搜索 Modrinth / CurseForge。"
-                    : $"“{outcome.TranslatedFrom}” 已自动按对应的英文名搜索。";
+                    ? XCL2.App.Services.Loc.F("Str_Legacy_f53665eab30af669", "“{0}” 已自动转换为 “{1}” 后优先搜索 Modrinth / CurseForge。", (outcome.TranslatedFrom), (outcome.TranslatedKeyword))
+                    : XCL2.App.Services.Loc.F("Str_Legacy_9129551f7c5a48a6", "“{0}” 已自动按对应的英文名搜索。", (outcome.TranslatedFrom));
                 ModTranslationHintText.Visibility = Visibility.Visible;
             }
             else if (hasChinese && outcome.Items.Count == 0)
             {
-                ModTranslationHintText.Text = "没有找到匹配结果：已尝试内置中文名静态源及英文兜底搜索，可以换一个更具体的关键词再试。";
+                ModTranslationHintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_168ba39d0ab5c0b0", "没有找到匹配结果：已尝试内置中文名静态源及英文兜底搜索，可以换一个更具体的关键词再试。");
                 ModTranslationHintText.Visibility = Visibility.Visible;
             }
             else
@@ -1636,11 +1701,11 @@ public partial class DownloadCenterPage : UserControl
             }
 
             if (showHints && outcome.Warnings.Count > 0)
-                ReminderCenterService.Publish("download-mod-source-warning", "部分模组来源暂不可用", string.Join("\n", outcome.Warnings));
+                ReminderCenterService.Publish("download-mod-source-warning", XCL2.App.Services.Loc.T("Str_Legacy_4bcfdae51adcb740", "部分模组来源暂不可用"), string.Join("\n", outcome.Warnings));
             SetContextHint(ModListBox, outcome.Warnings.Count > 0
-                ? "模组来源暂时未返回结果。可以更换来源或稍后重试。"
-                : "没有找到匹配的模组。可以更换关键词，或清除名称、版本和加载器筛选。",
-                "清除筛选", () => ModFilterReset_Click(this, new RoutedEventArgs()));
+                ? XCL2.App.Services.Loc.T("Str_Legacy_8aadf0861e58634f", "模组来源暂时未返回结果。可以更换来源或稍后重试。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_435dfb5e0e2a3007", "没有找到匹配的模组。可以更换关键词，或清除名称、版本和加载器筛选。"),
+                XCL2.App.Services.Loc.T("Str_Legacy_60814e869d97b7b8", "清除筛选"), () => ModFilterReset_Click(this, new RoutedEventArgs()));
         }
         catch (OperationCanceledException) { if (seq == _modSearchSeq) RestoreCanceledSearch("mods"); return; }
         catch (Exception ex)
@@ -1649,10 +1714,10 @@ public partial class DownloadCenterPage : UserControl
             _pendingSearchScopes.Remove("mods");
             ModPrevPageButton.IsEnabled = requestedPageIndex > 0;
             ModNextPageButton.IsEnabled = false;
-            ModPageSummaryText.Text = "加载失败；保留原结果 " + _mods.Count + " 条";
-            SetContextHint(ModListBox, "暂时无法获取结果。请检查网络或更换下载来源后重试。", "重新搜索", () => _ = RunModSearchAsync());
+            ModPageSummaryText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1a329e3daf3aecd7", "加载失败；保留原结果 {0} 条", (_mods.Count));
+            SetContextHint(ModListBox, XCL2.App.Services.Loc.T("Str_Legacy_f72e2d8d3acb1996", "暂时无法获取结果。请检查网络或更换下载来源后重试。"), XCL2.App.Services.Loc.T("Str_Legacy_e2445c1c69e06c11", "重新搜索"), () => _ = RunModSearchAsync());
             if (showHints)
-                ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Search_Failed_Most_Likely_A_Network_Prob", "搜索失败，可能是网络连接问题，请检查网络后重试。"), $"[搜索失败] {ex}", "搜索失败");
+                ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Search_Failed_Most_Likely_A_Network_Prob", "搜索失败，可能是网络连接问题，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_4769d633e35795fa", "[搜索失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Search_Failed", "搜索失败"));
         }
 
         if (seq != _modSearchSeq) return; // 主搜索已过时，配套的MC百科辅助搜索也不必再跑
@@ -1678,7 +1743,7 @@ public partial class DownloadCenterPage : UserControl
         if (sender is not Button btn || btn.Tag is not McModSearchHit hit) return;
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(hit.PageUrl) { UseShellExecute = true });
+            XCL2.App.Services.ExternalLinkService.OpenInBrowser(hit.PageUrl);
         }
         catch (Exception ex)
         {
@@ -1788,7 +1853,7 @@ public partial class DownloadCenterPage : UserControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[获取版本列表失败] {ex}", "获取版本列表失败");
+            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_31bc3bf2c0773f8d", "[获取版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Versions", "获取版本列表失败"));
         }
         finally
         {
@@ -1836,23 +1901,25 @@ public partial class DownloadCenterPage : UserControl
         group.IsExpanded = !group.IsExpanded;
     }
 
-    private async Task DownloadModInlineAsync(UnifiedModItem item, InlineVersionEntry entry)
+    private Task DownloadModInlineAsync(UnifiedModItem item, InlineVersionEntry entry)
     {
         var folder = _owner.ConfigService.Config.Folders
             .FirstOrDefault(f => f.Path == _owner.ConfigService.Config.SelectedFolderPath)
             ?? _owner.ConfigService.Config.Folders.FirstOrDefault();
-        if (folder == null) return; 
+        if (folder == null) return Task.CompletedTask; 
 
-        var effectiveModDir = GetEffectiveModDir(folder.Path, out var hasSelectedVersion);
+        string effectiveModDir; bool hasSelectedVersion;
+        try { effectiveModDir = GetEffectiveModDir(folder.Path, out hasSelectedVersion); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_1bfd563bd6985b77", "无法确定模组目录，请先修复实例目录设置。"), ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_4e4f59117d1bbacc", "模组目录")); return Task.CompletedTask; }
         if (!hasSelectedVersion)
         {
             MessageBoxDialog.ShowInfo(
-                "当前没有选中任何已安装版本，该 Mod 将下载到 .minecraft 根目录下的 mods 文件夹，" +
-                "游戏不一定能读到——建议先在「版本选择」页选中要装该 Mod 的具体版本再下载。",
+                XCL2.App.Services.Loc.T("Str_Legacy_fbfcb3c92ff6345c", "当前没有选中任何已安装版本，该 Mod 将下载到 .minecraft 根目录下的 mods 文件夹，游戏不一定能读到——建议先在「版本选择」页选中要装该 Mod 的具体版本再下载。"),
                 Loc.T("Str_Status_Tip", "提示"));
         }
         var targetDir = PromptSaveDirectory(effectiveModDir, entry.Name);
-        if (targetDir == null) return; // 用户取消
+        if (targetDir == null) return Task.CompletedTask; // 用户取消
 
         // 下载前先查一次中文名：跟 item.Title 复用 UnifiedModItem 上已有的 Source/SourceId，
         // Modrinth 用 slug（RawItem 里的 ModrinthSearchHit.Slug），CurseForge 目前查不到 slug，
@@ -1862,7 +1929,7 @@ public partial class DownloadCenterPage : UserControl
         var namingStyle = _owner.ConfigService.Config.ModFileNamingStyle;
 
         // 同 DownloadResourceInlineAsync：接入全局下载队列，不再用独占的模态弹窗。
-        DownloadQueueService.Instance.StartNew($"下载 {entry.Name}", async (queueItem, ct) =>
+        DownloadQueueService.Instance.StartNew(XCL2.App.Services.Loc.F("Str_Plugin_ModDownloadName", "下载 {0}", (entry.Name)), async (queueItem, ct) =>
         {
             var progress = new Progress<string>(msg => queueItem.StatusText = msg);
             string path;
@@ -1895,9 +1962,10 @@ public partial class DownloadCenterPage : UserControl
             await _owner.Dispatcher.InvokeAsync(() =>
             {
                 _owner.EnsureVisibleForDialog();
-                MessageBoxDialog.ShowSuccess($"Mod 已安装到：\n{path}");
+                MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_6076febebc971e7f", "Mod 已安装到：\n{0}", (path)));
             });
         });
+        return Task.CompletedTask;
     }
 
     private async void MapSearch_Click(object sender, RoutedEventArgs e)
@@ -1952,8 +2020,8 @@ public partial class DownloadCenterPage : UserControl
         RefreshExperiencePageButtons();
         MapPrevPageButton.IsEnabled = false;
         MapNextPageButton.IsEnabled = false;
-        MapPageSummaryText.Text = "正在加载第 " + (requestedPageIndex + 1) + " 页…";
-        SetContextHint(MapListBox, "正在搜索地图…");
+        MapPageSummaryText.Text = XCL2.App.Services.Loc.F("Str_Legacy_c859b309b4ca1fec", "正在加载第 {0} 页…", ((requestedPageIndex + 1)));
+        SetContextHint(MapListBox, XCL2.App.Services.Loc.T("Str_Legacy_288cce366a32d3dd", "正在搜索地图…"));
         try
         {
             var keyword = MapSearchBox.Text?.Trim() ?? "";
@@ -1980,8 +2048,8 @@ public partial class DownloadCenterPage : UserControl
             MapPrevPageButton.IsEnabled = _mapPageIndex > 0;
             MapNextPageButton.IsEnabled = HasMorePages(_mapPageIndex, mapTotal, 0);
 
-            SetContextHint(MapListBox, "没有找到匹配的地图。可以更换关键词，或清除名称和版本筛选。",
-                "清除筛选", ResetMapSearch);
+            SetContextHint(MapListBox, XCL2.App.Services.Loc.T("Str_Legacy_c0a840a8e5a6bed0", "没有找到匹配的地图。可以更换关键词，或清除名称和版本筛选。"),
+                XCL2.App.Services.Loc.T("Str_Legacy_60814e869d97b7b8", "清除筛选"), ResetMapSearch);
         }
         catch (OperationCanceledException) { if (seq == _mapSearchSeq) RestoreCanceledSearch("maps"); return; }
         catch (CurseForgeKeyMissingException ex)
@@ -1990,9 +2058,9 @@ public partial class DownloadCenterPage : UserControl
             _pendingSearchScopes.Remove("maps");
             MapPrevPageButton.IsEnabled = requestedPageIndex > 0;
             MapNextPageButton.IsEnabled = false;
-            MapPageSummaryText.Text = "地图下载需要配置 CurseForge Key。";
-            SetContextHint(MapListBox, "地图下载需要配置 CurseForge Key。可在下载设置中填写后重试。",
-                "打开设置", () => _owner.NavigateToSettings());
+            MapPageSummaryText.Text = XCL2.App.Services.Loc.T("Str_Legacy_12f72ffead633c06", "地图下载需要配置 CurseForge Key。");
+            SetContextHint(MapListBox, XCL2.App.Services.Loc.T("Str_Legacy_4f106a555b3713cb", "地图下载需要配置 CurseForge Key。可在下载设置中填写后重试。"),
+                XCL2.App.Services.Loc.T("Str_Legacy_e3e24e640d40b19f", "打开设置"), () => _owner.NavigateToSettings());
             if (showHints)
             {
                 MessageBoxDialog.ShowInfo(ex.Message, Loc.T("Str_Cs_No_Api_Key_Configured", "未配置 Key"));
@@ -2005,10 +2073,10 @@ public partial class DownloadCenterPage : UserControl
             _pendingSearchScopes.Remove("maps");
             MapPrevPageButton.IsEnabled = requestedPageIndex > 0;
             MapNextPageButton.IsEnabled = false;
-            MapPageSummaryText.Text = "加载失败；保留原结果 " + _maps.Count + " 条";
-            SetContextHint(MapListBox, "暂时无法获取结果。请检查网络或更换下载来源后重试。", "重新搜索", () => _ = RunMapSearchAsync());
+            MapPageSummaryText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1a329e3daf3aecd7", "加载失败；保留原结果 {0} 条", (_maps.Count));
+            SetContextHint(MapListBox, XCL2.App.Services.Loc.T("Str_Legacy_f72e2d8d3acb1996", "暂时无法获取结果。请检查网络或更换下载来源后重试。"), XCL2.App.Services.Loc.T("Str_Legacy_e2445c1c69e06c11", "重新搜索"), () => _ = RunMapSearchAsync());
             if (showHints)
-                ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Search_Failed_Most_Likely_A_Network_Prob", "搜索失败，可能是网络连接问题，请检查网络后重试。"), $"[搜索失败] {ex}", "搜索失败");
+                ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Search_Failed_Most_Likely_A_Network_Prob", "搜索失败，可能是网络连接问题，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_4769d633e35795fa", "[搜索失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Search_Failed", "搜索失败"));
         }
     }
 
@@ -2070,21 +2138,21 @@ public partial class DownloadCenterPage : UserControl
         catch (Exception ex)
         {
             detail.ShowGroups(Enumerable.Empty<VersionGroup>());
-            ErrorPresenter.ShowFriendlyError("获取文件列表失败，可能是网络连接问题，请检查网络后重试。", $"[获取文件列表失败] {ex}", "获取文件列表失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_4416502e633ce0fb", "获取文件列表失败，可能是网络连接问题，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_8a8f9ec4bb75fb38", "[获取文件列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Legacy_fb022f02f68f5b21", "获取文件列表失败"));
         }
     }
 
     /// <summary>地图详情页里点"下载"：直接下载并解压到当前 .minecraft 文件夹的 saves 目录下，
     /// 复用 CurseForgeService.DownloadMapAsync——跟原来 CurseForgeMapPickerDialog.Download_Click
     /// 调用的是同一个方法，只是调用点从弹窗换成了详情页回调。</summary>
-    private async Task DownloadMapInlineAsync(string folderPath, CurseForgeMod mod, InlineVersionEntry entry)
+    private Task DownloadMapInlineAsync(string folderPath, CurseForgeMod mod, InlineVersionEntry entry)
     {
 
         var chosenDir = PromptSaveDirectory(folderPath, entry.Name);
-        if (chosenDir == null) return; // 用户取消
+        if (chosenDir == null) return Task.CompletedTask; // 用户取消
         folderPath = chosenDir;
 
-        DownloadQueueService.Instance.StartNew($"下载 {entry.Name}", async (queueItem, ct) =>
+        DownloadQueueService.Instance.StartNew(XCL2.App.Services.Loc.F("Str_Plugin_ModDownloadName", "下载 {0}", (entry.Name)), async (queueItem, ct) =>
         {
             var progress = new Progress<string>(msg => queueItem.StatusText = msg);
             // 用户选定的目录就是最终落点：地图压缩包直接解压进该目录（zip 内世界文件夹就地展开），
@@ -2095,9 +2163,10 @@ public partial class DownloadCenterPage : UserControl
             await _owner.Dispatcher.InvokeAsync(() =>
             {
                 _owner.EnsureVisibleForDialog();
-                MessageBoxDialog.ShowSuccess($"地图已下载到：\n{path}");
+                MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_881b9b8133a231f7", "地图已下载到：\n{0}", (path)));
             });
         });
+        return Task.CompletedTask;
     }
 
     /// <summary>ModDetailPage 收藏按钮回调专用（地图），逻辑跟 FavoriteMod_Toggle 对称。</summary>
@@ -2154,7 +2223,7 @@ public class VersionListItem : System.ComponentModel.INotifyPropertyChanged
         }
     }
 
-    public string FavoriteLabel => IsFavorite ? "★ 已收藏" : "☆ 收藏";
+    public string FavoriteLabel => IsFavorite ? XCL2.App.Services.Loc.T("Str_Legacy_7e093b8b5b6f7902", "★ 已收藏") : XCL2.App.Services.Loc.T("Str_Ui_Favorite", "☆ 收藏");
 
     public VersionListItem(VersionManifestEntry entry, bool isFavorite)
     {

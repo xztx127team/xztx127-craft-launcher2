@@ -39,7 +39,7 @@ public class Account
     [JsonIgnore]
     public string? MsRefreshToken { get; set; }
 
-    /// <summary>本次运行的游戏访问令牌；仅经用户两次确认后才允许主动导出。</summary>
+    /// <summary>本次运行的游戏访问令牌；完整启动脚本按实际游戏参数保存，刷新令牌不参与导出。</summary>
     [JsonIgnore]
     public string? MinecraftAccessToken { get; set; }
 

@@ -6,13 +6,13 @@
     
     <ScrollViewer x:Name="DialogScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="20">
-        <TextBlock x:Name="TitleText" Text="发现可升级的模组" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
-        <TextBlock x:Name="InstructionsText" Text="默认已全部勾选，取消勾选可以跳过某个模组不升级。" FontSize="11"
+        <TextBlock x:Name="TitleText" Text="{DynamicResource Str_Legacy_e60bad9df990f6f2}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4"/>
+        <TextBlock x:Name="InstructionsText" Text="{DynamicResource Str_Legacy_fe12f4791a1078a1}" FontSize="11"
                    Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
 
         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-            <Button x:Name="SelectAllBtn" Content="全选" Padding="10,4" Margin="0,0,8,0" Click="SelectAll_Click"/>
-            <Button x:Name="SelectNoneBtn" Content="全不选" Padding="10,4" Click="SelectNone_Click"/>
+            <Button x:Name="SelectAllBtn" Content="{DynamicResource Str_Legacy_d42ecc95d01c10e4}" Padding="10,4" Margin="0,0,8,0" Click="SelectAll_Click"/>
+            <Button x:Name="SelectNoneBtn" Content="{DynamicResource Str_Plugin_Review_Clear}" Padding="10,4" Click="SelectNone_Click"/>
         </StackPanel>
 
         <ScrollViewer x:Name="CandidateScroll" MaxHeight="340" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -22,7 +22,7 @@
                         <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1" Padding="0,8">
                             <StackPanel>
                                 <DockPanel>
-                                <Button DockPanel.Dock="Right" Content="忽略此版本" Padding="8,4" Margin="8,0,0,0" Tag="{Binding}" Visibility="{Binding IgnoreVisibility}" Click="IgnoreVersion_Click"/>
+                                <Button DockPanel.Dock="Right" Content="{DynamicResource Str_Legacy_7e8d8c6c3a64a27a}" Padding="8,4" Margin="8,0,0,0" Tag="{Binding}" Visibility="{Binding IgnoreVisibility}" Click="IgnoreVersion_Click"/>
                                 <CheckBox IsChecked="{Binding IsSelected}" IsEnabled="{Binding CanSelect}" FontWeight="SemiBold" FontSize="13" HorizontalContentAlignment="Stretch">
                                     <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}"/>
                                 </CheckBox>
@@ -30,7 +30,7 @@
                                 <TextBlock Text="{Binding VersionChangeText}" FontSize="11"
                                            Foreground="{DynamicResource TextSecondaryBrush}"
                                            Margin="24,2,0,0" TextWrapping="Wrap"/>
-                                <Expander Header="适配范围、依赖与更新说明" Margin="24,6,0,0">
+                                <Expander Header="{DynamicResource Str_Legacy_c13a40c84ff40ef4}" Margin="24,6,0,0">
                                     <StackPanel>
                                         <TextBlock Text="{Binding CompatibilityText}" TextWrapping="Wrap" FontSize="11" Margin="0,6,0,6"/>
                                         <TextBlock Text="{Binding DependencyText}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,8"/>
@@ -49,7 +49,7 @@
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button x:Name="CancelBtn" Content="{DynamicResource Str_Common_Cancel}" Width="80" Margin="0,0,8,0" Click="Cancel_Click"/>
-            <Button x:Name="OkBtn" Content="升级选中项" Width="110" Style="{DynamicResource PrimaryButton}" Click="Ok_Click"/>
+            <Button x:Name="OkBtn" Content="{DynamicResource Str_Legacy_891654e29bc6a189}" Width="110" Style="{DynamicResource PrimaryButton}" Click="Ok_Click"/>
         </StackPanel>
     </StackPanel>
     </ScrollViewer>

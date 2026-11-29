@@ -1,12 +1,14 @@
 # API 样例与常见错误
 
+当前执行策略：DLL/EXE 只在 AppContainer 沙盒中运行。`ui.components`、`process.install`、`launch.modify`、`downloads.intercept`、`providers.download`、`providers.loader`、`resources.install`、`files.instances.write`、`files.external.write`、`instances.write`、`mods.write`、`java.select` 保留名称供旧代码识别，但拒绝授权和调用。`launcher.launch` / `LaunchSelectedAsync` 始终返回 `SandboxCodeExecutionBlocked`；插件不能借宿主安装或启动沙盒外代码。`projects.write` 仅可修改受保护 broker 目录内的插件草稿，外部项目只读；`settings.write` 不能切换游戏隔离目录。涉及这些能力的旧签名仅供迁移识别，不代表可用能力。受支持范围、升级再授权与受保护 broker 存储见 `PLUGIN_ISOLATED_API.md`。
+
 下面示例放在已持有 `PluginContext ctx` 的插件方法内使用。完整插件生命周期和项目生成入口见「插件开发指南」；在插件管理中生成模板可获得与本版本程序集匹配的项目引用。
 
 ```csharp
 try
 {
-    var result = await ctx.Control.LaunchSelectedAsync();
-    ctx.Log($"启动请求：{result.Code}，已接受：{result.Accepted}");
+    await ctx.Control.NavigateAsync("home");
+    ctx.Log("已打开首页；请由用户在启动器中启动游戏。");
 }
 catch (OperationCanceledException) { ctx.Log("操作已取消"); }
 catch (Exception ex) { ctx.Log(ex.Message); }
@@ -15,9 +17,9 @@ catch (Exception ex) { ctx.Log(ex.Message); }
 常见问题：
 
 - 权限不足：先声明所需权限，再请用户在插件管理中授权；重试前检查插件是否被停止。
-- 页面无法挂载：控件已存在父对象时不可复用，CreateContent 每次创建新实例。
+- 页面无法挂载：使用声明式页面 API；任意 WPF 控件和 CreateContent 委托不支持跨进程。
 - 回调超时：让长任务支持取消，按需配置等待时间，不要同步阻塞 UI。
-- 启动已接受但游戏退出：订阅游戏生命周期并检查日志，不将 Accepted 当作成功。
+- SandboxCodeExecutionBlocked：该调用会安装、修改或执行沙盒外代码，不能通过重新授权恢复；引导用户在启动器内操作。
 - 文档打不开：本版本所有专题随程序嵌入；导出 MD 不需要浏览器。
 
 以下签名与内置 API 总览一致。

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
 
 namespace XCL2.App.Services;
 
@@ -125,10 +126,23 @@ internal static class LauncherUpdatePolicy
         => new(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
 
     internal static string? PickAssetName(IEnumerable<string>? names, bool is64BitOperatingSystem)
+        => PickAssetName(names, is64BitOperatingSystem ? Architecture.X64 : Architecture.X86);
+
+    internal static string? PickAssetName(IEnumerable<string>? names, Architecture processArchitecture)
     {
-        var architecture = is64BitOperatingSystem ? "x64" : "x86";
-        return names?.FirstOrDefault(name =>
-            !string.IsNullOrWhiteSpace(name) && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
-            name.Contains(architecture, StringComparison.OrdinalIgnoreCase));
+        var architecture = LauncherUpdateManifest.ArchitectureName(processArchitecture);
+        var candidates = (names ?? Array.Empty<string>()).Where(name => !string.IsNullOrWhiteSpace(name)
+            && !name.Contains('/') && !name.Contains('\\')
+            && Regex.IsMatch(name, @"(?<![a-z0-9])" + architecture + @"(?![a-z0-9])", RegexOptions.IgnoreCase)
+            && !new[] { "x86", "x64", "arm64" }.Where(other => other != architecture)
+                .Any(other => Regex.IsMatch(name, @"(?<![a-z0-9])" + other + @"(?![a-z0-9])", RegexOptions.IgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var bundles = candidates.Where(name => name.StartsWith("XCL2-update-", StringComparison.OrdinalIgnoreCase)
+            && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (bundles.Length > 0) return bundles.Length == 1 ? bundles[0] : null;
+        var executables = candidates.Where(name => name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            && !Regex.IsMatch(name, @"(?:^|[^a-z])(setup|installer|uninstall)(?:[^a-z]|$)", RegexOptions.IgnoreCase)).ToArray();
+        // Never select an arbitrary first asset when a release has multiple runtime/package variants.
+        return executables.Length == 1 ? executables[0] : null;
     }
 }

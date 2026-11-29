@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Text.Json;
 
 namespace XCL2.App.Services.Plugins;
 
@@ -33,6 +34,19 @@ public sealed partial class PluginEventService
     private IDisposable RegisterInterception<T>(string permission, Func<T, CancellationToken, ValueTask<PluginInterception<T>>> callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
+        if (_context.Remote is { } remote)
+        {
+            var method = permission switch
+            {
+                PluginPermissionNames.LaunchModify => "events.interceptLaunch",
+                PluginPermissionNames.DownloadIntercept => "events.interceptDownload",
+                PluginPermissionNames.InstanceValidate => "events.interceptInstanceCreation",
+                _ => throw new PluginOperationException("UnknownMethod", "未知拦截类型。")
+            };
+            var callbackId = remote.RegisterCallback(async (payload, token) =>
+                await callback(payload.Deserialize<T>(PluginRemoteClient.Json)!, token).ConfigureAwait(false));
+            return _context.Track(remote.RegisterRemote(method, new { callbackId }, callbackId));
+        }
         _ = _context.Host;
         _context.Permissions.Demand(permission);
         if (IsDisposed) throw new ObjectDisposedException(nameof(PluginEventService));
@@ -115,7 +129,7 @@ internal static class PluginInterceptionRegistry
         return result.Plan.Url;
     }
     internal static bool IsPublicUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
-        uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
+        uri.Scheme is "http" or "https" && PluginNetworkPolicy.IsPublicHost(uri.DnsSafeHost) && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
         (PluginHostBridge.Current == null || PluginHostBridge.Current.Safe(url) == url);
     internal static async Task ValidateInstanceAsync(string root, string name, string kind, CancellationToken ct)
     {

@@ -36,6 +36,14 @@ public static class ComponentsOperationLock
             }
             catch { Release(); throw; }
         }
+        /// <summary>Transfers a lease to a detached or embedded game session's actual exit task.</summary>
+        public void TransferToLifetime(Task exitTask)
+        {
+            ArgumentNullException.ThrowIfNull(exitTask);
+            var handles = Interlocked.Exchange(ref _handles, null) ?? throw new ObjectDisposedException(nameof(Lease));
+            _ = exitTask.ContinueWith(_ => CloseHandles(handles), CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
         public void Dispose()
         {
             var handles = Interlocked.Exchange(ref _handles, null);
@@ -57,6 +65,7 @@ public static class ComponentsOperationLock
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
+            handles.Add(OpenLock(minecraftRoot, "\0root-access", maintenance: false, lockDirectory));
             void Acquire(string id)
             {
                 ValidateId(id);
@@ -88,7 +97,31 @@ public static class ComponentsOperationLock
     internal static Lease AcquireForMaintenance(string minecraftRoot, string versionId, string lockDirectory)
     {
         ValidateId(versionId);
-        return new Lease(new List<FileStream> { OpenLock(minecraftRoot, versionId, maintenance: true, lockDirectory) });
+        var handles = new List<FileStream>();
+        try
+        {
+            handles.Add(OpenLock(minecraftRoot, "\0root-access", maintenance: false, lockDirectory));
+            handles.Add(OpenLock(minecraftRoot, versionId, maintenance: true, lockDirectory));
+            return new Lease(handles);
+        }
+        catch { foreach (var handle in handles) handle.Dispose(); throw; }
+    }
+
+    /// <summary>Blocks every launch/maintenance operation in the root while shared data is snapshotted.</summary>
+    public static Lease AcquireForMigration(string minecraftRoot, string versionId)
+        => AcquireForMigration(minecraftRoot, versionId, DefaultLockDirectory());
+
+    internal static Lease AcquireForMigration(string minecraftRoot, string versionId, string lockDirectory)
+    {
+        ValidateId(versionId);
+        var handles = new List<FileStream>();
+        try
+        {
+            handles.Add(OpenLock(minecraftRoot, "\0root-access", maintenance: true, lockDirectory));
+            handles.Add(OpenLock(minecraftRoot, versionId, maintenance: true, lockDirectory));
+            return new Lease(handles);
+        }
+        catch { foreach (var handle in handles) handle.Dispose(); throw; }
     }
 
     private static string DefaultLockDirectory()
@@ -118,6 +151,7 @@ public static class ComponentsOperationLock
     private static void DemandNoPendingTransaction(string root, string id)
     {
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id.ToUpperInvariant())));
+        DemandNoPendingMigration(root, id, key);
         var journal = Path.Combine(root, ".xcl-component-transactions", key, "journal.json");
         if (!File.Exists(journal)) return;
         bool committed;
@@ -129,6 +163,35 @@ public static class ComponentsOperationLock
         catch (Exception ex) when (ex is JsonException or IOException)
         { throw new IOException("实例留有未完成的组件恢复记录。请先打开“版本与组件”恢复后再启动。", ex); }
         if (!committed) throw new IOException("实例的上次组件修改尚未安全结束。请先打开“版本与组件”完成自动恢复，再启动游戏。");
+    }
+
+    private static void DemandNoPendingMigration(string root, string id, string key)
+    {
+        var parent = Path.Combine(root, ".xcl-instance-migrations", key);
+        var active = Path.Combine(parent, "active.json");
+        ArchiveImportSafety.CheckLinks(active);
+        if (Directory.Exists(active)) throw new IOException("迁移索引被目录占用，请先恢复实例。");
+        if (!File.Exists(active)) return;
+        try
+        {
+            if (new FileInfo(active).Length > 4 * 1024 * 1024) throw new InvalidDataException("迁移索引过大。");
+            using var pointer = JsonDocument.Parse(File.ReadAllText(active));
+            var transaction = pointer.RootElement.GetProperty("TransactionId").GetString();
+            if (!Guid.TryParseExact(transaction, "N", out _)) throw new InvalidDataException("Invalid migration transaction ID.");
+            var path = Path.Combine(parent, transaction!, "journal.json");
+            ArchiveImportSafety.CheckLinks(path);
+            if (new FileInfo(path).Length > 4 * 1024 * 1024) throw new InvalidDataException("迁移记录过大。");
+            using var journal = JsonDocument.Parse(File.ReadAllText(path));
+            var state = journal.RootElement.GetProperty("State").GetString();
+            if (journal.RootElement.GetProperty("VersionId").GetString() != id ||
+                journal.RootElement.GetProperty("TransactionId").GetString() != transaction ||
+                !string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(journal.RootElement.GetProperty("RootDirectory").GetString() ?? "")),
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ||
+                state is not ("Committed" or "Recovered" or "Aborted"))
+                throw new IOException("实例留有未完成的迁移，请先打开“版本与组件”恢复后再启动。");
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
+        { throw new IOException("实例迁移记录尚未安全结束，请先在“版本与组件”中恢复。", ex); }
     }
 
     private static void ValidateId(string id)

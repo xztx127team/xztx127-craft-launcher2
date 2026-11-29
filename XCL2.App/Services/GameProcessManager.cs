@@ -7,7 +7,7 @@ namespace XCL2.App.Services;
 /// <summary>统一游戏进程列表。外部实例参与展示和用户明确请求的关闭，不参与日志/崩溃分析或退出清理。</summary>
 public class GameProcessManager
 {
-    /// <summary>由 XCL2 启动的实例，供日志、崩溃分析与启动器退出清理使用。</summary>
+    /// <summary>由 XCL2 启动的实例，供日志、崩溃分析与游戏会话监测使用。</summary>
     public ObservableCollection<GameProcessInfo> Processes { get; } = new();
     private IReadOnlyList<GameProcessInfo> _external = Array.Empty<GameProcessInfo>();
     private Task? _refreshTask;
@@ -15,7 +15,7 @@ public class GameProcessManager
 
     public GameProcessInfo Register(GameProcessInfo info)
     {
-        info.Process.Exited += (_, _) =>
+        info.Exited += (_, _) =>
         {
             // 不等待 UI 线程，避免关闭游戏时与退出事件相互阻塞。
             var dispatcher = Application.Current?.Dispatcher;
@@ -60,13 +60,23 @@ public class GameProcessManager
         }
     }
 
-    public IReadOnlyList<GameProcessInfo> OwnedRunning => Processes.Where(p => !p.HasExited).ToList();
+    public IReadOnlyList<GameProcessInfo> OwnedRunning
+    {
+        get
+        {
+            var known = Processes.Where(game => !game.HasExited);
+            var embedded = InProcessJvmService.ActiveSession;
+            // A legacy launch middleware may throw after starting the JVM but before normal Register.
+            if (embedded is { HasExited: false }) known = known.Append(embedded);
+            return known.DistinctBy(game => game.SessionId).ToArray();
+        }
+    }
     public IReadOnlyList<GameProcessInfo> Running => OwnedRunning.Concat(_external.Where(p => !p.HasExited))
-        .DistinctBy(p => p.Pid).ToList();
+        .DistinctBy(p => p.SessionId).ToList();
 
     public void CloseSelected(GameProcessInfo info) => info.Close();
     public void CloseAll() { foreach (var p in Running) p.Close(); }
-    /// <summary>退出启动器只清理自己的游戏，发现外部实例不代表获得自动关闭它的授权。</summary>
+    /// <summary>仅供用户明确请求关闭自有游戏；普通退出启动器不会调用此方法。</summary>
     public void CloseOwned() { foreach (var p in OwnedRunning) p.Close(); }
     public void CloseUnresponsiveMarked()
     {
@@ -76,7 +86,7 @@ public class GameProcessManager
     /// <summary>使用操作时的选择快照，避免关闭确认后才启动的其他游戏。</summary>
     public async Task<IReadOnlyList<GameProcessInfo>> CloseSelectedAsync(IEnumerable<GameProcessInfo> selected, bool force = false)
     {
-        var games = selected.Where(p => !p.HasExited).DistinctBy(p => p.Pid).ToArray();
+        var games = selected.Where(p => !p.HasExited).DistinctBy(p => p.SessionId).ToArray();
         var results = await Task.WhenAll(games.Select(p => p.CloseAsync(force)));
         PruneExited();
         Changed?.Invoke();

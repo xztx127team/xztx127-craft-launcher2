@@ -141,10 +141,10 @@
                 <ToggleButton x:Name="FollowSystemThemeToggle"
                               Style="{StaticResource GuestModeToggleStyle}"
                               Checked="FollowSystemThemeToggle_Changed" Unchecked="FollowSystemThemeToggle_Changed"
-                              ToolTip="开启后深浅色跟随 Windows 系统当前的应用主题设置，系统主题变化时自动切换">
+                              ToolTip="{DynamicResource Str_Legacy_6dcc9d368188d262}">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#128187;" FontSize="13" Margin="0,0,6,0"/>
-                        <TextBlock x:Name="FollowSystemThemeToggleText" Text="跟随系统" FontSize="13"/>
+                        <TextBlock x:Name="FollowSystemThemeToggleText" Text="{DynamicResource Str_Legacy_5a2028a8e9881939}" FontSize="13"/>
                     </StackPanel>
                 </ToggleButton>
 
@@ -198,19 +198,19 @@
                 <ToggleButton x:Name="SimplifiedModeToggle"
                               Style="{StaticResource GuestModeToggleStyle}"
                               Checked="SimplifiedModeToggle_Changed" Unchecked="SimplifiedModeToggle_Changed"
-                              ToolTip="开启后侧边栏只保留最常用的几个入口，其余功能收进「更多」">
+                              ToolTip="{DynamicResource Str_Legacy_4f9af284546b227a}">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#10022;" FontSize="13" Margin="0,0,6,0"/>
-                        <TextBlock x:Name="SimplifiedModeToggleText" Text="简洁模式" FontSize="13"/>
+                        <TextBlock x:Name="SimplifiedModeToggleText" Text="{DynamicResource Str_Legacy_e2934ecffdfad9b3}" FontSize="13"/>
                     </StackPanel>
                 </ToggleButton>
                 <ToggleButton x:Name="PreviewToggle"
                               Style="{StaticResource GuestModeToggleStyle}"
                               Checked="OpenExperimentalPreview_Checked" Unchecked="OpenExperimentalPreview_Unchecked"
-                              ToolTip="将完整启动器切换为 WinUI 3 风格，所有页面继续使用现有功能">
+                              ToolTip="{DynamicResource Str_Legacy_154b1e662ae1b8bf}">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#10022;" FontSize="13" Margin="0,0,6,0"/>
-                        <TextBlock Text="新界面预览" FontSize="13"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_53c303af1404da92}" FontSize="13"/>
                     </StackPanel>
                 </ToggleButton>
             </local:RightAlignedWrapPanel>
@@ -226,9 +226,9 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <TextBlock x:Name="HomeContextHintText" TextWrapping="Wrap" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,12,0"/>
-                    <Button Grid.Column="1" Content="选择实例" Style="{StaticResource SecondaryButton}"
+                    <Button Grid.Column="1" Content="{DynamicResource Str_Legacy_05d72e4679197194}" Style="{StaticResource SecondaryButton}"
                             MinWidth="88" VerticalAlignment="Center" Click="HomeContextHint_Click"
-                            ToolTip="打开实例选择页面；不会自动下载或启动游戏"/>
+                            ToolTip="{DynamicResource Str_Legacy_f9f38979188eaae3}"/>
                 </Grid>
             </Border>
 
@@ -236,7 +236,11 @@
                  见 SettingsPage.xaml 的 AdvancedModeCheck)，改成一排功能磁贴，点哪个就直接
                  去做哪件事，首页只承担"入口枢纽"这一个角色，不再展示任何需要用户"配置"的内容。 -->
             
-            <UniformGrid x:Name="TileGrid" Columns="3" Rows="2" Margin="0,0,-10,-6">
+            <TextBlock x:Name="PreviewPluginHeading" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextPrimaryBrush}" Visibility="Collapsed" Margin="0,0,0,6"/>
+            <ContentControl x:Name="HomeLayoutEditorHost" HorizontalContentAlignment="Stretch" Visibility="Collapsed"/>
+            <AdornerDecorator>
+            <local:PreviewCardBoard x:Name="TileGrid" Columns="3" Rows="2" Margin="0,0,-10,-6">
                 <Button x:Name="LaunchTile" Style="{StaticResource TileButton}" Margin="0,0,10,10" Click="TileLaunch_Click">
                     <StackPanel>
                         <Border Style="{StaticResource TileIconBadge}" Background="{DynamicResource TileBadgeBlueBrush}">
@@ -296,17 +300,10 @@
                         <TextBlock Text="{DynamicResource Str_Home_Tile_Settings_Desc}" Style="{StaticResource TileDescText}"/>
                     </StackPanel>
                 </Button>
-            </UniformGrid>
+            </local:PreviewCardBoard>
+            </AdornerDecorator>
 
-            <StackPanel x:Name="PreviewPluginSection" Visibility="Collapsed" Margin="0,18,0,0">
-                <TextBlock x:Name="PreviewPluginHeading" Text="插件扩展" FontSize="18" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12"/>
-                <WrapPanel x:Name="PreviewPluginCards"/>
-            </StackPanel>
-
-            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,16,0,0">
-                左侧导航栏可以直接跳转到以上功能，也可以打开「日志」页查看游戏/启动器日志和崩溃报告分析——默认隐藏，勾选后才显示。
-            </TextBlock>
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,16,0,0" Text="{DynamicResource Str_Legacy_4b4722d9cb5a8bc5}"/>
         </StackPanel>
         </ScrollViewer>
         </Grid>

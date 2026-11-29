@@ -28,7 +28,7 @@ public static class AiShellPolicy
         if (Mode(config, workMode) == AiWorkMode.Chat) return "";
         var prompt = "\n可请求命令：<<XCL2_ACCESS:{\"action\":\"run_command\",\"shell\":\"powershell\",\"command\":\"命令\",\"timeout_seconds\":30}>>。shell 支持 powershell、cmd、python（command 为 Python 代码）。"
             + "启动器在本地按大类/操作及精确命令规则检查权限；未识别或复合脚本归‘其他’。分类名称或模型自报只读不能授予权限。尚未预先放行的 Shell 类别/操作可以请求本次具体命令审批，只有用户明确批准才执行，不自动修改全局权限；精确禁止和关闭的电脑控制能力仍不能覆盖。"
-            + "用户关闭的鼠标、键盘、窗口操作不能用命令绕过。工作目录为‘无’时禁止命令，除非开启完全访问或默许全部 Shell；上传临时目录不授予命令能力。"
+            + "用户关闭的鼠标、键盘、窗口操作不能用命令绕过。未配置工作目录时使用系统目录作为 Shell 启动位置，仍遵守当前工作模式、命令审批及电脑控制权限；上传临时目录不授予命令能力。"
             + (CanRun(config, workMode)
                 ? (RequiresConfirmation(config, workMode) ? "普通命令执行前显示实际命令并请求确认。" : "已授权命令免逐次确认，仍记录日志、支持停止与超时。")
                 : "通用 Shell 能力未开启；工作区内已预授权的受限 Python 计算可执行，其他命令可以发起请求，由启动器显示实际命令并申请本次执行权限。")

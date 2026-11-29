@@ -1,14 +1,14 @@
 <Window x:Class="XCL2.App.Views.PerformanceOverlayWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="性能悬浮窗" WindowStyle="None" ResizeMode="NoResize"
+        Title="{DynamicResource Str_Legacy_55131373f6b3b860}" WindowStyle="None" ResizeMode="NoResize"
         SizeToContent="Height" Width="320" MinHeight="32" MaxHeight="540"
         AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" ShowActivated="False" Topmost="True" Focusable="False">
     <Border x:Name="OverlayCard" CornerRadius="9" BorderThickness="1" Padding="12,9"
             Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource DividerBrush}"
             ContextMenuOpening="Overlay_ContextMenuOpening"
-            ToolTip="左键拖动位置，右键修改样式、显示实例与详细设置">
+            ToolTip="{DynamicResource Str_Legacy_a6ae73bf0fe0a074}">
         <Border.ContextMenu><ContextMenu/></Border.ContextMenu>
         <!-- No title row: metrics start immediately. Passthrough reserves only a narrow
              right gutter for the independent 14-DIP settings button. -->
@@ -22,7 +22,7 @@
                 <TextBlock x:Name="GameTotalsText" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold"
                            TextWrapping="Wrap" Visibility="Collapsed" Margin="0,6,0,0"/>
                 <StackPanel x:Name="GamesPanel" Margin="0,6,0,0"/>
-                <TextBlock x:Name="StatusText" Text="正在读取性能数据…" Foreground="{DynamicResource TextSecondaryBrush}"
+                <TextBlock x:Name="StatusText" Text="{DynamicResource Str_Legacy_597b6ab6c90a8470}" Foreground="{DynamicResource TextSecondaryBrush}"
                            FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
             </StackPanel>
         </ScrollViewer>

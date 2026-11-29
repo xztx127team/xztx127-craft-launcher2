@@ -62,7 +62,7 @@ public partial class SettingsPage
         if (!MemoryUnitsEnabled) return "";
         var boxes = DynamicMemoryCheck.IsChecked == true ? new[] { DynamicMinMbBox, DynamicMaxMbBox, FixedMemoryMbBox } : new[] { MinMemBox, MaxMemBox };
         var lines = boxes.Where(box => !string.IsNullOrWhiteSpace(box.Text)).Select(box => InputExperiencePolicy.TryParseMemoryMb(box.Text, true, out var mb) ? $"{box.Text} → {mb:N0} MB" : $"{box.Text}：格式待修正");
-        return "\n输入换算：" + string.Join("；", lines);
+        return XCL2.App.Services.Loc.F("Str_Legacy_07bb40b60bc19fab", "\n输入换算：{0}", (string.Join("；", lines)));
     }
 
     private MemoryDisplayBasis ReadMemoryDisplayBasis()
@@ -117,20 +117,19 @@ public partial class SettingsPage
             DynamicMinPercentBox.Text, DynamicMaxPercentBox.Text, FixedMemoryMbBox.Text);
         if (invalid.Count > 0)
         {
-            MemoryAllocationPreviewText.Text = "当前内存输入有误，尚未保存，也未自动修正。请按输入框下方的提示修改后查看预览。";
+            MemoryAllocationPreviewText.Text = XCL2.App.Services.Loc.T("Str_Legacy_800e272728966987", "当前内存输入有误，尚未保存，也未自动修正。请按输入框下方的提示修改后查看预览。");
             return;
         }
         var memory = MemoryOptimizerService.ReadPhysicalMemory();
         if (memory == null)
         {
-            MemoryAllocationPreviewText.Text = "暂时无法读取物理内存；启动时采样失败会保留手动内存设置。" + MemoryConversionSummary();
+            MemoryAllocationPreviewText.Text = XCL2.App.Services.Loc.F("Str_Legacy_968515c9189cc02e", "暂时无法读取物理内存；启动时采样失败会保留手动内存设置。{0}", (MemoryConversionSummary()));
             return;
         }
         MemoryAllocationPreviewText.Text = enabled
             ? MemoryOptimizerService.Calculate(options, memory, ReadMemoryDisplayBasis()).Explanation
-            : (ReadMemoryDisplayBasis() == MemoryDisplayBasis.Available
-                ? $"当前剩余内存 {memory.AvailableMb}MB。" : $"系统总内存 {memory.TotalMb}MB。") +
-                "动态分配已关闭，使用手动内存值；实例单独设置优先。";
+            : XCL2.App.Services.Loc.F("Str_Legacy_fb0286c805ce87cf", "{0}动态分配已关闭，使用手动内存值；实例单独设置优先。", ((ReadMemoryDisplayBasis() == MemoryDisplayBasis.Available
+                ? $"当前剩余内存 {memory.AvailableMb}MB。" : $"系统总内存 {memory.TotalMb}MB。")));
         MemoryAllocationPreviewText.Text += MemoryConversionSummary();
     }
 }

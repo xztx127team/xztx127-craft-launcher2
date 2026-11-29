@@ -23,8 +23,8 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <StackPanel Grid.Column="0" Margin="0,0,16,0">
-                <TextBlock x:Name="HeaderTitle" Text="欢迎使用 XCL2" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                <TextBlock x:Name="HeaderSubtitle" Text="首次使用前，请逐一阅读并同意以下四步：用户协议 → 隐私协议 → 开源协议 → 基本模式（如适用）。前两份需要认真阅读满 5 秒后才能拖到页面最底部完成确认；第三份（开源协议）不强制。"
+                <TextBlock x:Name="HeaderTitle" Text="{DynamicResource Str_Home_Welcome}" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBlock x:Name="HeaderSubtitle" Text="{DynamicResource Str_Legacy_7fd11fbd59b4b024}"
                            FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0" TextWrapping="Wrap"/>
             </StackPanel>
             
@@ -32,7 +32,7 @@
                           Style="{StaticResource GuestModeToggleStyle}" Click="PlainLanguageToggle_Click">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="&#128172;" FontSize="13" Margin="0,0,6,0"/>
-                    <TextBlock Text="人话版" FontSize="13"/>
+                    <TextBlock Text="{DynamicResource Str_Legacy_7346a2db28bbd4ca}" FontSize="13"/>
                 </StackPanel>
             </ToggleButton>
         </Grid>
@@ -52,7 +52,7 @@
                 <Grid>
                     <!-- 第 1 页：用户协议（需拖到底部 + 满 5 秒） -->
                     <StackPanel x:Name="Page1Panel" Visibility="Visible">
-                        <TextBlock Text="《用户协议》" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_9ab99d8d5b1b0636}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
                         <TextBlock x:Name="Page1Text" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
                                    FontSize="13" LineHeight="22"/>
                         <!-- 人话版：开关打开时替代上面的正式条文全文显示，总结每章的正常条款 -->
@@ -62,7 +62,7 @@
                         <Border Background="{DynamicResource SideBrush}" BorderBrush="{DynamicResource AccentBrush}"
                                 BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,20,0,4">
                             <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" LineHeight="21">
-                                <Run FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Text="用人话说："/><LineBreak/>
+                                <Run FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Text="{DynamicResource Str_Legacy_4d4f861085fdee72}"/><LineBreak/>
                                 这份《用户协议》主要是一份"使用守则"：XCL2 是免费开源的第三方启动器，不是
                                 Mojang/微软的官方软件；请别用它作弊、外挂、攻击服务器，也别拿它干违法的事；
                                 你自己下载安装的模组、整合包内容，风险自担。其余条款就是把这几句话展开成法律语言。
@@ -72,7 +72,7 @@
 
                     <!-- 第 2 页：隐私协议（需拖到底部 + 满 5 秒） -->
                     <StackPanel x:Name="Page2Panel" Visibility="Collapsed">
-                        <TextBlock Text="《隐私协议》" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_5af7b02f2ea9b555}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
                         <TextBlock x:Name="Page2Text" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
                                    FontSize="13" LineHeight="22"/>
                         <TextBlock x:Name="Page2PlainText" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
@@ -81,7 +81,7 @@
                         <Border Background="{DynamicResource SideBrush}" BorderBrush="{DynamicResource AccentBrush}"
                                 BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,20,0,4">
                             <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" LineHeight="21">
-                                <Run FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Text="用人话说："/><LineBreak/>
+                                <Run FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Text="{DynamicResource Str_Legacy_4d4f861085fdee72}"/><LineBreak/>
                                 XCL2 以 AGPL-3.0 协议开源，源代码公开可查；本软件不收集任何个人信息——
                                 配置、日志、账户标识都只保存在你自己的电脑上。只有在你主动使用
                                 「下载游戏 / 微软登录 / 模组查询」等功能时，才会访问对应的下载源、
@@ -92,7 +92,7 @@
 
                     <!-- 第 3 页：开源协议（不强制阅读；停留不足 3 秒点同意会揭示底部备注） -->
                     <StackPanel x:Name="Page3Panel" Visibility="Collapsed">
-                        <TextBlock Text="《开源协议》" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_d2b599586255d293}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
                         <TextBlock x:Name="Page3Text" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
                                    FontSize="13" LineHeight="22"/>
                         <TextBlock x:Name="Page3PlainText" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
@@ -104,12 +104,12 @@
                                 Padding="14" Margin="0,20,0,4" Visibility="Collapsed">
                             <StackPanel>
                                 <TextBlock FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" FontSize="13" Margin="0,0,0,6">
-                                    <Run Text="用人话说——什么算善意使用，什么算过度使用："/>
+                                    <Run Text="{DynamicResource Str_Legacy_8246a8701826fc43}"/>
                                 </TextBlock>
                                 <TextBlock TextWrapping="Wrap" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" LineHeight="21">
-                                    <Run FontWeight="Bold" Text="善意使用（没问题）："/>学习、研究、自用；在自己的项目里
+                                    <Run FontWeight="Bold" Text="{DynamicResource Str_Legacy_a3b60f80c8e304c5}"/>学习、研究、自用；在自己的项目里
                                     参考/改编"部分代码"并标注出处；非商业用途，遵守 AGPL-3.0 许可证。<LineBreak/>
-                                    <Run FontWeight="Bold" Text="过度使用（不行）："/><LineBreak/>
+                                    <Run FontWeight="Bold" Text="{DynamicResource Str_Legacy_0a9704a47fb74cb0}"/><LineBreak/>
                                     ① 直接大段抄袭却不标注原作者；<LineBreak/>
                                     ② 抄袭过多代码，把整个项目"换皮"成自己的；<LineBreak/>
                                     ③ 盗版：未经许可搬运、破解、使用非授权内容；<LineBreak/>
@@ -128,7 +128,7 @@
                          1000 字，见 AgreementsText.BasicModeAgreementText 的设计说明），
                          进入即可点击「同意」；点「不同意」也不会卡住——继续以基本模式使用。 -->
                     <StackPanel x:Name="Page4Panel" Visibility="Collapsed">
-                        <TextBlock Text="《基本模式协议》" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_ae1e87ad42fa1ad2}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
                         <TextBlock x:Name="Page4Text" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
                                    FontSize="13" LineHeight="22"/>
                         <TextBlock x:Name="Page4PlainText" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
@@ -148,22 +148,22 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <Button Grid.Column="0" x:Name="BackBtn" Content="返回" Padding="16,8" Click="Back_Click" IsEnabled="False"/>
-            <Button Grid.Column="1" x:Name="DisagreeBtn" Content="不同意" Padding="16,8" Margin="8,0,0,0" Click="Disagree_Click"/>
+            <Button Grid.Column="0" x:Name="BackBtn" Content="{DynamicResource Str_Common_Back}" Padding="16,8" Click="Back_Click" IsEnabled="False"/>
+            <Button Grid.Column="1" x:Name="DisagreeBtn" Content="{DynamicResource Str_Legacy_cc93a9770e4973ba}" Padding="16,8" Margin="8,0,0,0" Click="Disagree_Click"/>
             <!-- 「去基本模式」：不想看完整协议时的快捷入口，效果等价于在「不同意」的三选一里
                  选择「使用基本模式」，只是省得用户先点不同意再选。第 1~3 页（完整协议流程）
                  才显示；只读模式与基本模式协议页本身都不需要它。 -->
-            <Button Grid.Column="2" x:Name="GoBasicModeBtn" Content="去基本模式" Padding="16,8" Margin="8,0,0,0" Click="GoBasicMode_Click"/>
+            <Button Grid.Column="2" x:Name="GoBasicModeBtn" Content="{DynamicResource Str_Legacy_3e3e1a2d454ffaf4}" Padding="16,8" Margin="8,0,0,0" Click="GoBasicMode_Click"/>
             <!-- 「去完整模式」：跟「去基本模式」互斥显示——只在当前正展示《基本模式协议》
                  （WindowMode.BasicModeOnly，即"以基本模式启动、需要确认这份专属协议"的场景）
                  时出现在协议旁边，让用户不必先关掉该弹窗、再去主界面点「重新阅读协议并同意」，
                  一步直接切回完整四步协议流程。跟 GoBasicModeBtn 共用同一个 Grid.Column，
                  两者可见性互斥，不会叠在一起占地方。 -->
-            <Button Grid.Column="2" x:Name="GoFullModeBtn" Content="去完整模式" Padding="16,8" Margin="8,0,0,0"
+            <Button Grid.Column="2" x:Name="GoFullModeBtn" Content="{DynamicResource Str_Legacy_10e58997f0e41536}" Padding="16,8" Margin="8,0,0,0"
                     Click="GoFullMode_Click" Visibility="Collapsed" IsEnabled="False"/>
 
             <!-- 前两页由代码在"已拖到底部 + 满 5 秒"后启用；第三页进入即为可用 -->
-            <Button Grid.Column="4" x:Name="AgreeBtn" Content="同意并继续" Style="{StaticResource PrimaryButton}"
+            <Button Grid.Column="4" x:Name="AgreeBtn" Content="{DynamicResource Str_Legacy_2d22fa9fa9bdfa20}" Style="{StaticResource PrimaryButton}"
                     Padding="20,8" Click="Agree_Click" IsEnabled="False"/>
         </Grid>
     </Grid>

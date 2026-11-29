@@ -11,7 +11,7 @@ public static class PresentationPreferencesService
 
     public static string FormatServerAddress(string? address, AppConfig? config = null)
         => (config ?? ConfigService.Active?.Config)?.HideServerAddresses == true
-            ? "地址已隐藏" : address ?? "";
+            ? Loc.T("Str_Presentation_AddressHidden", "地址已隐藏") : address ?? "";
 
     public static string FormatDateTime(DateTimeOffset value, AppConfig? config = null)
     {
@@ -34,8 +34,8 @@ public static class PresentationPreferencesService
         config ??= ConfigService.Active?.Config;
         if (config?.Ux50FullTimeTooltips == false) return FormatDateTime(value, config);
         var local = value.ToLocalTime();
-        return local.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.CurrentCulture)
-            + "（" + TimeZoneInfo.Local.Id + "）";
+        return Loc.F("Str_Experience_LabelWithUnit", "{0}（{1}）",
+            local.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.CurrentCulture), TimeZoneInfo.Local.Id);
     }
 
     /// <summary>Formatting only; never normalize tokens, paths, file names or stored values.</summary>
@@ -60,7 +60,14 @@ public static class PresentationPreferencesService
             : value.ToString("0.##", CultureInfo.CurrentCulture);
         var gap = config?.Ux50UniformNumberSpacing == false ? " " : "\u00A0";
         var result = number + gap + (gigabytes ? "GB" : "MB");
-        return config?.ShowExactCapacityValues == true
-            ? result + "（" + amount.ToString("N0", CultureInfo.CurrentCulture) + gap + "字节）" : result;
+        if (config?.ShowExactCapacityValues != true) return result;
+        var exactNumber = amount.ToString("N0", CultureInfo.CurrentCulture);
+        var exactBytes = Loc.F("Str_Legacy_72c3513afb3bd858", "{0} 字节", exactNumber);
+        if (gap != " ")
+        {
+            exactBytes = exactBytes.Replace(exactNumber + " ", exactNumber + gap, StringComparison.Ordinal)
+                .Replace(" " + exactNumber, gap + exactNumber, StringComparison.Ordinal);
+        }
+        return Loc.F("Str_Experience_LabelWithUnit", "{0}（{1}）", result, exactBytes);
     }
 }

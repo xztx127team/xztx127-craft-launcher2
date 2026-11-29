@@ -52,7 +52,7 @@ public partial class MainWindow
     }
 
     /// <summary>常规插件管理入口，不依赖实验功能解锁、界面语言或简洁模式。</summary>
-    public void OpenPluginManager() => OverlayDialogService.ShowModal(new PluginManagerDialog(this));
+    public void OpenPluginManager() => ShowHelpAwareDialog(new PluginManagerDialog(this));
 
     public void NavigateToApiDocumentation() => NavigateLazy(() => new PluginApiDocumentationPage());
     internal bool PluginLaunchInProgress => _isCancelLaunchState || !LaunchGameBtn.IsEnabled;
@@ -87,15 +87,8 @@ public partial class MainWindow
         return CopyPluginWindowSnapshot();
     }
 
-    internal PluginLaunchAcceptance LaunchFromPlugin()
-    {
-        if (PluginLaunchInProgress || DateTime.UtcNow - _lastLaunchClickAtUtc < LaunchClickCooldown ||
-            DateTime.UtcNow - _lastLaunchStateSwitchAtUtc < LaunchStateSwitchGuard) return new(false, "Busy");
-        if (ConfigService.GetSelectedAccount() == null) return new(false, "AccountNotFound");
-        if (string.IsNullOrWhiteSpace(ConfigService.Config.SelectedVersionId)) return new(false, "InstanceNotFound");
-        Launch_Click(this, new RoutedEventArgs());
-        return new(PluginLaunchInProgress, PluginLaunchInProgress ? "Accepted" : "NotStarted");
-    }
+    internal PluginLaunchAcceptance LaunchFromPlugin() =>
+        throw PluginExecutionPolicy.HostExecutionDenied("launcher.launch");
 
     internal bool CancelLaunchFromPlugin()
     {

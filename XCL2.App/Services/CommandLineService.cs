@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using System.Text;
 
 namespace XCL2.App.Services;
 
@@ -118,6 +120,11 @@ XCL2 启动器 · 命令行帮助
   --open <页面名>                     打开指定页面，例如 设置、下载中心、日志、百宝箱
   --settings / --downloads / --logs   直接打开设置 / 下载中心 / 日志
   --home / --instances               直接打开首页 / 版本管理
+  --accounts / --mods / --worlds      打开账户 / 模组 / 存档
+  --plugins / --ai / --toolbox        打开插件 / AI 助手 / 百宝箱
+  --servers / --multiplayer          打开服务端管理 / 联机
+  --bedrock / --about                打开基岩版 / 鸣谢与帮助
+  --guest / --preview                进入本次访客 / 界面预览会话
   --performance                      打开性能悬浮窗详细设置，不自动开启监控
   --window-size <宽>x<高>             指定启动器窗口尺寸，例如 1280x800
   --width <像素> --height <像素>       分别指定启动器窗口宽度、高度
@@ -139,7 +146,14 @@ XCL2 启动器 · 命令行帮助
   -l                                      重启进入一次性访客会话
 
 写法说明：
-  参数名不区分大小写；支持 --参数=值；名称和路径保留原大小写。
+  参数名不区分大小写，中英文参数可自由组合；支持 --参数=值 和全角 --参数＝值。
+  全角字母、数字、破折号仅在参数名与数值中自动兼容，名称和路径保持原样。
+  单横线长参数同样支持（例如 -启动），旧 -r、-l、-gui 保持原意。
+  可用 play、open、download、help 作为首个命令，例如 XCL2.exe play "我的 Fabric"。
+  --open 可识别 settings、downloads、instances、accounts、logs 等英文页面名。
+  支持中文成对引号：“我的 Fabric” 或 「我的 Fabric」。推荐仍使用英文双引号。
+  版本或加载器筛选会打开下载中心；指定加载器时也需指定版本。
+  一次只能选择启动、页面、下载或列表查询之一；避免组合动作被静默忽略。
   带空格的值需要由调用方加引号，例如 --play "My Fabric"。
   值本身以 - 开头时请用等号，例如 --jvm-args=-Dexample=true；不会把值当成启动器选项。
   窗口输入宽度 320–16384、高度 240–16384 像素，实际按界面最小尺寸与可用桌面调整。
@@ -150,6 +164,8 @@ XCL2 启动器 · 命令行帮助
   --java <路径>                       使用该 Java 文件并跳过自动替换；不存在时说明错误
   --jvm-args <参数>                   追加 JVM 参数；以 - 开头时请使用 --jvm-args=值
   --game-args <参数>                  追加游戏参数；请按目标游戏版本填写
+  --jvm-arg=<单项> / --game-arg=<单项> 精确保留一个参数，可重复，不再拆分内部空格
+  -- <原始游戏参数...>               --play 后将剩余参数原样交给游戏
   --server <地址>                     使用客户端清单声明的 Quick Play 进入服务器；不支持的版本会说明原因
   --fullscreen                        游戏全屏启动；位置身份参数的远古版本不支持时会说明原因
   --skip-update-check                 仅本次跳过启动器自动更新检查
@@ -161,6 +177,9 @@ XCL2 启动器 · 命令行帮助
   XCL2.exe --debug --help
   XCL2.exe --调试面板 --首页
   XCL2.exe --性能设置
+  XCL2.exe play "我的 Fabric" --账号 Steve --最大内存 ４Ｇ --全屏
+  XCL2.exe --启动 "中文 English" --jvm-arg="-D说明=中文 English"
+  XCL2.exe --play "My Fabric" -- --width 1280 --height 720
 """;
 
     public static string DebugHelpText => """
@@ -191,10 +210,18 @@ F3 显示类似 Minecraft 调试信息的实时面板；显示的是当前启动
         {
             var raw = args[i] ?? "";
             if (raw.Length == 0) { result.Diagnostics.Add("出现了空的位置参数；请把值写在对应参数后。"); continue; }
-            var equal = raw.IndexOf('=');
-            var name = equal >= 0 ? raw[..equal] : raw;
+            if (raw.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0)
+            { result.Diagnostics.Add("启动参数包含换行或空字符，请修正后重试。"); continue; }
+            var equal = raw.IndexOfAny(new[] { '=', '＝' });
+            var name = NormalizeOptionName(equal >= 0 ? raw[..equal] : raw, i == 0);
             string? inlineValue = equal >= 0 ? raw[(equal + 1)..] : null;
-            name = name.ToLowerInvariant();
+            if (name == "--")
+            {
+                if (inlineValue != null) result.Diagnostics.Add("参数分隔符 -- 不接受值。");
+                else if (!result.LaunchGame) result.Diagnostics.Add("-- 后的原始游戏参数需要与 --play / --启动一起使用。");
+                else result.ExtraGameArgs = AppendRawArguments(result.ExtraGameArgs, args.Skip(i + 1));
+                break;
+            }
 
             bool Flag(Action set)
             {
@@ -202,18 +229,36 @@ F3 显示类似 Minecraft 调试信息的实时面板；显示的是当前启动
                 { result.Diagnostics.Add($"参数 {name} 不接受值；请直接使用 {name}。"); return false; }
                 set(); return true;
             }
-            string? Value()
+            string? Value(bool preserveRaw = false)
             {
-                if (inlineValue != null)
+                string? value = inlineValue;
+                if (value == null)
                 {
-                    if (!string.IsNullOrWhiteSpace(inlineValue)) return inlineValue;
-                    result.Diagnostics.Add($"参数 {name} 缺少非空值。"); return null;
+                    if (i + 1 >= args.Length || IsOptionToken(args[i + 1]))
+                    { result.Diagnostics.Add($"参数 {name} 缺少值；以 - 开头的值请使用 {name}=值。"); return null; }
+                    value = args[++i];
                 }
-                if (i + 1 >= args.Length || IsOptionToken(args[i + 1]))
-                { result.Diagnostics.Add($"参数 {name} 缺少值；以 - 开头的值请使用 {name}=值。"); return null; }
-                var value = args[++i];
-                if (!string.IsNullOrWhiteSpace(value)) return value;
-                result.Diagnostics.Add($"参数 {name} 缺少非空值。"); return null;
+                if (string.IsNullOrWhiteSpace(value))
+                { result.Diagnostics.Add($"参数 {name} 缺少非空值。"); return null; }
+                if (value.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0)
+                { result.Diagnostics.Add($"参数 {name} 包含换行或空字符。"); return null; }
+                if (preserveRaw) return value;
+                // Windows shell does not group Chinese quotation marks. Join only an explicitly
+                // opened typographic quote, and leave unquoted names/paths byte-for-byte intact.
+                var closeQuote = value[0] switch { '“' => '”', '「' => '」', '＂' => '＂', _ => '\0' };
+                if (closeQuote != '\0')
+                {
+                    while ((value.Length < 2 || value[^1] != closeQuote) && i + 1 < args.Length)
+                        value += " " + args[++i];
+                    if (value.Length < 2 || value[^1] != closeQuote)
+                    { result.Diagnostics.Add($"参数 {name} 的引号未闭合。"); return null; }
+                    value = value[1..^1];
+                    if (value.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0)
+                    { result.Diagnostics.Add($"参数 {name} 包含换行或空字符。"); return null; }
+                    if (string.IsNullOrWhiteSpace(value))
+                    { result.Diagnostics.Add($"参数 {name} 缺少非空值。"); return null; }
+                }
+                return value;
             }
             int? Number(int minimum, int maximum, string unit)
             {
@@ -236,14 +281,24 @@ F3 显示类似 Minecraft 调试信息的实时面板；显示的是当前启动
                     break;
                 case "--账户名": case "--account": result.AccountName = Value(); break;
                 case "--实例名称": case "--instance": result.InstanceName = Value(); break;
-                case "-gui": case "--open": case "--打开": result.GuiPage = Value(); break;
+                case "-gui": case "--open": case "--打开": result.GuiPage = NormalizePage(Value()); break;
                 case "--settings": case "--设置": Flag(() => result.GuiPage = "设置"); break;
-                case "--downloads": case "--下载": Flag(() => result.GuiPage = "下载中心"); break;
+                case "--downloads": case "--下载": Flag(() => result.OpenDownload = true); break;
                 case "--logs": case "--日志": Flag(() => result.GuiPage = "日志"); break;
                 case "--home": case "--首页": Flag(() => result.GuiPage = "首页"); break;
                 case "--instances": case "--实例": Flag(() => result.GuiPage = "版本管理"); break;
                 case "--performance": case "--性能设置": Flag(() => result.GuiPage = "性能悬浮窗"); break;
                 case "--d": Flag(() => result.OpenDownload = true); break;
+                case "--accounts": Flag(() => result.GuiPage = "账户"); break;
+                case "--mods": Flag(() => result.GuiPage = "Mod 管理"); break;
+                case "--worlds": Flag(() => result.GuiPage = "存档"); break;
+                case "--servers": Flag(() => result.GuiPage = "服务端管理"); break;
+                case "--plugins": Flag(() => result.GuiPage = "插件管理"); break;
+                case "--ai": Flag(() => result.GuiPage = "AI 助手"); break;
+                case "--toolbox": Flag(() => result.GuiPage = "百宝箱"); break;
+                case "--multiplayer": Flag(() => result.GuiPage = "联机"); break;
+                case "--bedrock": Flag(() => result.GuiPage = "基岩版启动"); break;
+                case "--about": Flag(() => result.GuiPage = "鸣谢与帮助"); break;
                 case "--版本": case "--version": result.DownloadVersion = Value(); break;
                 case "--加载器": case "--loader": result.DownloadLoader = Value(); break;
                 case "--list-instances": Flag(() => result.ListInstances = true); break;
@@ -259,7 +314,7 @@ F3 显示类似 Minecraft 调试信息的实时面板；显示的是当前启动
                     var size = Value();
                     if (size != null)
                     {
-                        var parts = size.Split(new[] { 'x', 'X', '×' });
+                        var parts = size.Normalize(NormalizationForm.FormKC).Split(new[] { 'x', 'X', '×', '*' });
                         if (parts.Length == 2 && TryPositiveInteger(parts[0], 320, 16384, out var width)
                             && TryPositiveInteger(parts[1], 240, 16384, out var height))
                         { result.WindowWidth = width; result.WindowHeight = height; }
@@ -272,20 +327,35 @@ F3 显示类似 Minecraft 调试信息的实时面板；显示的是当前启动
                     var memory = Value();
                     if (memory != null)
                     {
-                        var parts = memory.Split(':');
+                        var parts = memory.Normalize(NormalizationForm.FormKC).Split(':');
                         if (parts.Length == 1 && TryMemory(parts[0], out var max)) result.MaxMemoryMb = max;
                         else if (parts.Length == 2 && TryMemory(parts[0], out var min) && TryMemory(parts[1], out max) && min <= max)
                         { result.MinMemoryMb = min; result.MaxMemoryMb = max; }
                         else result.Diagnostics.Add("参数 --memory 需要正整数内存值或 最小值:最大值，例如 2G、2048M、500M:8G；最小值不能大于最大值。");
                     }
                     break;
-                case "--min-memory": result.MinMemoryMb = Number(1, 1_048_576, "MB"); break;
-                case "--max-memory": result.MaxMemoryMb = Number(1, 1_048_576, "MB"); break;
+                case "--min-memory": case "--max-memory":
+                    var heap = Value();
+                    if (heap != null)
+                    {
+                        if (!TryMemory(heap, out var heapMb)) result.Diagnostics.Add($"参数 {name} 需要正整数内存值，例如 512M、2G。");
+                        else if (name == "--min-memory") result.MinMemoryMb = heapMb;
+                        else result.MaxMemoryMb = heapMb;
+                    }
+                    break;
                 case "--reduced-motion": case "--no-animation": case "--no-animations": case "--减少动画": Flag(() => result.DisableAnimations = true); break;
                 case "--skip-update-check": Flag(() => result.SkipUpdateCheck = true); break;
                 case "--java": result.JavaPathOverride = Value(); break;
-                case "--jvm-args": result.ExtraJvmArgs = Value(); break;
-                case "--game-args": result.ExtraGameArgs = Value(); break;
+                case "--jvm-args": result.ExtraJvmArgs = AppendText(result.ExtraJvmArgs, Value(preserveRaw: true)); break;
+                case "--game-args": result.ExtraGameArgs = AppendText(result.ExtraGameArgs, Value(preserveRaw: true)); break;
+                case "--jvm-arg":
+                    var jvmArgument = Value(preserveRaw: true);
+                    if (jvmArgument != null) result.ExtraJvmArgs = AppendRawArguments(result.ExtraJvmArgs, new[] { jvmArgument });
+                    break;
+                case "--game-arg":
+                    var gameArgument = Value(preserveRaw: true);
+                    if (gameArgument != null) result.ExtraGameArgs = AppendRawArguments(result.ExtraGameArgs, new[] { gameArgument });
+                    break;
                 case "--server": result.AutoJoinServer = Value(); break;
                 case "--fullscreen": Flag(() => result.LaunchFullscreen = true); break;
                 case "--check-update-only": case "--offline": case "--portable": case "--no-tray":
@@ -307,27 +377,105 @@ F3 显示类似 Minecraft 调试信息的实时面板；显示的是当前启动
         result.DebugAprilFools = result.DebugMode && aprilFools;
         if (aprilFools && !result.DebugMode) result.Diagnostics.Add("参数 -yrj 需要和 --debug 一起使用。");
         foreach (var (option, text) in new[] { ("--jvm-args", result.ExtraJvmArgs), ("--game-args", result.ExtraGameArgs) })
-            if (text != null && text.Count(character => character == '"') % 2 != 0)
-                result.Diagnostics.Add($"参数 {option} 包含未闭合的双引号，请修正后重试。");
+        {
+            if (text == null) continue;
+            try { WindowsArgumentCodec.Split(text); }
+            catch (FormatException ex) { result.Diagnostics.Add($"参数 {option} 无效：{ex.Message}"); }
+        }
+        if (result.DownloadVersion != null || result.DownloadLoader != null) result.OpenDownload = true;
+        if (result.GuiPage == "下载中心" && result.OpenDownload) result.GuiPage = null;
+        if (result.DownloadLoader != null && result.DownloadVersion == null)
+            result.Diagnostics.Add("--loader / --加载器 需要同时指定 --version / --版本，以便准确筛选下载项目。");
+        var primaryActions = (result.LaunchGame ? 1 : 0) + (result.GuiPage != null ? 1 : 0) +
+            (result.OpenDownload ? 1 : 0) + (result.ListAccounts || result.ListInstances ? 1 : 0);
+        if (primaryActions > 1)
+            result.Diagnostics.Add("一次启动只能指定一种主要动作：启动游戏、打开页面、筛选下载或查询列表。请分开运行。");
+        if (result.LaunchGame && (string.IsNullOrWhiteSpace(result.InstanceName) ||
+            (!result.UseSelectedAccount && string.IsNullOrWhiteSpace(result.AccountName))))
+            result.Diagnostics.Add("启动游戏需要实例名；--play <实例名> 使用当前账户，-r 需要同时指定 --account 与 --instance。");
+        if (result.InstanceName != null && (result.InstanceName is "." or ".." ||
+            result.InstanceName.IndexOfAny(new[] { '\\', '/', ':', '*', '?', '\"', '<', '>', '|' }) >= 0))
+            result.Diagnostics.Add("实例名称必须是版本目录中的名称，不能是路径，也不能包含 Windows 文件名保留字符。");
+        if (result.ResultFile != null && !result.LaunchGame && !result.ListAccounts && !result.ListInstances)
+            result.Diagnostics.Add("--result-file 需要与启动游戏、--list-instances 或 --list-accounts 一起使用。");
         if (result.MinMemoryMb is int minimumMemory && result.MaxMemoryMb is int maximumMemory && minimumMemory > maximumMemory)
             result.Diagnostics.Add("最小堆内存不能大于最大堆内存；请检查 --memory、--min-memory 和 --max-memory。");
         return result;
     }
 
-    private static bool IsOptionToken(string? text) => text != null && (text.StartsWith('-') || text == "/?");
+    private static bool IsOptionToken(string? text)
+        => text != null && (NormalizeOptionName(text, false).StartsWith('-') || text is "/?" or "／？");
+
+    private static string NormalizeOptionName(string text, bool allowCommand)
+    {
+        // Normalize syntax only. Never normalize Unicode in an instance name, path, JVM or game value.
+        var value = text.Normalize(NormalizationForm.FormKC).ToLowerInvariant();
+        value = value.Replace('−', '-').Replace('–', '-');
+        if (value.StartsWith('—')) value = "--" + value[1..];
+        if (value.StartsWith('-') && !value.StartsWith("--", StringComparison.Ordinal) &&
+            value is not ("-h" or "-help" or "-r" or "-gui" or "-l" or "-yrj")) value = "-" + value;
+        if (allowCommand)
+            value = value switch
+            {
+                "help" or "帮助" => "--help", "play" or "launch" or "启动" => "--play",
+                "open" or "打开" => "--open", "download" or "下载" => "--d", _ => value
+            };
+        return value switch
+        {
+            "--launch" or "--run" or "--启动游戏" => "--play",
+            "--账户" or "--账号" or "--账号名" or "--用户名" or "--account-name" or "--账户name" => "--account",
+            "--实例名" or "--版本名称" or "--instance-name" or "--instance名称" => "--instance",
+            "--page" or "--页面" or "--gui" => "--open",
+            "--download" or "--下载中心" => "--downloads",
+            "--mc-version" or "--游戏版本" or "--下载版本" => "--version",
+            "--mod-loader" or "--模组加载器" => "--loader",
+            "--窗口大小" or "--窗口尺寸" => "--window-size",
+            "--宽度" => "--width", "--高度" => "--height",
+            "--最大内存" => "--max-memory", "--最小内存" => "--min-memory",
+            "--java路径" or "--java-path" => "--java",
+            "--jvm参数" or "--虚拟机参数" => "--jvm-args",
+            "--游戏参数" => "--game-args", "--jvm参数项" => "--jvm-arg", "--游戏参数项" => "--game-arg",
+            "--join" or "--服务器" or "--加入服务器" => "--server",
+            "--全屏" => "--fullscreen", "--关闭动画" => "--reduced-motion",
+            "--跳过更新" => "--skip-update-check", "--访客" or "--guest" => "-l",
+            "--预览" or "--preview" => "--preview-session",
+            "--列出实例" => "--list-instances", "--列出账户" => "--list-accounts", "--结果文件" => "--result-file",
+            "--账户管理" => "--accounts", "--模组" => "--mods", "--存档" => "--worlds",
+            "--服务端" => "--servers", "--插件" => "--plugins", "--ai助手" => "--ai",
+            "--工具箱" => "--toolbox", "--联机" => "--multiplayer", "--基岩版" => "--bedrock", "--关于" => "--about",
+            _ => value
+        };
+    }
+
+    private static string? NormalizePage(string? page) => page?.Trim().ToLowerInvariant() switch
+    {
+        "home" or "主页" => "首页", "settings" or "preferences" => "设置",
+        "downloads" or "download" => "下载中心", "instances" or "versions" => "版本管理",
+        "accounts" or "account" => "账户", "logs" or "log" => "日志",
+        "mods" => "Mod 管理", "worlds" => "存档", "servers" => "服务端管理",
+        "plugins" => "插件管理", "ai" or "assistant" => "AI 助手", "toolbox" => "百宝箱",
+        "multiplayer" => "联机", "bedrock" => "基岩版启动", "about" or "help" => "鸣谢与帮助",
+        "performance" => "性能悬浮窗", "experimental" => "实验性功能", _ => page
+    };
+
+    private static string? AppendText(string? current, string? extra)
+        => string.IsNullOrEmpty(extra) ? current : string.IsNullOrEmpty(current) ? extra : current + " " + extra;
+
+    private static string? AppendRawArguments(string? current, IEnumerable<string> arguments)
+        => AppendText(current, string.Join(" ", arguments.Select(WindowsArgumentCodec.Quote)));
 
     private static bool TryPositiveInteger(string text, int minimum, int maximum, out int number)
-        => int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out number) && number >= minimum && number <= maximum;
+        => int.TryParse(text.Trim().Normalize(NormalizationForm.FormKC), NumberStyles.None, CultureInfo.InvariantCulture, out number) && number >= minimum && number <= maximum;
 
     private static bool TryMemory(string text, out int megabytes)
     {
         megabytes = 0;
-        var value = text.Trim();
+        var value = text.Trim().Normalize(NormalizationForm.FormKC);
         long multiplier = 1;
-        if (value.EndsWith("GB", StringComparison.OrdinalIgnoreCase)) { multiplier = 1024; value = value[..^2]; }
-        else if (value.EndsWith("G", StringComparison.OrdinalIgnoreCase)) { multiplier = 1024; value = value[..^1]; }
-        else if (value.EndsWith("MB", StringComparison.OrdinalIgnoreCase)) value = value[..^2];
-        else if (value.EndsWith("M", StringComparison.OrdinalIgnoreCase)) value = value[..^1];
+        if (value.EndsWith("GB", StringComparison.OrdinalIgnoreCase)) { multiplier = 1024; value = value[..^2].TrimEnd(); }
+        else if (value.EndsWith("G", StringComparison.OrdinalIgnoreCase)) { multiplier = 1024; value = value[..^1].TrimEnd(); }
+        else if (value.EndsWith("MB", StringComparison.OrdinalIgnoreCase)) value = value[..^2].TrimEnd();
+        else if (value.EndsWith("M", StringComparison.OrdinalIgnoreCase)) value = value[..^1].TrimEnd();
         if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number <= 0
             || number > 1_048_576 / multiplier) return false;
         megabytes = (int)(number * multiplier); return true;

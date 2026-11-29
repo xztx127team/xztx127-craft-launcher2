@@ -13,22 +13,22 @@ public partial class AiAssistantPanel
         if (_config.WorkMode == XCL2.App.Models.AiWorkMode.Chat)
         {
             PlanStepsItemsControl.ItemsSource = null;
-            PlanSummaryText.Text = "纯聊天模式";
+            PlanSummaryText.Text = XCL2.App.Services.Loc.T("Str_Legacy_b53741308e3855be", "纯聊天模式");
             PlanEmptyText.Visibility = Visibility.Visible;
-            PlanEmptyText.Text = "用于聊天和交流，不创建执行计划。";
+            PlanEmptyText.Text = XCL2.App.Services.Loc.T("Str_Legacy_1e6542c32b05d586", "用于聊天和交流，不创建执行计划。");
             PlanNextActionText.Text = "";
             PlanNextActionBorder.Visibility = Visibility.Collapsed;
             return;
         }
         PlanStepsItemsControl.ItemsSource = task?.Steps.Select(step => new PlanStepVm(step, task.Status)).ToList();
-        PlanSummaryText.Text = task == null ? "任务计划" :
-            $"{task.Title}\n{TaskStatusLabel(task.Status)} · {task.Steps.Count(s => s.Status == "completed")}/{task.Steps.Count} 步完成";
+        PlanSummaryText.Text = task == null ? XCL2.App.Services.Loc.T("Str_Legacy_044981fb8ced0893", "任务计划") :
+            XCL2.App.Services.Loc.F("Str_Legacy_1d7878695d89e924", "{0}\n{1} · {2}/{3} 步完成", (task.Title), (TaskStatusLabel(task.Status)), (task.Steps.Count(s => s.Status == "completed")), (task.Steps.Count));
         PlanEmptyText.Visibility = task?.Steps.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         PlanEmptyText.Text = error ?? (task != null
-            ? "尚未保存步骤。复杂任务建议记录计划；简单需求可直接处理。"
+            ? XCL2.App.Services.Loc.T("Str_Legacy_308d0e9f784258ab", "尚未保存步骤。复杂任务建议记录计划；简单需求可直接处理。")
             : !_session.TaskTrackingEnabled
-                ? "当前为普通对话。点击“设为任务”后，AI 可以保存计划与步骤进度。"
-                : "复杂任务建议保存计划，步骤进度显示在这里；简单需求可直接处理。");
+                ? XCL2.App.Services.Loc.T("Str_Legacy_1c7248aab4b66180", "当前为普通对话。点击“设为任务”后，AI 可以保存计划与步骤进度。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_0d52a974f641dd26", "复杂任务建议保存计划，步骤进度显示在这里；简单需求可直接处理。"));
         PlanNextActionText.Text = task?.NextAction ?? "";
         PlanNextActionBorder.Visibility = string.IsNullOrWhiteSpace(task?.NextAction) ? Visibility.Collapsed : Visibility.Visible;
     }

@@ -27,6 +27,9 @@ public static class FeatureSearchCatalog
                 : entry.Id == entry.PageKey + ".page" ? pageTitle : entry.Title;
             var section = entry.SectionResourceKey is { Length: > 0 } sectionKey
                 ? translate(sectionKey, entry.SectionTitle) : entry.SectionTitle;
+            var keywords = $"{entry.Keywords} {entry.Title} {entry.PageTitle} {entry.SectionTitle}";
+            if (entry.KeywordResourceKeys is { Length: > 0 } aliases)
+                keywords += " " + string.Join(" ", aliases.Select(alias => translate(alias, "")));
             return entry with
             {
                 Title = title,
@@ -35,7 +38,7 @@ public static class FeatureSearchCatalog
                 PageTitle = pageTitle,
                 SectionTitle = section,
                 // Keep original-language labels as aliases when users switch launcher language.
-                Keywords = $"{entry.Keywords} {entry.Title} {entry.PageTitle} {entry.SectionTitle}"
+                Keywords = keywords
             };
         }).ToArray();
     }

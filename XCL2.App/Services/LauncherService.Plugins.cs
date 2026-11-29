@@ -5,9 +5,11 @@ namespace XCL2.App.Services;
 
 public partial class LauncherService
 {
-    /// <summary>任何线程可调用；纯参数预览和插件回调完成后才允许导出脚本 / 启动进程。</summary>
+    /// <summary>任何线程可调用；为游戏启动执行图形预检与插件回调。手动脚本导出不调用此流程。</summary>
     public async Task PrepareLaunchAsync(LaunchOptions options, CancellationToken ct = default)
     {
+        options.LaunchCancellationToken = ct;
+        await Task.Run(() => GraphicsEnvironmentService.PrepareLaunch(options), ct).ConfigureAwait(false);
         options.PreparedPluginLaunch = null;
         options.PreparedPluginIdentity = null;
         if (!PluginInterceptionRegistry.HasLaunchInterceptors) return;
@@ -29,15 +31,30 @@ public partial class LauncherService
     }
     public async Task<Models.GameProcessInfo> LaunchAsync(LaunchOptions options, CancellationToken ct = default)
     {
-        if (options.PreparedPluginLaunch == null) await PrepareLaunchAsync(options, ct).ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
-        return Launch(options);
+        try
+        {
+            options.LaunchCancellationToken = ct;
+            if (options.PreparedPluginLaunch == null) await PrepareLaunchAsync(options, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            // A cached preparation can complete synchronously; never run file inspection
+            // or the pre-launch command on the UI thread, which must keep accepting Esc.
+            return await Task.Run(() => Launch(options), ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            options.ClearCurrentFilesAllowance(); options.ResolvedAssetsRoot = null;
+            options.PreparedPluginLaunch = null; options.PreparedPluginIdentity = null;
+            options.GraphicsPreflightCompleted = false;
+        }
     }
     private static string LaunchIdentity(LaunchOptions options) => string.Join("\n", options.MinecraftDir, options.VersionId,
         options.JavaPath, options.Account.Id, options.Account.Type, options.IsolateVersion, options.CustomJvmArgs,
         options.MinMemoryMb, options.MaxMemoryMb, options.WindowWidth, options.WindowHeight,
-        options.GameLanguage, options.GraphicsApiPreference, options.AutoJoinServerAddress,
-        options.RequireAutoJoinServerSupport, options.ExtraGameArgs, options.LaunchFullscreen);
+        options.GameLanguage, options.GraphicsApiPreference, options.SoftwareRenderer?.Library, options.AutoJoinServerAddress,
+        options.ProcessMode, options.AutoJoinWorldName, options.QuickPlayLogPath, options.AllowMissingDependencies,
+        options.DirectoryLayout?.GameDirectory,
+        options.DirectoryLayout == null ? "" : string.Join("|", options.DirectoryLayout.Scopes.Select(scope => scope.Name + "=" + scope.PhysicalPath)),
+        options.RequireAutoJoinServerSupport, options.ExtraGameArgs, options.LaunchFullscreen, options.ForceLaunchReportPath, options.ResolvedAssetsRoot);
     private static void DemandPreparedLaunch(LaunchOptions options)
     {
         if (options.PreparedPluginLaunch == null)

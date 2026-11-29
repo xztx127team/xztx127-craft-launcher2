@@ -235,10 +235,10 @@ public static class SettingsVisibilityService
         {
             Key = "SetGroup.Advanced",
             GroupLabel = "高级与危险操作",
-            SectionAnchors = new[] { "AiAssistantSettingsBtn", "ExperimentalFeaturesBtn", "UseMachineWideRegistryCheck", "DisableRegistryBtn", "OpenHiddenItemsButton" },
+            SectionAnchors = new[] { "AiSettingsEntries", "ExperimentalFeaturesBtn", "UseMachineWideRegistryCheck", "DisableRegistryBtn", "OpenHiddenItemsButton" },
             Items = new[]
             {
-                new SettingItem { Key = "Set.Advanced.Ai", Label = "AI 助手设置入口", Names = new[] { "AiAssistantSettingsBtn" }, WholeSection = true },
+                new SettingItem { Key = "Set.Advanced.Ai", Label = "AI 助手设置入口", Names = new[] { "AiSettingsEntries" }, WholeSection = true },
                 new SettingItem { Key = "Set.Advanced.Experimental", Label = "实验性功能入口", Names = new[] { "ExperimentalFeaturesBtn" }, WholeSection = true },
                 new SettingItem { Key = "Set.Advanced.FeatureHide", Label = "隐藏项目入口", Names = new[] { "OpenHiddenItemsButton" }, WholeSection = true },
                 new SettingItem { Key = "Set.Advanced.Registry", Label = "注册表存储", Names = new[] { "UseMachineWideRegistryCheck" }, WholeSection = true },

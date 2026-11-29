@@ -40,8 +40,8 @@ public partial class MediaPreviewDialog : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            FileNameText.Text += "（预览加载失败）";
-            HintText.Text = "文件可能已损坏或者格式不受支持。";
+            FileNameText.Text += XCL2.App.Services.Loc.T("Str_Legacy_93d35d9fca10ef68", "（预览加载失败）");
+            HintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_08c9d2ec5b4f5c63", "文件可能已损坏或者格式不受支持。");
             ErrorPresenter.LogTechnicalDetail($"[背景动图/视频预览加载失败] {path}\n{ex}");
         }
     }
@@ -51,18 +51,18 @@ public partial class MediaPreviewDialog : OverlayDialogControl
         // 限制跟主窗口背景层的 GIF 加载完全一致（30MB / 200 帧），这里只是预览、
         // 不需要比正式使用更宽松的上限，两处保持同一套安全边界更容易维护。
         if (new FileInfo(path).Length > 30 * 1024 * 1024)
-            throw new InvalidOperationException("GIF 动图超过 30 MB。");
+            throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_d2578a9029a22944", "GIF 动图超过 30 MB。"));
         using var stream = File.OpenRead(path);
         var decoder = new GifBitmapDecoder(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         if (decoder.Frames.Count == 0 || decoder.Frames.Count > 200)
-            throw new InvalidOperationException("GIF 动图帧数无效或超过 200 帧。");
+            throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_bddff3c5f0c23c21", "GIF 动图帧数无效或超过 200 帧。"));
 
         _gifFrames = decoder.Frames.ToArray();
         _gifFrameIndex = 0;
         PreviewImage.Source = _gifFrames[0];
         PreviewImage.Visibility = Visibility.Visible;
         PreviewVideo.Visibility = Visibility.Collapsed;
-        HintText.Text = $"GIF 动图 · 共 {_gifFrames.Length} 帧，自动循环播放。";
+        HintText.Text = XCL2.App.Services.Loc.F("Str_Legacy_fee9a1f31dbef194", "GIF 动图 · 共 {0} 帧，自动循环播放。", (_gifFrames.Length));
 
         _gifTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _gifTimer.Tick += (_, _) =>
@@ -85,15 +85,15 @@ public partial class MediaPreviewDialog : OverlayDialogControl
         PreviewVideo.Volume = 1.0;
         PreviewVideo.IsMuted = false;
         MuteToggleButton.Visibility = Visibility.Visible;
-        MuteToggleButton.Content = "静音";
-        HintText.Text = "视频 · 自动循环播放。";
+        MuteToggleButton.Content = XCL2.App.Services.Loc.T("Str_Legacy_292db53b296a8236", "静音");
+        HintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_42e91d29a76af40e", "视频 · 自动循环播放。");
         PreviewVideo.Play();
     }
 
     private void MuteToggle_Click(object sender, RoutedEventArgs e)
     {
         PreviewVideo.IsMuted = !PreviewVideo.IsMuted;
-        MuteToggleButton.Content = PreviewVideo.IsMuted ? "取消静音" : "静音";
+        MuteToggleButton.Content = PreviewVideo.IsMuted ? XCL2.App.Services.Loc.T("Str_Legacy_80ba7ad92cb86d58", "取消静音") : XCL2.App.Services.Loc.T("Str_Legacy_292db53b296a8236", "静音");
     }
 
     private void PreviewVideo_MediaEnded(object sender, RoutedEventArgs e)
@@ -104,7 +104,7 @@ public partial class MediaPreviewDialog : OverlayDialogControl
 
     private void PreviewVideo_MediaFailed(object sender, ExceptionRoutedEventArgs e)
     {
-        HintText.Text = "视频播放失败：" + e.ErrorException?.Message;
+        HintText.Text = XCL2.App.Services.Loc.F("Str_Legacy_81c29ffbb41f3802", "视频播放失败：{0}", (e.ErrorException?.Message));
         ErrorPresenter.LogTechnicalDetail($"[背景视频预览播放失败] {e.ErrorException}");
     }
 

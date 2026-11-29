@@ -34,28 +34,26 @@ public class ServerProcessManager
         if (!Directory.Exists(instance.Directory))
             throw new DirectoryNotFoundException($"服务器目录不存在：{instance.Directory}");
 
-        var launchTargetPath = Path.Combine(instance.Directory, instance.LaunchTarget);
+        // Imported settings must not redirect a launch outside the selected instance.
+        var launchTargetPath = ArchiveImportSafety.Resolve(instance.Directory, instance.LaunchTarget);
         if (!File.Exists(launchTargetPath))
             throw new FileNotFoundException($"找不到启动文件：{launchTargetPath}\n可能核心还没有下载完成，或者文件被移动/删除了。");
+        var extraJvmArguments = WindowsArgumentCodec.Split(instance.ExtraJvmArgs ?? "");
 
         ProcessStartInfo psi;
         if (instance.LaunchTargetIsScript)
         {
             // Forge/NeoForge 生成的 run.bat/run.sh：脚本内部已经包含了正确的 JVM 参数（含内存设置的
             // user_jvm_args.txt 机制），直接执行脚本，不再额外拼 -Xmx 等参数，避免和脚本内部设置冲突。
-            psi = new ProcessStartInfo
-            {
-                FileName = launchTargetPath,
-                WorkingDirectory = instance.Directory,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                RedirectStandardInput = true,
-                CreateNoWindow = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-                StandardInputEncoding = Encoding.UTF8
-            };
+            // Batch files need CMD when using redirected streams. Keep the selected
+            // path in an environment value, never inside interpreted command text.
+            psi = WindowsCommandLaunch.BatchFile(launchTargetPath, instance.Directory);
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            psi.RedirectStandardInput = true;
+            psi.StandardOutputEncoding = Encoding.UTF8;
+            psi.StandardErrorEncoding = Encoding.UTF8;
+            psi.StandardInputEncoding = Encoding.UTF8;
 
             // Forge/NeoForge 新版把内存参数放在 user_jvm_args.txt 里，这里同步写入，
             // 保证"开服向导里设置的内存上限"对脚本启动方式同样生效，而不是只对直接 java -jar 方式生效。
@@ -66,9 +64,11 @@ public class ServerProcessManager
             // 注意：instance.JavaId(Java 列表选择) 在"编辑服务器 Java"保存时已经同步写回了
             // instance.JavaPath(见 ServerManagerPage.SaveServerJava_Click)，这里只需要用
             // JavaPath 就是当时选中列表条目的实际路径，不需要在这里再解析一次 JavaId。
-            var javaPath = instance.JavaPath;
-            if (string.IsNullOrEmpty(javaPath) || !File.Exists(javaPath))
+            var selected = ConfigService.Active?.ResolveJavaPath(instance.JavaId) ?? instance.JavaPath;
+            var javaPath = JavaEnvironmentPaths.ResolveExecutable(selected, preferConsole: true);
+            if (javaPath == null)
                 throw new FileNotFoundException("没有配置有效的 Java 路径，无法启动服务端。请先在创建/编辑服务器时指定 Java。");
+            javaPath = Path.GetFullPath(javaPath);
 
             psi = new ProcessStartInfo
             {
@@ -87,11 +87,7 @@ public class ServerProcessManager
             psi.ArgumentList.Add($"-Xms{instance.MinMemoryMb}M");
             psi.ArgumentList.Add($"-Xmx{instance.MaxMemoryMb}M");
 
-            if (!string.IsNullOrWhiteSpace(instance.ExtraJvmArgs))
-            {
-                foreach (var arg in instance.ExtraJvmArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                    psi.ArgumentList.Add(arg);
-            }
+            foreach (var arg in extraJvmArguments) psi.ArgumentList.Add(arg);
 
             psi.ArgumentList.Add("-jar");
             psi.ArgumentList.Add(launchTargetPath);
@@ -123,6 +119,7 @@ public class ServerProcessManager
 
         var info = new ServerProcessInfo(process, instance.Id, instance.DisplayName, assignment.GamePort, assignment.Ports);
         info.BeginReadOutput();
+        _ = NativeCrashDiagnosticsService.ObserveServerAsync(info, instance.Directory);
 
         process.Exited += (_, _) =>
         {
@@ -178,6 +175,7 @@ public class ServerProcessManager
     private static void EnsureEulaAccepted(string serverDir)
     {
         var eulaPath = Path.Combine(serverDir, "eula.txt");
+        ArchiveImportSafety.CheckLinks(eulaPath);
         var content = File.Exists(eulaPath) ? File.ReadAllText(eulaPath) : "";
         if (content.Contains("eula=true")) return;
 
@@ -192,6 +190,7 @@ public class ServerProcessManager
         try
         {
             var path = Path.Combine(instance.Directory, "user_jvm_args.txt");
+            ArchiveImportSafety.CheckLinks(path);
             var sb = new StringBuilder();
             sb.AppendLine("# 由 XCL2 自动写入，覆盖此文件里的内存参数会在下次「一键开服」时被重新覆盖");
             sb.AppendLine($"-Xms{instance.MinMemoryMb}M");

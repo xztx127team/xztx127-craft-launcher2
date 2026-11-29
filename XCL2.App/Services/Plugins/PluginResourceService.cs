@@ -21,6 +21,7 @@ public sealed class PluginResourceService
 
     public Task<ImmutableArray<PluginResourceSource>> GetSourcesAsync(CancellationToken ct = default)
     {
+        if (_context.Remote is { } remote) return remote.RequestAsync<ImmutableArray<PluginResourceSource>>("resources.sources", null, ct);
         using var scope = new PluginOperationScope(_context, ct, PluginPermissionNames.ResourcesRead);
         var kinds = ImmutableArray.Create(PluginResourceKind.Mod, PluginResourceKind.ResourcePack, PluginResourceKind.Shader);
         var result = new[] { new PluginResourceSource("modrinth", "Modrinth", false, kinds),
@@ -31,6 +32,7 @@ public sealed class PluginResourceService
     }
     public async Task<PluginResourceSearchResult> SearchAsync(PluginResourceQuery query, CancellationToken ct = default)
     {
+        if (_context.Remote is { } remote) return await remote.RequestAsync<PluginResourceSearchResult>("resources.search", new { query }, ct).ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(query);
         using var scope = new PluginOperationScope(_context, ct, PluginPermissionNames.ResourcesRead);
         Validate(query.SourceId, query.Kind, query.GameVersion, query.Loader);
@@ -73,6 +75,7 @@ public sealed class PluginResourceService
     }
     public async Task<ImmutableArray<PluginResourceFile>> GetFilesAsync(PluginResourceFileQuery query, CancellationToken ct = default)
     {
+        if (_context.Remote is { } remote) return await remote.RequestAsync<ImmutableArray<PluginResourceFile>>("resources.files", new { query }, ct).ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(query);
         using var scope = new PluginOperationScope(_context, ct, PluginPermissionNames.ResourcesRead);
         Validate(query.SourceId, query.Kind, query.GameVersion, query.Loader);
@@ -144,6 +147,7 @@ public sealed class PluginResourceService
     }
     public async Task<PluginDownloadAcceptance> InstallAsync(PluginResourceInstallRequest request, CancellationToken ct = default)
     {
+        if (_context.Remote is { } remote) return await remote.RequestAsync<PluginDownloadAcceptance>("resources.install", new { request }, ct).ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(request);
         using var scope = new PluginOperationScope(_context, ct, PluginPermissionNames.ResourcesInstall);
         if (request.Token == null || !_files.TryGetValue(request.Token, out var cached) || cached.ExpiresAt <= DateTimeOffset.UtcNow)
@@ -167,7 +171,7 @@ public sealed class PluginResourceService
                     ?? throw new PluginResourceNotFoundException();
                 if (!current.GameDirectory.Equals(instance.Details.GameDirectory, StringComparison.OrdinalIgnoreCase))
                     throw new PluginOperationException("InstanceChanged", "实例的目录设置已改变，请重新安装。");
-                var staging = Path.Combine(_context.DataDirectory, "resource-staging", Guid.NewGuid().ToString("N"));
+                var staging = Path.Combine(_context.BrokerDirectory, "resource-staging", Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(staging);
                 try
                 {
@@ -184,8 +188,10 @@ public sealed class PluginResourceService
                     else
                     {
                         var pluginFile = (PluginModFile)cached.NativeFile;
-                        using var service = new GenericFileDownloadService();
-                        downloaded = await service.DownloadAsync(pluginFile.Url, staging, pluginFile.FileName, null, progress, running.Token).ConfigureAwait(false);
+                        using var http = PluginNetworkPolicy.CreateClient(TimeSpan.FromMinutes(30));
+                        downloaded = await DownloadEndpoints.DownloadFilesWithFallbackAsync(http, new[] { pluginFile.Url }, false,
+                            Path.Combine(staging, pluginFile.FileName), "插件资源下载失败。", progress, running.Token,
+                            expectedSha1: cached.File.Sha1).ConfigureAwait(false);
                     }
                     if (!string.IsNullOrEmpty(cached.File.Sha1))
                     {
@@ -236,6 +242,7 @@ public sealed class PluginResourceService
     }
     public async Task<ImmutableArray<PluginGameVersion>> GetGameVersionsAsync(CancellationToken ct = default)
     {
+        if (_context.Remote is { } remote) return await remote.RequestAsync<ImmutableArray<PluginGameVersion>>("gameVersions.list", null, ct).ConfigureAwait(false);
         using var scope = new PluginOperationScope(_context, ct, PluginPermissionNames.ResourcesRead);
         try
         {
@@ -250,6 +257,7 @@ public sealed class PluginResourceService
     }
     public async Task<PluginDownloadAcceptance> InstallGameVersionAsync(string folderId, string versionId, CancellationToken ct = default)
     {
+        if (_context.Remote is { } remote) return await remote.RequestAsync<PluginDownloadAcceptance>("gameVersions.install", new { folderId, versionId }, ct).ConfigureAwait(false);
         PluginManagedPaths.RequireLeafName(versionId);
         using var scope = new PluginOperationScope(_context, ct, PluginPermissionNames.InstancesWrite, PluginPermissionNames.ResourcesInstall);
         var host = _context.Host;
@@ -308,7 +316,7 @@ public sealed class PluginResourceService
             throw new PluginOperationException("IncompatibleResource", "选中模组与此实例的加载器不兼容。");
     }
     private static string DestinationDirectory(PluginHostBridge host, PluginHostBridge.IndexedInstance instance, PluginResourceKind kind) =>
-        Path.Combine(kind == PluginResourceKind.Mod ? instance.Details.GameDirectory : host.ManagedResourceDirectory(instance), kind switch { PluginResourceKind.Mod => "mods", PluginResourceKind.ResourcePack => "resourcepacks", _ => "shaderpacks" });
+        host.ManagedCategoryDirectory(instance, kind switch { PluginResourceKind.Mod => "mods", PluginResourceKind.ResourcePack => "resourcepacks", _ => "shaderpacks" });
     private static void ValidateDestination(PluginHostBridge.IndexedInstance instance, string directory, string fileName, bool replace)
     {
         PluginManagedPaths.RequireLeafName(fileName); PluginManagedPaths.RequireNoLinks(instance.Root, Path.Combine(directory, fileName));

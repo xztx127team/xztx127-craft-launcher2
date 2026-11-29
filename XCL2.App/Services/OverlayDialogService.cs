@@ -1,3 +1,4 @@
+using XCL2.App.Models;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Animation;
@@ -23,15 +24,42 @@ public static class OverlayDialogService
         public PluginOverlayView? PluginView;
         public object PresentedContent => PluginView ?? Content;
         public bool PluginOpenPublished;
+        public string? NotificationKey;
+        public string? DeliverySettingKey;
 
         /// <summary>"停留 10 秒没有任何操作就提示一下 Esc 可以关闭"用的一次性计时器。
         /// 只有 DismissOnEsc 为 true 且用户没有关掉该提示（AppConfig.ShowEscCloseHint）
         /// 时才会创建；弹窗关闭时必须一并 Stop，否则弹窗都关了计时器还留着，
         /// Tick 里再去碰已经不在栈顶的弹窗状态，纯属浪费+隐患。</summary>
         public DispatcherTimer? EscHintTimer;
+        public DispatcherOperation? ShownOperation;
+
+        public void CancelShown()
+        {
+            ShownOperation?.Abort();
+            ShownOperation = null;
+        }
     }
 
     private static MainWindow? _host;
+    private static readonly AsyncLocal<int> RequiredVisibility = new();
+    /// <summary>Launch decisions remain visible across asynchronous checks and Java/download prompts.</summary>
+    public static IDisposable RequireVisibleDialogs()
+    {
+        var previous = RequiredVisibility.Value;
+        RequiredVisibility.Value = previous + 1;
+        return new VisibilityScope(previous);
+    }
+    private sealed class VisibilityScope(int previous) : IDisposable
+    {
+        private bool _disposed;
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            RequiredVisibility.Value = previous;
+        }
+    }
     private static readonly Stack<OverlayEntry> _stack = new();
     // Includes entries already popped while their exit animation is still running.
     private static readonly HashSet<OverlayEntry> _pending = new();
@@ -58,10 +86,22 @@ public static class OverlayDialogService
         foreach (var entry in _pending.ToArray()) CompleteEntry(entry, false, hostClosing: true);
     }
 
-    public static bool? ShowModal(IOverlayDialog dialog, bool dismissOnBackgroundClick = false, bool dismissOnEsc = true)
+    private static void EnsureVisible(bool required)
+    {
+        if (!(required || RequiredVisibility.Value > 0) || _host == null) return;
+        if (!_host.IsVisible) _host.Show();
+        if (_host.WindowState == WindowState.Minimized) _host.WindowState = WindowState.Normal;
+        _host.Activate();
+    }
+
+    public static bool? ShowModal(IOverlayDialog dialog, bool dismissOnBackgroundClick = false, bool dismissOnEsc = true,
+        bool forceVisible = false)
     {
         if (_host is null)
             throw new InvalidOperationException("OverlayDialogService 尚未 Register 宿主 MainWindow。");
+        if (!_host.Dispatcher.CheckAccess())
+            return _host.Dispatcher.Invoke(() => ShowModal(dialog, dismissOnBackgroundClick, dismissOnEsc, forceVisible));
+        EnsureVisible(forceVisible || dialog is IRequiredOverlayDialog);
 
         var tcs = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var entry = new OverlayEntry { Content = dialog, Tcs = tcs, DismissOnBackgroundClick = dismissOnBackgroundClick, DismissOnEsc = dismissOnEsc };
@@ -69,7 +109,7 @@ public static class OverlayDialogService
         void OnRequestClose(object? s, bool? result) => CloseEntry(entry, result);
         dialog.RequestClose += OnRequestClose;
 
-        try { Push(entry, () => dialog.RequestClose -= OnRequestClose); }
+        try { Present(entry, dialog, () => dialog.RequestClose -= OnRequestClose, forceVisible); }
         catch
         {
             dialog.RequestClose -= OnRequestClose;
@@ -83,15 +123,19 @@ public static class OverlayDialogService
         // 停止，用户仍然能跟 Overlay 内容交互、动画能正常播放。
         var frame = new DispatcherFrame();
         tcs.Task.ContinueWith(_ => frame.Continue = false, TaskScheduler.FromCurrentSynchronizationContext());
-        Dispatcher.PushFrame(frame);
+        if (!tcs.Task.IsCompleted) Dispatcher.PushFrame(frame);
 
         return tcs.Task.Result;
     }
 
-    public static Task<bool?> ShowModalAsync(IOverlayDialog dialog, bool dismissOnBackgroundClick = false, bool dismissOnEsc = true)
+    public static Task<bool?> ShowModalAsync(IOverlayDialog dialog, bool dismissOnBackgroundClick = false, bool dismissOnEsc = true,
+        bool forceVisible = false)
     {
         if (_host is null)
             throw new InvalidOperationException("OverlayDialogService 尚未 Register 宿主 MainWindow。");
+        if (!_host.Dispatcher.CheckAccess())
+            return _host.Dispatcher.InvokeAsync(() => ShowModalAsync(dialog, dismissOnBackgroundClick, dismissOnEsc, forceVisible)).Task.Unwrap();
+        EnsureVisible(forceVisible || dialog is IRequiredOverlayDialog);
 
         var tcs = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var entry = new OverlayEntry { Content = dialog, Tcs = tcs, DismissOnBackgroundClick = dismissOnBackgroundClick, DismissOnEsc = dismissOnEsc };
@@ -99,7 +143,7 @@ public static class OverlayDialogService
         void OnRequestClose(object? s, bool? result) => CloseEntry(entry, result);
         dialog.RequestClose += OnRequestClose;
 
-        try { Push(entry, () => dialog.RequestClose -= OnRequestClose); }
+        try { Present(entry, dialog, () => dialog.RequestClose -= OnRequestClose, forceVisible); }
         catch
         {
             dialog.RequestClose -= OnRequestClose;
@@ -122,19 +166,67 @@ public static class OverlayDialogService
 
     private static readonly Dictionary<object, Action> _unsubscribers = new();
 
-    private static void Push(OverlayEntry entry, Action unsubscribe)
+    internal static Dictionary<string, string> SeenDeliveryTypes { get; } = new();
+
+    internal static string DeliveryKey(IOverlayDialog dialog) =>
+        dialog is MessageBoxDialog message ? message.DeliveryCategory : PluginUiRegistry.Target(dialog);
+
+    private static void Present(OverlayEntry entry, IOverlayDialog dialog, Action unsubscribe, bool forceVisible)
+    {
+        _pending.Add(entry);
+        _unsubscribers[entry.Content] = unsubscribe;
+        var cfg = _host!.ConfigService.Config;
+        var title = (dialog as FrameworkElement)?.FindName("TitleText") as TextBlock;
+        var group = DeliveryKey(dialog);
+        var key = dialog is MessageBoxDialog && !string.IsNullOrWhiteSpace(title?.Text) ? group + " / " + title.Text : group;
+        var label = title?.Text ?? (dialog is PluginRegisteredDialog plugin ? plugin.Definition.Title : group.Replace("dialog:", ""));
+        if (SeenDeliveryTypes.Count < 512 || SeenDeliveryTypes.ContainsKey(key))
+            SeenDeliveryTypes[key] = label;
+        var rules = cfg.DialogDeliveryRules;
+        var route = rules?.GetValueOrDefault(key, rules.GetValueOrDefault(group)) ?? DialogDelivery.Popup;
+        var configurable = !forceVisible && RequiredVisibility.Value == 0 && dialog is not IRequiredOverlayDialog &&
+            entry.DismissOnEsc && _host.IsLoaded;
+        if (configurable) entry.DeliverySettingKey = key;
+        if (!configurable || route == DialogDelivery.Popup)
+        {
+            Push(entry);
+            return;
+        }
+        var description = dialog is MessageBoxDialog box ? box.MessageText.Text : "打开后可以继续处理。";
+        string reminderKey = "overlay-" + Guid.NewGuid().ToString("N");
+        if (dialog is MessageBoxDialog { InformationOnly: true })
+        {
+            ReminderCenterService.Publish(reminderKey, label, description, showToast: route == DialogDelivery.Bubble);
+            CompleteEntry(entry, null);
+            return;
+        }
+        entry.NotificationKey = reminderKey;
+        ReminderCenterService.Publish(reminderKey, label, description, "打开", () =>
+        {
+            if (!_pending.Contains(entry)) return Task.CompletedTask;
+            entry.NotificationKey = null;
+            ReminderCenterService.Remove(reminderKey);
+            Push(entry);
+            return Task.CompletedTask;
+        }, showToast: route == DialogDelivery.Bubble, onRemoved: () =>
+        {
+            if (entry.NotificationKey != null) CompleteEntry(entry, null);
+        });
+    }
+
+    private static void Push(OverlayEntry entry)
     {
         _pending.Add(entry);
         // 冷知识提示属于当前顶层弹窗，进入下一层时收起旧提示。
         ToastService.DismissActionPrompt("esc-close-hint");
         if (_stack.TryPeek(out var previous))
         {
+            previous.CancelShown();
             previous.EscHintTimer?.Stop();
             previous.EscHintTimer = null;
         }
-        _unsubscribers[entry.Content] = unsubscribe;
         if (entry.Content is IOverlayDialog dialog)
-            entry.PluginView = new PluginOverlayView(dialog);
+            entry.PluginView = new PluginOverlayView(dialog, entry.DeliverySettingKey);
 
         // 已经有弹窗在显示：先把当前该"藏起来"（从 ContentHost 摘掉但保留在栈里），
         // 新弹窗压栈显示，形成"弹窗里弹弹窗"的层级观感。
@@ -150,9 +242,11 @@ public static class OverlayDialogService
         // 0 强度时 onShown 同步调用；低于 Render 的队列仍保证先呈现原弹窗，
         // 再执行任意 DLL 工厂或打开订阅者。已关闭、被子层覆盖的条目不能重新激活。
         var host = _host;
-        if (host is null || entry.Tcs.Task.IsCompleted) return;
-        host.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        if (host is null || entry.Tcs.Task.IsCompleted || entry.PluginOpenPublished || entry.ShownOperation != null ||
+            !_stack.TryPeek(out var top) || !ReferenceEquals(entry, top)) return;
+        entry.ShownOperation = host.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
         {
+            entry.ShownOperation = null;
             if (entry.Tcs.Task.IsCompleted || !_stack.TryPeek(out var current) || !ReferenceEquals(current, entry)) return;
             entry.PluginView?.ActivateExtensions();
             // 控件工厂也可以打开/关闭弹窗；重入后重新核对顶层生命周期。
@@ -216,6 +310,7 @@ public static class OverlayDialogService
     /// 因此不能把所有 RequestClose 都错误地解释成 CloseTop。</summary>
     private static void CloseEntry(OverlayEntry entry, bool? result)
     {
+        if (entry.NotificationKey != null) { CompleteEntry(entry, result); return; }
         if (!_stack.Contains(entry)) return;
         if (ReferenceEquals(_stack.Peek(), entry))
         {
@@ -247,6 +342,7 @@ public static class OverlayDialogService
         if (_stack.Count == 0) return;
 
         var top = _stack.Pop();
+        top.CancelShown();
         top.EscHintTimer?.Stop();
         top.EscHintTimer = null;
         // Esc/确定/叉号关闭弹窗后，提示随之向左退场，不留下孤立的冷知识卡片。
@@ -263,6 +359,7 @@ public static class OverlayDialogService
             if (_stack.Count > 0)
             {
                 var previous = _stack.Peek();
+                if (ReferenceEquals(host.OverlayContentHost.Content, previous.PresentedContent)) return;
                 host.OverlayRenderEntry(previous.PresentedContent, animateIn: false,
                     onShown: () => ScheduleShownEntry(previous));
                 StartEscHintTimerIfNeeded(previous);
@@ -277,6 +374,12 @@ public static class OverlayDialogService
     private static void CompleteEntry(OverlayEntry entry, bool? result, bool hostClosing = false)
     {
         if (!_pending.Remove(entry)) return;
+        entry.CancelShown();
+        if (entry.NotificationKey is { } reminder)
+        {
+            entry.NotificationKey = null;
+            ReminderCenterService.Remove(reminder);
+        }
         void Cleanup(Action action, string operation)
         {
             try { action(); }
@@ -324,6 +427,8 @@ public static class OverlayDialogService
     }
 
     internal static bool TopHandlesDismissal => _stack.TryPeek(out var top) && top.Content is IOverlayDialogDismissGuard;
+
+    internal static object? TopContent => _stack.TryPeek(out var top) ? top.Content : null;
 
     internal static bool HasActiveOverlay => _pending.Count > 0;
 

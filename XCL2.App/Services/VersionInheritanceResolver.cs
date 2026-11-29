@@ -25,9 +25,13 @@ internal static class VersionInheritanceResolver
             var directory = ResourceDownloadPath.ResolveChild(Path.Combine(minecraftDirectory, "versions"), current);
             var json = resolveJson(directory, current);
             if (json == null)
-                throw new InvalidDataException(layers.Count == 0
+            {
+                if (Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.json", SearchOption.TopDirectoryOnly).Any())
+                    throw new InvalidDataException($"版本「{current}」存在 JSON 文件，但无法确定唯一有效的启动描述；请检查入口配置。");
+                throw new FileNotFoundException(layers.Count == 0
                     ? $"找不到版本「{current}」的 version JSON。"
-                    : $"版本「{layers[^1].VersionId}」需要的父版本「{current}」不存在，请先补全父版本。");
+                    : $"版本「{layers[^1].VersionId}」需要的父版本「{current}」不存在，请先补全父版本。", Path.Combine(directory, current + ".json"));
+            }
             VersionDetail detail;
             try
             {
@@ -39,6 +43,7 @@ internal static class VersionInheritanceResolver
             { throw new InvalidDataException($"无法读取版本「{current}」的 JSON：{ex.Message}", ex); }
             if (!string.IsNullOrWhiteSpace(detail.Id)) ValidateId(detail.Id);
             detail.Libraries ??= new();
+            foreach (var library in detail.Libraries.Where(item => item != null)) library.Name ??= "";
             layers.Add(new(current, directory, detail));
             current = detail.InheritsFrom ?? "";
         }
@@ -62,9 +67,16 @@ internal static class VersionInheritanceResolver
         foreach (var layer in layers)
         {
             var value = layer.Detail;
+            if (value.Type != null) effective.Type = value.Type;
             if (!string.IsNullOrWhiteSpace(value.Id)) effective.Id = value.Id;
             if (!string.IsNullOrWhiteSpace(value.MainClass)) effective.MainClass = value.MainClass;
-            if (value.MinecraftArgumentsLegacy != null) effective.MinecraftArgumentsLegacy = value.MinecraftArgumentsLegacy;
+            if (value.MinecraftArgumentsLegacy != null)
+            {
+                effective.MinecraftArgumentsLegacy = value.MinecraftArgumentsLegacy;
+                // A child legacy string is a complete replacement template. Do
+                // not retain its parent's modern game array and discard tweakers.
+                if (value.Arguments?.Game is not { Count: > 0 }) game.Clear();
+            }
             if (value.Assets != null) effective.Assets = value.Assets;
             if (value.AssetIndex != null)
             {
@@ -80,7 +92,7 @@ internal static class VersionInheritanceResolver
             if (value.Arguments?.Jvm != null) jvm.AddRange(value.Arguments.Jvm);
             if (value.Arguments?.Game != null) game.AddRange(value.Arguments.Game);
             // An inapplicable child entry must not erase a Windows library inherited from its parent.
-            foreach (var library in value.Libraries.Where(library => library.IsApplicableToCurrentOs(architecture)))
+            foreach (var library in value.Libraries.Where(library => library != null && library.IsApplicableToCurrentOs(architecture)))
                 libraries[LibraryIdentity(library)] = library;
             if (value.Downloads != null)
             {
@@ -114,8 +126,11 @@ internal static class VersionInheritanceResolver
 
     private static string LibraryIdentity(LibraryEntry library)
     {
-        var parts = library.Name.Split(':');
-        return parts.Length >= 3 ? parts[0] + ":" + parts[1] + ":" + string.Join(":", parts.Skip(3)) : library.Name;
+        var name = library.Name ?? "";
+        var coordinate = name.Split('@', 2);
+        var parts = coordinate[0].Split(':');
+        var extension = coordinate.Length > 1 ? coordinate[1] : "jar";
+        return parts.Length >= 3 ? parts[0] + ":" + parts[1] + ":" + string.Join(":", parts.Skip(3)) + "@" + extension : name;
     }
 
     internal static void ValidateId(string id)

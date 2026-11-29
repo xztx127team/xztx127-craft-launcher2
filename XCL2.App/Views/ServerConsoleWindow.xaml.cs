@@ -23,7 +23,7 @@ public partial class ServerConsoleWindow : OverlayDialogControl
         _instance = instance;
         InitializeComponent();
 
-        TitleText.Text = $"服务器控制台 - {instance.DisplayName}";
+        TitleText.Text = XCL2.App.Services.Loc.F("Str_Legacy_b2d7c99e86780692", "服务器控制台 - {0}", (instance.DisplayName));
         AttachToProcess();
 
         // 同上：Window.Closed → IOverlayDialog.RequestClose
@@ -63,7 +63,7 @@ public partial class ServerConsoleWindow : OverlayDialogControl
             {
                 StopBtn.IsEnabled = false;
                 CommandBox.IsEnabled = false;
-                OutputText.AppendText("\n[服务器进程已退出]\n");
+                OutputText.AppendText(XCL2.App.Services.Loc.T("Str_Legacy_ee5d32c786b9d206", "\n[服务器进程已退出]\n"));
                 ScrollToEnd();
             }
         });
@@ -102,12 +102,12 @@ public partial class ServerConsoleWindow : OverlayDialogControl
 
     private async void Stop_Click(object sender, RoutedEventArgs e)
     {
-        var confirm = MessageBoxDialog.ShowConfirm($"确定要停止服务器「{_instance.DisplayName}」吗？\n会先尝试正常关服（保存世界），最长等待60秒后如仍未退出将强制结束。", "确认停止");
+        var confirm = MessageBoxDialog.ShowConfirm(XCL2.App.Services.Loc.F("Str_Legacy_4d9a52955f2d7807", "确定要停止服务器「{0}」吗？\n会先尝试正常关服（保存世界），最长等待60秒后如仍未退出将强制结束。", (_instance.DisplayName)), XCL2.App.Services.Loc.T("Str_Legacy_7a63bbe61402a850", "确认停止"));
         if (!confirm) return;   // ShowConfirm 返回 bool（true=用户点了"是"），不再是 MessageBoxResult
 
         StopBtn.IsEnabled = false;
         CommandBox.IsEnabled = false;
-        OutputText.AppendText("\n[正在发送 stop 命令，等待服务器保存并退出...]\n");
+        OutputText.AppendText(XCL2.App.Services.Loc.T("Str_Legacy_8c6bec06ab4c7520", "\n[正在发送 stop 命令，等待服务器保存并退出...]\n"));
         ScrollToEnd();
 
         try

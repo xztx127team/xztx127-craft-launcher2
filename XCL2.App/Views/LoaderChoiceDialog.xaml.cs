@@ -18,7 +18,7 @@ public partial class LoaderChoiceDialog : OverlayDialogControl
     {
         InitializeComponent();
         _mcVersionId = mcVersionId;
-        TitleText.Text = $"安装 {mcVersionId}";
+        TitleText.Text = XCL2.App.Services.Loc.F("Str_Legacy_20b3aa576541df45", "安装 {0}", (mcVersionId));
         if (OptVanilla.Parent is Panel loaderChoices)
             foreach (var provider in Services.Plugins.PluginProviderRegistry.Snapshot("loader"))
             {

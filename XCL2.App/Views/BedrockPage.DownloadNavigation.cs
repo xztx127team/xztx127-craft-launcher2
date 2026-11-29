@@ -43,8 +43,8 @@ public partial class BedrockPage
             Type = server ? FavoriteItemType.BedrockServer : FavoriteItemType.BedrockClient,
             Source = ModSource.Combined,
             SourceId = channel + "|" + version,
-            Title = (server ? "服务端 · " : "客户端 · ") + version,
-            Description = preview ? "基岩版 · 预览版" : "基岩版 · 正式版",
+            Title = (server ? XCL2.App.Services.Loc.T("Str_Legacy_53a4aae6969cdb6b", "服务端 · ") : XCL2.App.Services.Loc.T("Str_Legacy_10cab35da1915839", "客户端 · ")) + version,
+            Description = preview ? XCL2.App.Services.Loc.T("Str_Legacy_047a44a948761b5f", "基岩版 · 预览版") : XCL2.App.Services.Loc.T("Str_Legacy_302883b84a4ddc8e", "基岩版 · 正式版"),
             Author = channel
         };
     }
@@ -61,7 +61,7 @@ public partial class BedrockPage
             button.IsEnabled = selected != null;
             var favorite = selected != null && _owner.ConfigService.Config.FavoriteItems.Any(item =>
                 item.MatchesKey(selected.Type, selected.SourceId, selected.Source));
-            button.Content = favorite ? "★ 已收藏 · 点击取消" : "☆ 收藏选中版本";
+            button.Content = favorite ? XCL2.App.Services.Loc.T("Str_Legacy_13bfc855678feacc", "★ 已收藏 · 点击取消") : XCL2.App.Services.Loc.T("Str_Legacy_57110830059beb9b", "☆ 收藏选中版本");
         }
     }
 
@@ -113,7 +113,7 @@ public partial class BedrockPage
             if (BedrockServerVersionCombo.SelectedItem == null)
             {
                 _serverFavoriteMissing = true;
-                BedrockServerStatusText.Text = "收藏的版本暂未在当前下载索引中找到，请刷新或选择其他版本。";
+                BedrockServerStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_c518ff89d7fbb8eb", "收藏的版本暂未在当前下载索引中找到，请刷新或选择其他版本。");
             }
         }
         else
@@ -126,7 +126,7 @@ public partial class BedrockPage
             _requestedClientFavorite = null;
             UpdateClientVersionAvailability();
             if (BedrockClientVersionCombo.SelectedItem == null)
-                BedrockClientStatusText.Text = "收藏的版本暂未在当前下载索引中找到，请刷新或选择其他版本。";
+                BedrockClientStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_c518ff89d7fbb8eb", "收藏的版本暂未在当前下载索引中找到，请刷新或选择其他版本。");
         }
         UpdateBedrockFavoriteButtons();
     }

@@ -27,7 +27,6 @@ public partial class HomePage : UserControl
     private bool _simplifiedToggleInitializing;
     private Action? _onLanguageChanged;
     private bool _previewToggleSyncing;
-    private ExperimentalPreviewWindow? _previewWindow;
 
     public HomePage(MainWindow owner)
     {
@@ -62,6 +61,8 @@ public partial class HomePage : UserControl
             RefreshContextHint();
             LocalizationService.LanguageChanged -= _onLanguageChanged;
             LocalizationService.LanguageChanged += _onLanguageChanged;
+            LocalizationService.OnlineBetaProgressChanged -= _onLanguageChanged;
+            LocalizationService.OnlineBetaProgressChanged += _onLanguageChanged;
             _owner.NativePreviewStateChanged -= SyncNativePreview;
             _owner.NativePreviewStateChanged += SyncNativePreview;
             SyncNativePreview();
@@ -70,6 +71,7 @@ public partial class HomePage : UserControl
         Unloaded += (_, _) =>
         {
             LocalizationService.LanguageChanged -= _onLanguageChanged;
+            LocalizationService.OnlineBetaProgressChanged -= _onLanguageChanged;
             _owner.NativePreviewStateChanged -= SyncNativePreview;
             _previewCardsTimer.Stop();
         };
@@ -85,8 +87,8 @@ public partial class HomePage : UserControl
         HomeContextHint.Visibility = needsSelection ? Visibility.Visible : Visibility.Collapsed;
         if (needsSelection)
             HomeContextHintText.Text = cfg.Folders.Count == 0
-                ? "还没有配置游戏目录。可以先选择现有目录，或到下载中心安装游戏。"
-                : "还没有选择要玩的实例。选择后，首页的启动入口会使用该实例。";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_c9915abeb12777f1", "还没有配置游戏目录。可以先选择现有目录，或到下载中心安装游戏。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_748b82345bb7a77f", "还没有选择要玩的实例。选择后，首页的启动入口会使用该实例。");
     }
 
     private void HomeContextHint_Click(object sender, RoutedEventArgs e) => _owner.NavigateToVersions();
@@ -151,6 +153,14 @@ public partial class HomePage : UserControl
             l => l.Code == LocalizationService.CurrentLanguageCode);
         var name = current?.NativeName ?? LocalizationService.CurrentLanguageCode;
         LanguageEntryButtonText.Text = template.Replace("*", name);
+        if (LocalizationService.IsOnlineBeta(LocalizationService.CurrentLanguageCode))
+        {
+            var consented = LocalizationService.CanRequestOnlineBeta(
+                LocalizationService.CurrentLanguageCode, _owner.ConfigService.Config.BetaOnlineTranslationConsentCode);
+            LanguageEntryButtonText.Text += consented
+                ? $" · 测试版 {LocalizationService.OnlineBetaCompleted}/{LocalizationService.OnlineBetaTotal}"
+                : " · 测试版（需在语言列表中确认联网翻译协议）";
+        }
         LanguageEntryButtonText.ToolTip = LanguageEntryButtonText.Text;
     }
 
@@ -254,7 +264,7 @@ public partial class HomePage : UserControl
 
     private void UpdateModeToggleText()
     {
-        ModeToggleText.Text = ModeToggle.IsChecked == true ? "高级模式" : "普通模式";
+        ModeToggleText.Text = ModeToggle.IsChecked == true ? XCL2.App.Services.Loc.T("Str_Home_Toggle_ExpertMode", "高级模式") : XCL2.App.Services.Loc.T("Str_Home_Toggle_NormalMode", "普通模式");
     }
 
     /// <summary>
@@ -274,7 +284,7 @@ public partial class HomePage : UserControl
     private void UpdateDarkModeToggleText()
     {
         var isDark = DarkModeToggle.IsChecked == true;
-        DarkModeToggleText.Text = isDark ? "深色模式" : "浅色模式";
+        DarkModeToggleText.Text = isDark ? XCL2.App.Services.Loc.T("Str_Home_Toggle_DarkMode", "深色模式") : XCL2.App.Services.Loc.T("Str_Home_Toggle_LightMode", "浅色模式");
         DarkModeToggleIcon.Text = isDark ? "\uD83C\uDF19" : "\u2600"; // 🌙 / ☀
     }
 
@@ -301,7 +311,7 @@ public partial class HomePage : UserControl
 
     private void UpdateAutoThemeCycleToggleText()
     {
-        AutoThemeCycleToggleText.Text = AutoThemeCycleToggle.IsChecked == true ? "自动循环：已开启" : "自动循环";
+        AutoThemeCycleToggleText.Text = AutoThemeCycleToggle.IsChecked == true ? XCL2.App.Services.Loc.T("Str_Home_Toggle_AutoCycleOn", "自动循环：已开启") : XCL2.App.Services.Loc.T("Str_Home_Toggle_AutoCycle", "自动循环");
     }
 
     /// <summary>
@@ -336,7 +346,7 @@ public partial class HomePage : UserControl
 
     private void UpdateFollowSystemThemeToggleText()
     {
-        FollowSystemThemeToggleText.Text = FollowSystemThemeToggle.IsChecked == true ? "跟随系统：已开启" : "跟随系统";
+        FollowSystemThemeToggleText.Text = FollowSystemThemeToggle.IsChecked == true ? XCL2.App.Services.Loc.T("Str_Legacy_a2cb2f265a67ed1e", "跟随系统：已开启") : XCL2.App.Services.Loc.T("Str_Legacy_5a2028a8e9881939", "跟随系统");
     }
 
     /// <summary>
@@ -381,7 +391,7 @@ public partial class HomePage : UserControl
 
     private void UpdateGuestModeToggleText()
     {
-        GuestModeToggleText.Text = GuestModeToggle.IsChecked == true ? "访客模式：已开启" : "访客模式";
+        GuestModeToggleText.Text = GuestModeToggle.IsChecked == true ? XCL2.App.Services.Loc.T("Str_Home_Toggle_GuestModeOn", "访客模式：已开启") : XCL2.App.Services.Loc.T("Str_Home_Toggle_GuestMode", "访客模式");
     }
 
     private void GuestModeToggle_Changed(object sender, RoutedEventArgs e)
@@ -420,11 +430,11 @@ public partial class HomePage : UserControl
         _previewToggleSyncing = true;
         try
         {
-            PreviewToggle.IsChecked = _previewWindow != null || _owner.IsNativePreviewOpen;
+            PreviewToggle.IsChecked = _owner.IsNativePreviewOpen;
             PreviewToggle.IsEnabled = true;
             PreviewToggle.ToolTip = PreviewToggle.IsChecked == true
-                ? "关闭新界面预览，恢复原界面；现有页面与功能继续可用"
-                : "切换完整启动器为 WinUI 3 风格，使用自绘标题栏；所有页面继续使用现有功能";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_b9e397b065a80fc9", "关闭新界面预览，恢复原界面；现有页面与功能继续可用")
+                : XCL2.App.Services.Loc.T("Str_Legacy_83acdcb2ea89a637", "切换完整启动器为 WinUI 3 风格，使用自绘标题栏；所有页面继续使用现有功能");
         }
         finally { _previewToggleSyncing = false; }
         ApplyPreviewHomeStyles();
@@ -437,14 +447,6 @@ public partial class HomePage : UserControl
     {
         if (_previewToggleSyncing) return;
 
-        // 进入新界面预览前必须依次同意两个提示；任意一个选「返回并取消」都不能进入。
-        if (!MessageBoxDialog.ShowAgreeOrBack("这可能是实验性功能，可能导致不稳定。", "新界面预览（1/2）")
-            || !MessageBoxDialog.ShowAgreeOrBack("当前实验性的新界面预览打开后会增高内存占用，建议不要使用。", "新界面预览（2/2）"))
-        {
-            SyncNativePreview(); // 把开关恢复为未开启
-            return;
-        }
-
         _owner.OpenWinUiPreview();
         // 以窗口实际完成的切换状态为准；失败时不会留下亮着的按钮。
         SyncNativePreview();
@@ -454,14 +456,6 @@ public partial class HomePage : UserControl
     {
         if (_previewToggleSyncing) return;
 
-        if (_previewWindow != null)
-        {
-            var host = _previewWindow;
-            _previewWindow = null;
-            host.Close();
-            SyncNativePreview();
-            return;
-        }
         _owner.CloseNativePreview();
         SyncNativePreview();
     }
@@ -471,16 +465,6 @@ public partial class HomePage : UserControl
     /// </summary>
     public void MarkAsMainWindowPreviewSession()
     {
-        SyncNativePreview();
-    }
-
-    /// <summary>
-    /// 兼容旧嵌入窗口；按钮仍可取消，正常主窗口路径不创建嵌入窗口。
-    /// </summary>
-    public void ConfigureAsEmbeddedPreview(ExperimentalPreviewWindow host)
-    {
-        _previewWindow = host;
-        host.Closed += (_, _) => { if (ReferenceEquals(_previewWindow, host)) _previewWindow = null; SyncNativePreview(); };
         SyncNativePreview();
     }
 

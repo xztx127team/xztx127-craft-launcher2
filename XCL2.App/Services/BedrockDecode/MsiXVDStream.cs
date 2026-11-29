@@ -40,7 +40,7 @@ public class MsiXVDStream : IDisposable
 	{
 		if (!File.Exists(fileUri))
 			throw new FileNotFoundException("Can't found the file");
-		XvdFileStream = File.Open(fileUri, FileMode.Open, FileAccess.ReadWrite);
+		XvdFileStream = File.Open(fileUri, FileMode.Open, FileAccess.Read, FileShare.Read);
 		Reader = new BinaryReader(XvdFileStream);
 	}
 	public void Parse()
@@ -215,7 +215,7 @@ public class MsiXVDStream : IDisposable
 
 		return hashTreePageCount;
 	}
-	public async Task ExtractTaskAsync(string output,MsiXVDDecoder decoder,Progress<DecompressProgress>? progress,CancellationToken cts = default)
+	public async Task ExtractTaskAsync(string output,MsiXVDDecoder? decoder,Progress<DecompressProgress>? progress,CancellationToken cts = default)
 	{
 		await Task.Run((() =>
 		{
@@ -228,10 +228,7 @@ public class MsiXVDStream : IDisposable
 			for (int i = 0; i < extractableRegionList.Length; i++)
 			{
 				var region = extractableRegionList[i];
-				if (cts.IsCancellationRequested)
-				{
-					return;
-				}
+				cts.ThrowIfCancellationRequested();
 				ExtractPart(
 					progress,
 					output,
@@ -258,7 +255,7 @@ public class MsiXVDStream : IDisposable
 	private void ExtractPart(
 	IProgress<DecompressProgress>? progressTask,
 	string outputDirectory,
-	 MsiXVDDecoder decryptor,
+	 MsiXVDDecoder? decryptor,
 	uint headerId,
 	ulong regionStartOffset,
 	ulong regionLength,
@@ -292,19 +289,16 @@ public class MsiXVDStream : IDisposable
 
 		while (Segments.Length > currentSegmentIndex && totalPageCount > processedPageCount)
 		{
-			if (cts.IsCancellationRequested)
-			{
-				return;
-			}
+			cts.ThrowIfCancellationRequested();
 			var segmentFileSize = Segments[currentSegmentIndex].FileSize;
 			var segmentFilePath = _segmentPaths[currentSegmentIndex];
 
-			var outputFilePath = Path.Join(outputDirectory, segmentFilePath);
+			var outputFilePath = XCL2.App.Services.ArchiveImportSafety.Resolve(outputDirectory, segmentFilePath);
 			var outputFileDirectory = Path.GetDirectoryName(outputFilePath);
 			if (outputFileDirectory != null)
 				Directory.CreateDirectory(outputFileDirectory);
 
-			using var outputFileStream = File.OpenWrite(outputFilePath);
+			using var outputFileStream = new FileStream(outputFilePath, FileMode.Create, FileAccess.Write, FileShare.None);
 
 			var remainingSegmentSize = segmentFileSize;
 
@@ -360,7 +354,7 @@ public class MsiXVDStream : IDisposable
 
 				if (shouldDecrypt)
 				{
-					decryptor.Decrypt(currentPageData, currentPageData, tweakInitializationVector);
+					decryptor!.Decrypt(currentPageData, currentPageData, tweakInitializationVector);
 				}
 
 				outputFileStream.Write(currentPageData[..currentChunkSize]);
@@ -389,7 +383,7 @@ public class MsiXVDStream : IDisposable
 
 	public void Dispose()
 	{
+		Reader.Dispose();
 		XvdFileStream.Dispose();
-		GC.Collect();
 	}
 }

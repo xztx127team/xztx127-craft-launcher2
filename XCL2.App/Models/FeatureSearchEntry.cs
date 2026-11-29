@@ -11,6 +11,7 @@ public sealed record FeatureSearchEntry(
     int? TabIndex = null,
     string? ResourceKey = null)
 {
+    public string[]? KeywordResourceKeys { get; init; }
     public string PageTitle { get; init; } = "";
     public string SectionTitle { get; init; } = "";
     public string? SectionResourceKey { get; init; }

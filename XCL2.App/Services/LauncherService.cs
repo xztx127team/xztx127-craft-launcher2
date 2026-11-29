@@ -9,7 +9,7 @@ namespace XCL2.App.Services;
 
 /// <summary>
 /// 负责根据版本 json、账户信息、Java 路径拼装启动参数并启动游戏进程，
-/// 同时支持离线账户的安全 .bat 导出；认证账户只导出提示，不持久化登录凭据。
+/// 同时支持完整启动脚本导出，自动脚本只在实际创建游戏会话后保存。
 /// </summary>
 /// <summary>
 /// 启动时发现依赖库文件缺失（常见于远古版本如 1.8 及更早）时抛出，携带结构化的
@@ -35,6 +35,46 @@ public partial class LauncherService
     {
         public string MinecraftDir { get; set; } = "";
         public string VersionId { get; set; } = "";
+        public GameProcessMode ProcessMode { get; set; } = GameProcessMode.Detached;
+        public InstanceDirectoryLayout? DirectoryLayout { get; set; }
+        public string? AutoJoinWorldName { get; set; }
+        internal string? QuickPlayLogPath { get; set; }
+        // One launch only: an explicit choice to use existing files, independent of report writes.
+        private string? _forceLaunchReportPath, _forceLaunchDirectory, _forceLaunchVersion;
+        private bool _continueWithCurrentFiles;
+        internal void AllowCurrentFilesForThisLaunch()
+        {
+            _continueWithCurrentFiles = true;
+            _forceLaunchDirectory = Path.GetFullPath(MinecraftDir).TrimEnd(Path.DirectorySeparatorChar);
+            _forceLaunchVersion = VersionId;
+        }
+        internal void ClearCurrentFilesAllowance()
+        {
+            _continueWithCurrentFiles = false;
+            _forceLaunchReportPath = _forceLaunchDirectory = _forceLaunchVersion = null;
+        }
+        internal string? ForceLaunchReportPath
+        {
+            get => _forceLaunchReportPath;
+            set
+            {
+                _forceLaunchReportPath = value;
+                if (value != null || !_continueWithCurrentFiles)
+                {
+                    _forceLaunchDirectory = value == null ? null : Path.GetFullPath(MinecraftDir).TrimEnd(Path.DirectorySeparatorChar);
+                    _forceLaunchVersion = value == null ? null : VersionId;
+                }
+            }
+        }
+        internal string? ResolvedAssetsRoot { get; set; }
+        internal CancellationToken LaunchCancellationToken { get; set; }
+        internal bool LaunchInspectionPrepared { get; set; }
+        internal bool UseExpandedFileCheck { get; set; }
+        internal VersionDetail? ReferenceLaunchMetadata { get; set; }
+        internal bool AllowMissingDependencies => (_continueWithCurrentFiles || !string.IsNullOrWhiteSpace(_forceLaunchReportPath))
+            && string.Equals(_forceLaunchVersion, VersionId, StringComparison.Ordinal)
+            && string.Equals(_forceLaunchDirectory, Path.GetFullPath(MinecraftDir).TrimEnd(Path.DirectorySeparatorChar),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         public string JavaPath { get; set; } = "";
         public Account Account { get; set; } = new();
         public int MinMemoryMb { get; set; } = 1024;
@@ -71,10 +111,29 @@ public partial class LauncherService
 
         /// <summary>
         /// 实例级“游戏内图形 API”偏好：game=游戏自主设置，opengl=强制 OpenGL，vulkan=强制 Vulkan。
-        /// UI 仅对 Minecraft 26.1+ 暴露；该值只作用于 Minecraft 游戏进程自己的
+        /// 原版 Vulkan 从 Minecraft 26.2 起提供；该值只作用于 Minecraft 游戏进程自己的
         /// options.txt / 启动参数，不会改变启动器 WPF 界面的渲染后端。
         /// </summary>
         public string? GraphicsApiPreference { get; set; }
+        internal bool GraphicsPreflightCompleted { get; set; }
+        internal SoftwareOpenGlRuntime? SoftwareRenderer { get; set; }
+
+        internal LaunchOptions SnapshotForGraphicsRetry()
+        {
+            var copy = (LaunchOptions)MemberwiseClone();
+            // Resolve credentials and skin authentication again when the user chooses to retry.
+            copy.Account = new Account { Id = Account.Id, IsGuest = Account.IsGuest };
+            copy.SkinJvmArgs = null;
+            copy.ClearCurrentFilesAllowance();
+            copy.LaunchCancellationToken = default;
+            copy.LaunchInspectionPrepared = false;
+            copy.ReferenceLaunchMetadata = null;
+            copy.ResolvedAssetsRoot = null;
+            copy.PreparedPluginIdentity = null;
+            copy.PreparedPluginLaunch = null;
+            copy.GraphicsPreflightCompleted = false;
+            return copy;
+        }
 
         /// <summary>
         /// 用户自定义 JVM 启动参数（原始字符串，未切分），仅高手模式下由 UI 传入非空值。
@@ -118,7 +177,7 @@ public partial class LauncherService
         internal string? PreparedPluginIdentity { get; set; }
     }
 
-    public static int? GetRequiredJavaMajorVersion(string minecraftDir, string versionId, bool isolateVersion = true)
+    public static int? GetRequiredJavaMajorVersion(string minecraftDir, string versionId, bool isolateVersion = true, string? physicalModsDirectory = null)
     {
         int? fromVersionJson = null;
         int? metadataFallback = null;
@@ -152,7 +211,7 @@ public partial class LauncherService
         int? fromMods = null;
         try
         {
-            fromMods = GetMaxRequiredJavaMajorFromMods(minecraftDir, versionId, isolateVersion);
+            fromMods = GetMaxRequiredJavaMajorFromMods(minecraftDir, versionId, isolateVersion, physicalModsDirectory);
         }
         catch (Exception ex)
         {
@@ -172,84 +231,53 @@ public partial class LauncherService
     public List<string> CheckMissingLibraries(string minecraftDir, string versionId)
         => CheckMissingLibraries(minecraftDir, versionId, null);
 
-    public List<string> CheckMissingLibraries(string minecraftDir, string versionId, string? architecture)
+    public List<string> CheckMissingLibraries(string minecraftDir, string versionId, string? architecture,
+        ICollection<string>? inspectedPaths = null, CancellationToken cancellationToken = default,
+        ICollection<string>? inspectionWarnings = null, bool strict = false)
     {
-        var missing = new List<string>();
-        var versionDir = ResourceDownloadPath.ResolveChild(Path.Combine(minecraftDir, "versions"), versionId);
-        var versionJsonPath = ResolveVersionFile(versionDir, versionId, "json");
-        if (versionJsonPath == null)
-        {
-            // 版本 json 本身都找不到，这已经不是"缺依赖库"能描述的问题了，交给
-            // BuildArguments 里已有的、措辞更明确的 InvalidOperationException 去处理，
-            // 这里不重复报错，避免同一个问题被以两种不同的方式提示两次。
-            return missing;
-        }
-
         var inheritance = VersionInheritanceResolver.Load(minecraftDir, versionId, FolderService.ResolveVersionJson, architecture);
-        var detail = inheritance.Effective;
-
-        var librariesDir = Path.Combine(minecraftDir, "libraries");
-        var clientJarDir = inheritance.ClientLayer.Directory;
-        var nativesDir = NativeDirectoryPolicy.Resolve(clientJarDir, architecture);
-        ArchiveImportSafety.CheckLinks(nativesDir);
-        var hasClassifierNativesEntry = false;
-
-        void Scan(VersionDetail d)
+        var paths = new VersionDependencyPaths(minecraftDir, inheritance, architecture, cancellationToken);
+        var missing = new List<string>();
+        foreach (var lib in inheritance.Effective.Libraries.Where(l => l.IsApplicableToCurrentOs(architecture)))
         {
-            foreach (var lib in d.Libraries.Where(l => l.IsApplicableToCurrentOs(architecture)))
+            if (lib.Downloads?.Artifact == null && lib.Natives is { Count: > 0 }) continue;
+            var file = paths.ResolveLibrary(lib, strict: strict);
+            foreach (var candidate in file.Candidates) inspectedPaths?.Add($"库 {lib.Name}: {candidate}");
+            inspectedPaths?.Add($"选定库 {lib.Name}: {file.Path}（{(file.IsValid ? strict ? "严格校验通过" : "现有文件可用" : file.Problem)}）");
+            if (file.IsUnverified) inspectionWarnings?.Add($"{lib.Name}: {file.Problem}");
+            else if (!file.IsValid) missing.Add($"{lib.Name}: {file.Problem}（路径: {file.Path}；已检查 {file.Candidates.Count} 个候选）");
+        }
+        var logging = LauncherLoggingPolicy.ResolveForLaunch(inheritance.Effective, out var loggingWarning);
+        if (loggingWarning != null) inspectionWarnings?.Add(loggingWarning);
+        if (logging != null)
+        {
+            var loggingPath = paths.ResolveLogging(logging, strict);
+            inspectedPaths?.Add("日志安全配置: " + loggingPath);
+            try
             {
-                // 跟 BuildArguments.AddLibs 里的判断保持一致：纯 classifier-natives 条目
-                // 不进 classpath，但需要单独确认它对应的 dll 确实已经解压出来了。
-                if (lib.Downloads?.Artifact == null && lib.Natives != null && lib.Natives.Count > 0)
+                if (!LauncherLoggingPolicy.IsVerified(loggingPath, logging) && !LauncherLoggingPolicy.HasBundledConfiguration(logging))
                 {
-                    hasClassifierNativesEntry = true;
-                    continue;
-                }
-
-                string? relativePath = null;
-                if (lib.Downloads?.Artifact is { } art && !string.IsNullOrEmpty(art.Path))
-                    relativePath = art.Path;
-                else if (!string.IsNullOrEmpty(lib.Url))
-                    relativePath = lib.GetMavenPath();
-
-                if (string.IsNullOrEmpty(relativePath)) continue;
-
-                var p = ArchiveImportSafety.Resolve(librariesDir, relativePath);
-                if (!File.Exists(p))
-                {
-                    missing.Add($"{lib.Name} (期望路径: {p})");
-                }
-                else
-                {
-                    // 同 DownloadService.VerifySha1 的修复动机："文件存在"不等于"文件完整"——
-                    // 0 字节的库 jar（下载中断/磁盘写满留下的半成品）之前完全没人检查，
-                    // 直接被当成"已安装"放行，直到 Java 进程真正加载该 jar 才崩溃
-                    // （比如 lwjgl 的 jar 是空文件，报 NoClassDefFoundError: org/lwjgl/...）。
-                    // 这里补上启动前的最后一道防线：哪怕文件"存在"，0 字节也判定为缺失，
-                    // 让下面的"自动补全"提示能覆盖到这种情况，而不是放任它一路崩到 Java 里。
-                    try
-                    {
-                        if (new FileInfo(p).Length == 0)
-                            missing.Add($"{lib.Name} (文件已损坏/大小为 0，路径: {p})");
-                    }
-                    catch { /* 拿不到文件大小就不额外判定，交给后面真正启动时的检测兜底 */ }
+                    if (!strict && IsNonEmptyFile(loggingPath)) inspectionWarnings?.Add("日志配置文件存在，摘要未验证；继续使用现有文件。");
+                    else missing.Add("Log4j 日志配置文件缺失或校验失败");
                 }
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { inspectionWarnings?.Add("日志配置未能读取，不代表缺失：" + ex.Message); }
         }
-        Scan(detail);
-        var logging = LauncherLoggingPolicy.Resolve(detail);
-        if (logging != null && !LauncherLoggingPolicy.IsVerified(LauncherLoggingPolicy.PathFor(minecraftDir, logging), logging))
-            missing.Add("Log4j 日志安全配置缺失或校验失败，请自动补全依赖。");
-
-        if (hasClassifierNativesEntry)
+        var natives = paths.ResolveNatives(strict);
+        foreach (var candidate in paths.NativeRoots) inspectedPaths?.Add("本机库候选: " + candidate);
+        inspectedPaths?.Add("选定本机库: " + natives);
+        if (paths.NativeInspection is { } nativeInspection)
         {
-            var hasAnyExtractedNative = NativeDirectoryPolicy.HasCompatibleDll(nativesDir, architecture);
-            if (!hasAnyExtractedNative)
+            missing.AddRange(nativeInspection.MissingDependencies);
+            foreach (var warning in nativeInspection.UnverifiedDependencies)
             {
-                missing.Add($"natives 运行库(lwjgl/openal 等 .dll 文件，目录: {nativesDir})");
+                inspectedPaths?.Add("本机库完整性未验证: " + warning);
+                inspectionWarnings?.Add("本机库完整性未验证: " + warning);
             }
+            inspectedPaths?.Add($"本机库分类器：已核对 {nativeInspection.ComparedNativeClassifiers}；摘要校验通过 {nativeInspection.VerifiedNativeClassifiers}");
         }
-
+        foreach (var error in paths.SearchErrors) { inspectedPaths?.Add(error); inspectionWarnings?.Add(error); }
         return missing;
     }
 
@@ -261,10 +289,10 @@ public partial class LauncherService
     /// 关闭时是 .minecraft 根目录下的 mods（这里传入的 isolateVersion 需要和实际启动时
     /// 使用的隔离设置保持一致，否则会扫到错误的 mods 目录）。
     /// </summary>
-    private static int? GetMaxRequiredJavaMajorFromMods(string minecraftDir, string versionId, bool isolateVersion)
+    private static int? GetMaxRequiredJavaMajorFromMods(string minecraftDir, string versionId, bool isolateVersion, string? physicalModsDirectory = null)
     {
         var gameDir = isolateVersion ? ResourceDownloadPath.ResolveChild(Path.Combine(minecraftDir, "versions"), versionId) : minecraftDir;
-        var modsDir = Path.Combine(gameDir, "mods");
+        var modsDir = physicalModsDirectory ?? Path.Combine(gameDir, "mods");
         if (!Directory.Exists(modsDir)) return null;
 
         int? max = null;
@@ -347,53 +375,135 @@ public partial class LauncherService
     /// <summary>启动游戏，返回封装了进程 + 实时输出缓冲的 GameProcessInfo，供进程管理/日志面板使用。</summary>
     public GameProcessInfo Launch(LaunchOptions opts)
     {
-        using var lease = ComponentsOperationLock.AcquireForLaunch(opts.MinecraftDir, opts.VersionId);
-        var settings = InstanceConfigService.TryLoad(Path.Combine(opts.MinecraftDir, "versions", opts.VersionId));
-        if (settings?.OptimizeMemoryBeforeLaunch == true)
+        try
         {
-            try { LauncherLogService.AppendLine("[启动前内存优化] " + WorkingSetOptimizationService.Run().Summary); }
-            catch (Exception ex) { ErrorPresenter.LogFallback("启动前内存优化失败", ex); }
+            opts.LaunchCancellationToken.ThrowIfCancellationRequested();
+            opts.JavaPath = JavaEnvironmentPaths.ResolveExecutable(opts.JavaPath)
+                ?? throw new FileNotFoundException("所选 Java 程序已移走，请在 Java 设置中重新选择。", opts.JavaPath);
+            TouchUseTerms.DemandForLaunch(opts.UseTouchMode);
+            GraphicsEnvironmentService.PrepareLaunch(opts);
+            opts.LaunchCancellationToken.ThrowIfCancellationRequested();
+            opts.GraphicsPreflightCompleted = false;
+            using var lease = ComponentsOperationLock.AcquireForLaunch(opts.MinecraftDir, opts.VersionId);
+            var settings = InstanceConfigService.TryLoad(Path.Combine(opts.MinecraftDir, "versions", opts.VersionId));
+            if (settings?.OptimizeMemoryBeforeLaunch == true)
+            {
+                try { LauncherLogService.AppendLine("[启动前内存优化] " + WorkingSetOptimizationService.Run().Summary); }
+                catch (Exception ex) { ErrorPresenter.LogFallback("启动前内存优化失败", ex); }
+            }
+            var embeddedBefore = InProcessJvmService.ActiveSession;
+            GameProcessInfo info;
+            try
+            {
+                // Legacy replacement backends can create their own process without using our
+                // arguments or environment. A software retry specifically requests our Mesa JVM.
+                // The normal launch-plan permission, argument and cancellation hooks still run.
+                info = opts.SoftwareRenderer != null ? LaunchBuiltIn(opts) :
+                    Plugins.PluginRuntimeRegistry.Launch(opts, () => LaunchBuiltIn(opts))
+                        ?? throw new InvalidOperationException("启动内核没有返回游戏进程。");
+            }
+            catch
+            {
+                // A legacy interceptor may throw after next() has already created the JVM.
+                // The backend still exposes it to process/exit UI, and its lease must survive.
+                var orphaned = InProcessJvmService.ActiveSession;
+                if (orphaned != null && !ReferenceEquals(orphaned, embeddedBefore))
+                    lease.TransferToLifetime(orphaned.ExitTask);
+                throw;
+            }
+            var activeEmbedded = InProcessJvmService.ActiveSession;
+            lease.TransferToLifetime(activeEmbedded != null && !ReferenceEquals(activeEmbedded, embeddedBefore)
+                && !ReferenceEquals(activeEmbedded, info) ? Task.WhenAll(info.ExitTask, activeEmbedded.ExitTask) : info.ExitTask);
+            return info;
         }
-        var info = Plugins.PluginRuntimeRegistry.Launch(opts, () => LaunchBuiltIn(opts))
-            ?? throw new InvalidOperationException("启动内核没有返回游戏进程。");
-        // Keep the selected profile and every inherited client locked even before its first
-        // window appears. Shared leases preserve the existing ability to launch multiple games.
-        lease.TransferTo(info.Process);
-        return info;
+        finally
+        {
+            // A retry/reused options object must receive a new explicit authorization.
+            opts.ClearCurrentFilesAllowance(); opts.ResolvedAssetsRoot = null;
+            opts.PreparedPluginLaunch = null; opts.PreparedPluginIdentity = null;
+            opts.GraphicsPreflightCompleted = false;
+        }
     }
 
     /// <summary>内置 Java 启动内核。公开 Launch 先经过旧版插件中间件链；next() 最终落到这里。</summary>
     private GameProcessInfo LaunchBuiltIn(LaunchOptions opts)
     {
+        opts.LaunchCancellationToken.ThrowIfCancellationRequested();
         DemandPreparedLaunch(opts);
+        TouchUseTerms.DemandForLaunch(opts.UseTouchMode);
         var (mainClass, args) = BuildArguments(opts); // 内部会设置 opts.EffectiveGameDir
+        opts.LaunchCancellationToken.ThrowIfCancellationRequested();
         args = ApplyPluginLaunchPlan(opts, args);
+        opts.SoftwareRenderer?.Apply(args);
+        // Interceptors may change ordinary autojoin arguments. A migration test must remain
+        // pinned to its fresh test world, even after those callbacks have run.
+        if (!string.IsNullOrWhiteSpace(opts.QuickPlayLogPath))
+        {
+            var architecture = JavaExecutableArchitecture.TryReadArchitecture(opts.JavaPath) ?? LaunchArgumentRulePolicy.CurrentArchitecture;
+            var metadata = VersionInheritanceResolver.Load(opts.MinecraftDir, opts.VersionId, FolderService.ResolveVersionJson, architecture).Effective;
+            QuickPlayWorldPolicy.Apply(args, metadata, opts.AutoJoinWorldName, opts.QuickPlayLogPath,
+                opts.DirectoryLayout?.DirectoryFor("saves") ?? Path.Combine(opts.EffectiveGameDir, "saves"), null, architecture);
+        }
+        if (opts.ProcessMode == GameProcessMode.InProcessJvm)
+        {
+            if (!string.IsNullOrWhiteSpace(opts.PreLaunchCommand))
+                throw new NotSupportedException("进程内 JVM 不支持启动前命令。请清空该命令，或使用默认的独立进程模式。");
+            if (opts.PreparedPluginLaunch?.Plan.EnvironmentVariables.Count > 0)
+                throw new NotSupportedException("插件要求独立的游戏环境变量，进程内 JVM 无法隔离这些变量，请使用独立进程模式。");
+            bool? embeddedOriginalTouch = opts.UseTouchMode ? TouchVersionPolicy.Resolve(opts.MinecraftDir, opts.VersionId) : null;
+            if (opts.UseTouchMode && embeddedOriginalTouch == false)
+                throw new NotSupportedException("此版本需要旧版触屏进程兼容层；请使用独立进程模式，或关闭触屏模式后启动。");
+            if (opts.UseTouchMode) GlfwTouchLaunchCompatibility.RestorePreviousOverride(opts.EffectiveGameDir);
+            LauncherLogService.AppendLine("[进程内 JVM] GPU 与原生环境由启动器宿主决定，不能应用独立 java.exe 的 GPU 首选项。");
+            var embedded = InProcessJvmService.Start(opts.JavaPath, opts.VersionId, opts.Account.DisplayLabel, opts.EffectiveGameDir, args, opts.LaunchCancellationToken);
+            embedded.AllowsCustomWindowTitle = true;
+            GameProcessPriorityService.ReportEmbeddedSkip();
+            embedded.UseOriginalTouchInput = embeddedOriginalTouch;
+            embedded.TouchModeRequestedAtLaunch = opts.UseTouchMode;
+            embedded.TouchModeEnabled = opts.UseTouchMode;
+            TrySaveLaunchedScript(opts, args);
+            Plugins.PluginHostBridge.Current?.WatchGame(embedded, opts.MinecraftDir);
+            return embedded;
+        }
+        if (opts.ProcessMode != GameProcessMode.Detached)
+            throw new NotSupportedException("未知的游戏进程模式，请在设置中重新选择独立进程。");
 
-        
         if (!string.IsNullOrWhiteSpace(opts.PreLaunchCommand))
         {
             try
             {
-                var preLaunchPsi = new ProcessStartInfo
+                opts.LaunchCancellationToken.ThrowIfCancellationRequested();
+                var preLaunchPsi = WindowsCommandLaunch.UserCommand(opts.PreLaunchCommand,
+                    Directory.Exists(opts.EffectiveGameDir) ? opts.EffectiveGameDir : opts.MinecraftDir);
+                // A user script may be writing a backup. Cancellation stops launching the
+                // game, but does not tear down that script midway through a file write.
+                // Retain a separate instance lease until its actual process exits.
+                using var scriptLease = ComponentsOperationLock.AcquireForLaunch(opts.MinecraftDir, opts.VersionId);
+                var preProcess = Process.Start(preLaunchPsi);
+                if (preProcess != null)
                 {
-                    FileName = "cmd.exe",
-                    Arguments = $"/c {opts.PreLaunchCommand}",
-                    WorkingDirectory = Directory.Exists(opts.EffectiveGameDir) ? opts.EffectiveGameDir : opts.MinecraftDir,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                using var preProcess = Process.Start(preLaunchPsi);
-                preProcess?.WaitForExit(10_000); // 最多等 10 秒，避免一个卡住的脚本把启动流程无限期挂起
+                    var scriptExit = preProcess.WaitForExitAsync();
+                    scriptLease.TransferToLifetime(scriptExit);
+                    try { scriptExit.WaitAsync(TimeSpan.FromSeconds(10), opts.LaunchCancellationToken).GetAwaiter().GetResult(); }
+                    catch (TimeoutException) { /* Preserve the existing ten-second launch wait limit. */ }
+                    finally
+                    {
+                        _ = scriptExit.ContinueWith(_ => preProcess.Dispose(), CancellationToken.None,
+                            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    }
+                }
             }
+            catch (OperationCanceledException) when (opts.LaunchCancellationToken.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 ErrorPresenter.LogTechnicalDetail($"[启动前执行命令失败] 命令：{opts.PreLaunchCommand}\n{ex}");
             }
         }
 
+        opts.LaunchCancellationToken.ThrowIfCancellationRequested();
         var psi = new ProcessStartInfo
         {
-            FileName = opts.JavaPath,
+            FileName = Path.GetFullPath(opts.JavaPath),
             WorkingDirectory = opts.EffectiveGameDir,
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -405,11 +515,19 @@ public partial class LauncherService
         foreach (var a in args) psi.ArgumentList.Add(a);
         if (opts.PreparedPluginLaunch != null)
             foreach (var variable in opts.PreparedPluginLaunch.Plan.EnvironmentVariables) psi.Environment[variable.Key] = variable.Value;
+        // Mesa distributions keep companion DLLs beside opengl32.dll. Expose that
+        // selected directory only to this child, without changing global/system PATH.
+        GraphicsNativeLibraryPolicy.ApplyDependencySearchPath(psi.Environment, args);
 
         // GPU 首选项必须在 javaw.exe 创建之前设置。Windows 图形设置按可执行文件路径保存
         // GpuPreference；同时给子进程注入 SHIM_MCCOMPAT，兼容一部分 NVIDIA Optimus 机器。
         // 任何注册表/驱动兼容性异常都只记录日志，不得阻止 Minecraft 正常启动。
-        HighPerformanceGpuService.ApplyForLaunch(psi, opts.JavaPath, opts.UseHighPerformanceGpu);
+        if (opts.SoftwareRenderer != null)
+        {
+            psi.Environment["GALLIUM_DRIVER"] = "llvmpipe";
+            psi.Environment["LIBGL_ALWAYS_SOFTWARE"] = "true";
+        }
+        else HighPerformanceGpuService.ApplyForLaunch(psi, opts.JavaPath, opts.UseHighPerformanceGpu);
 
         bool? originalTouchInput = null;
         LegacyTouchOptions? legacyTouch = null;
@@ -423,51 +541,65 @@ public partial class LauncherService
 
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         if (legacyTouch != null) process.Exited += (_, _) => legacyTouch.Dispose();
-        try { process.Start(); } catch { legacyTouch?.Dispose(); throw; }
+        try
+        {
+            opts.LaunchCancellationToken.ThrowIfCancellationRequested();
+            if (!GameProcessPriorityService.StartMinecraft(process, ConfigService.Active?.Config.GameProcessPriority))
+                throw new InvalidOperationException("Java 没有创建新的游戏进程。");
+        }
+        catch { legacyTouch?.Dispose(); process.Dispose(); throw; }
         if (process.HasExited) legacyTouch?.Dispose();
         else if (legacyTouch != null)
             try { legacyTouch.Attach(process); } catch (Exception ex) { LauncherLogService.AppendLine("[旧版触屏] 记录进程恢复信息失败：" + ex.Message); }
 
         var info = new GameProcessInfo(process, opts.VersionId, opts.Account.DisplayLabel, opts.EffectiveGameDir)
         {
+            AllowsCustomWindowTitle = true,
             UseOriginalTouchInput = originalTouchInput,
             TouchModeRequestedAtLaunch = opts.UseTouchMode,
             TouchModeEnabled = opts.UseTouchMode
         };
         info.BeginReadOutput();
+        TrySaveLaunchedScript(opts, args, psi.Environment);
         Plugins.PluginHostBridge.Current?.WatchGame(info, opts.MinecraftDir);
         return info;
     }
 
-    /// <summary>默认不导出认证令牌，保留现有调用接口。</summary>
-    public string ExportLaunchScript(LaunchOptions opts) => ExportLaunchScript(opts, includeAccessToken: false);
+    /// <summary>预览参数后导出完整脚本；不检查/下载缺失文件，不执行插件、目录迁移或图形预检。</summary>
+    public string ExportLaunchScript(LaunchOptions opts) => ExportLaunchScriptTo(opts);
 
-    /// <summary>用户明确选择时，将当前游戏访问令牌写入独立的启动脚本；此选择不持久保存。</summary>
-    public string ExportLaunchScript(LaunchOptions opts, bool includeAccessToken)
+    // Compatibility overload: all exports now preserve the actual launch identity.
+    public string ExportLaunchScript(LaunchOptions opts, bool includeAccessToken) => ExportLaunchScriptTo(opts);
+
+    internal string ExportLaunchScriptTo(LaunchOptions opts, string? archiveDirectory = null)
     {
-        var versionDir = ResourceDownloadPath.ResolveChild(Path.Combine(opts.MinecraftDir, "versions"), opts.VersionId);
-        var defaultPath = InstanceConfigService.GetLaunchScriptPath(versionDir);
-        // This choice applies only to the current call. Automatic/default exports
-        // cannot enable it or overwrite the user's separately requested token script.
-        var path = includeAccessToken
-            ? Path.Combine(Path.GetDirectoryName(defaultPath)!, "launch-with-token.bat")
-            : defaultPath;
-        // Replace any previously exported session before validation/plugin callbacks can
-        // fail. Failed exports retain only this fixed, credential-free notice.
-        LaunchScriptExportPolicy.Write(path, LaunchScriptExportPolicy.ProtectedNotice());
-        if (opts.Account.Type != AccountType.Offline)
-        {
-            if (!includeAccessToken) return path;
-            if (string.IsNullOrWhiteSpace(opts.Account.MinecraftAccessToken))
-                throw new InvalidOperationException("当前账户没有可导出的游戏登录令牌，请先登录后再导出。");
-        }
+        var (_, args) = BuildArguments(opts, preview: true, allowIncomplete: true);
+        var script = LaunchScriptExportPolicy.Runnable(opts.JavaPath, opts.EffectiveGameDir, args, opts.UseHighPerformanceGpu,
+            preLaunchCommand: opts.PreLaunchCommand);
+        return LaunchScriptArchive.Save(opts.MinecraftDir, opts.VersionId, script, archiveDirectory);
+    }
 
-        DemandPreparedLaunch(opts);
-        var (_, args) = BuildArguments(opts);
-        args = ApplyPluginLaunchPlan(opts, args);
-        var script = LaunchScriptExportPolicy.Runnable(opts.JavaPath, opts.EffectiveGameDir, args, opts.UseHighPerformanceGpu);
-        LaunchScriptExportPolicy.Write(path, script);
-        return path;
+    private static void TrySaveLaunchedScript(LaunchOptions opts, IReadOnlyList<string> args,
+        IDictionary<string, string?>? processEnvironment = null)
+    {
+        try
+        {
+            // Persist only explicitly configured/added environment values, not the
+            // launcher's entire inherited environment. Arguments are the final actual ones.
+            var variables = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            if (opts.PreparedPluginLaunch != null)
+                foreach (var entry in opts.PreparedPluginLaunch.Plan.EnvironmentVariables) variables[entry.Key] = entry.Value;
+            if (processEnvironment != null && processEnvironment.TryGetValue("SHIM_MCCOMPAT", out var shim))
+                variables["SHIM_MCCOMPAT"] = shim;
+            var script = LaunchScriptExportPolicy.Runnable(opts.JavaPath, opts.EffectiveGameDir, args,
+                opts.UseHighPerformanceGpu, variables, opts.PreLaunchCommand);
+            var path = LaunchScriptArchive.Save(opts.MinecraftDir, opts.VersionId, script);
+            LauncherLogService.AppendLine("[启动脚本] 已保存本次完整参数，最多保留 15 个版本：" + path);
+        }
+        catch (Exception ex)
+        {
+            try { LauncherLogService.AppendLine("[启动脚本] 保存失败，游戏保持运行：" + ex.Message); } catch { }
+        }
     }
 
     private static void DeduplicateClasspathByMavenCoordinates(List<string> classpath, string librariesDir)
@@ -503,7 +635,7 @@ public partial class LauncherService
                         if (middle.StartsWith("-", StringComparison.Ordinal)) classifier = middle;
                     }
 
-                    keyByPath[p] = (group + ":" + artifact + ":" + classifier, version);
+                    keyByPath[p] = (group + ":" + artifact + ":" + classifier + Path.GetExtension(fileName), version);
                 }
             }
             catch
@@ -578,8 +710,9 @@ public partial class LauncherService
 
     private static string BuildDisplayVersion(string versionId, VersionDetail detail, VersionDetail? parent)
     {
-        var isModernClient = !string.IsNullOrEmpty(detail.ClientVersion) || !string.IsNullOrEmpty(parent?.ClientVersion);
-        return isModernClient ? versionId : $"{versionId} XCL2";
+        // --version is an identifier, used by old loaders to locate their client.
+        // Launcher branding already has its own JVM properties.
+        return versionId;
     }
 
     /// <summary>
@@ -587,45 +720,10 @@ public partial class LauncherService
     /// （例如 -Dfoo="some value with spaces"）。不能用简单的 string.Split(' ')，
     /// 否则带引号的参数会被错误地拆成多段。
     /// 规则：不在引号内的空白是分隔符；引号本身不保留在结果里；未闭合的引号视为解析失败
-    /// （抛异常，由调用方 catch 后忽略这段自定义参数，避免拼出语法错误的命令行）。
+    /// （抛出明确的格式异常，由启动流程报告）。反斜杠和转义双引号遵循 Windows 参数规则。
     /// </summary>
     internal static List<string> SplitArgsRespectingQuotes(string input)
-    {
-        var result = new List<string>();
-        var current = new System.Text.StringBuilder();
-        var inQuotes = false;
-        var hasContent = false;
-
-        foreach (var c in input)
-        {
-            if (c == '"')
-            {
-                inQuotes = !inQuotes;
-                hasContent = true;
-                continue;
-            }
-            if (char.IsWhiteSpace(c) && !inQuotes)
-            {
-                if (hasContent)
-                {
-                    result.Add(current.ToString());
-                    current.Clear();
-                    hasContent = false;
-                }
-                continue;
-            }
-            current.Append(c);
-            hasContent = true;
-        }
-
-        if (inQuotes)
-            throw new FormatException("自定义 JVM 参数里有未闭合的引号");
-
-        if (hasContent)
-            result.Add(current.ToString());
-
-        return result;
-    }
+        => WindowsArgumentCodec.Split(input);
 
     private static bool IsNonEmptyFile(string path)
     {
@@ -633,32 +731,39 @@ public partial class LauncherService
         catch { return false; }
     }
 
-    private (string mainClass, List<string> args) BuildArguments(LaunchOptions opts, bool preview = false)
+    private (string mainClass, List<string> args) BuildArguments(LaunchOptions opts, bool preview = false, bool allowIncomplete = false)
     {
+        var allowCurrentFiles = allowIncomplete || opts.AllowMissingDependencies;
         var versionDir = ResourceDownloadPath.ResolveChild(Path.Combine(opts.MinecraftDir, "versions"), opts.VersionId);
 
         // 版本隔离：开启时 mods/resourcepacks/saves/config/shaderpacks 等都放在该版本自己的
         // 文件夹下 (.minecraft/versions/<版本号>/)，不跟其他版本共用；关闭时则沿用旧行为，
         // 所有版本共用 .minecraft 根目录下同一份 mods 等文件夹。
-        var gameDir = opts.IsolateVersion ? versionDir : opts.MinecraftDir;
-        if (!preview) Directory.CreateDirectory(gameDir);
+        var layout = opts.DirectoryLayout ?? InstanceDirectoryLayout.Resolve(
+            ConfigService.Active?.Config ?? new AppConfig { IsolateVersionsByDefault = opts.IsolateVersion },
+            opts.MinecraftDir, opts.VersionId);
+        if (!InstanceDirectoryPathSafety.Same(layout.RootDirectory, opts.MinecraftDir)
+            || !InstanceDirectoryPathSafety.Same(layout.VersionDirectory, versionDir))
+            throw new InvalidOperationException("目录隔离方案不属于当前实例，请重新准备启动。");
+        var gameDir = layout.GameDirectory;
+        if (!preview) InstanceDirectoryRuntime.Prepare(layout);
         opts.EffectiveGameDir = gameDir;
-
-        if (!preview && !string.IsNullOrWhiteSpace(opts.GraphicsApiPreference))
-        {
-            try { ApplyGraphicsApiPreference(gameDir, opts.GraphicsApiPreference!); }
-            catch (Exception ex)
-            {
-                // 图形 API 是可选覆盖项。options.txt 因权限/占用写不进去时记录日志，但不应该
-                // 因为一项显示后端偏好而阻止整个游戏启动。
-                ErrorPresenter.LogFallback($"写入实例图形 API 设置失败：{gameDir}", ex);
-            }
-        }
 
         // Resolve every ancestor once; missing parents and cycles are explicit launch errors.
         var argumentArchitecture = JavaExecutableArchitecture.TryReadArchitecture(opts.JavaPath) ?? LaunchArgumentRulePolicy.CurrentArchitecture;
         var inheritance = VersionInheritanceResolver.Load(opts.MinecraftDir, opts.VersionId, FolderService.ResolveVersionJson, argumentArchitecture);
         var detail = inheritance.Effective;
+        LaunchArgumentTemplatePolicy.FillMissingArguments(detail, opts.ReferenceLaunchMetadata);
+        var instanceGraphics = InstanceConfigService.TryLoad(versionDir) ?? new InstanceSettings();
+        var actualClientVersion = detail.XclMinecraftVersion ?? detail.ClientVersion ?? inheritance.ClientLayer.Detail.Id;
+        var supportsBackend = GraphicsCompatibilityPolicy.SupportsBackend(actualClientVersion) &&
+            detail.Libraries.Any(l => l.Name.StartsWith("org.lwjgl:lwjgl-vulkan:", StringComparison.OrdinalIgnoreCase));
+        var chosenBackend = opts.SoftwareRenderer != null || instanceGraphics.OpenGlCompatibilityMode ? InstanceConfigService.GraphicsApiOpenGl : opts.GraphicsApiPreference;
+        if (!preview && opts.SoftwareRenderer == null && supportsBackend && !string.IsNullOrWhiteSpace(chosenBackend))
+        {
+            try { ApplyGraphicsApiPreference(gameDir, chosenBackend!); }
+            catch (Exception ex) { ErrorPresenter.LogFallback("写入实例图形设置失败", ex); }
+        }
         var mainClass = detail.MainClass;
         var gameLanguage = LegacyMinecraftCompatibility.ResolveGameLanguage(opts.GameLanguage,
             inheritance.Layers.SelectMany(layer => new[] { layer.Detail.ClientVersion, layer.Detail.Id }));
@@ -668,7 +773,9 @@ public partial class LauncherService
             catch (Exception ex) { ErrorPresenter.LogFallback("写入游戏语言失败，保留游戏现有设置。", ex); }
         }
 
+        var dependencyPaths = new VersionDependencyPaths(opts.MinecraftDir, inheritance, argumentArchitecture, opts.LaunchCancellationToken);
         var librariesDir = Path.Combine(opts.MinecraftDir, "libraries");
+        var libraryReplacements = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var classpath = new List<string>();
         var missingLibraries = new List<string>();
 
@@ -683,24 +790,19 @@ public partial class LauncherService
                 if (lib.Downloads?.Artifact == null && lib.Natives != null && lib.Natives.Count > 0)
                     continue;
 
-                string? relativePath = null;
-                if (lib.Downloads?.Artifact is { } art && !string.IsNullOrEmpty(art.Path))
+                var file = dependencyPaths.ResolveLibrary(lib, strict: false);
+                if ((file.IsValid || file.IsUnverified || allowCurrentFiles) && !string.IsNullOrWhiteSpace(file.Path)) classpath.Add(file.Path);
+                if (file.IsUnverified) { if (!preview) LauncherLogService.AppendLine("[库检查提示] " + lib.Name + ": " + file.Problem); }
+                else if (!file.IsValid) missingLibraries.Add($"{lib.Name}: {file.Problem}（路径: {file.Path}；已检查 {file.Candidates.Count} 个候选）");
+                var relative = !string.IsNullOrWhiteSpace(lib.Downloads?.Artifact?.Path) ? lib.Downloads.Artifact.Path : lib.GetMavenPath();
+                if (!string.IsNullOrWhiteSpace(relative))
                 {
-                    relativePath = art.Path;
+                    var canonical = Path.Combine(librariesDir, Path.Combine(ArchiveImportSafety.ValidateRelative(relative)));
+                    libraryReplacements[canonical] = file.Path;
+                    libraryReplacements[librariesDir + "/" + relative.Replace('\\', '/')] = file.Path;
+                    libraryReplacements[librariesDir + "\\" + relative.Replace('/', '\\')] = file.Path;
+                    libraryReplacements[canonical.Replace('\\', '/')] = file.Path;
                 }
-                else if (!string.IsNullOrEmpty(lib.Url))
-                {
-
-                    relativePath = lib.GetMavenPath();
-                }
-
-                if (string.IsNullOrEmpty(relativePath)) continue;
-
-                var p = ArchiveImportSafety.Resolve(librariesDir, relativePath);
-                if (File.Exists(p) && IsNonEmptyFile(p))
-                    classpath.Add(p);
-                else
-                    missingLibraries.Add($"{lib.Name} (期望路径: {p})");
             }
         }
         AddLibs(detail);
@@ -712,34 +814,44 @@ public partial class LauncherService
         var clientJarDir = clientLayer.Directory;
         var clientJarBaseName = string.IsNullOrEmpty(clientLayer.Detail.Id) ? clientLayer.VersionId : clientLayer.Detail.Id;
         var clientJar = ResolveVersionFile(clientJarDir, clientJarBaseName, "jar");
-        var nativesDir = NativeDirectoryPolicy.Resolve(clientJarDir, argumentArchitecture);
+        var nativesDir = dependencyPaths.ResolveNatives(strict: false);
         ArchiveImportSafety.CheckLinks(nativesDir);
-        var assetsId = detail.Assets ?? detail.AssetIndex?.Id ?? "legacy";
-        _ = ResourceDownloadPath.ResolveChild(Path.Combine(opts.MinecraftDir, "assets", "indexes"), assetsId + ".json");
+        var assetsId = detail.AssetIndex?.Id ?? detail.Assets ?? "legacy";
+        ArchiveImportSafety.ValidateRelative(assetsId + ".json");
+        if (assetsId.Contains('/') || assetsId.Contains('\\')) throw new InvalidDataException("资源索引名称不能包含目录。");
 
         if (string.IsNullOrEmpty(mainClass))
             throw new InvalidOperationException(
                 $"版本 {opts.VersionId} 的 version json 中没有 mainClass，且父版本也没有，无法确定启动入口类。");
 
-        if (detail.Libraries.Any(lib => lib.Natives?.ContainsKey("windows") == true) &&
-            !NativeDirectoryPolicy.HasCompatibleDll(nativesDir, argumentArchitecture))
-            missingLibraries.Add($"{argumentArchitecture} 本机运行库缺失或架构不匹配（目录: {nativesDir}）");
+        if (dependencyPaths.NativeInspection is { } nativeInspection)
+        {
+            missingLibraries.AddRange(nativeInspection.MissingDependencies);
+            if (!preview)
+                foreach (var warning in nativeInspection.UnverifiedDependencies)
+                    LauncherLogService.AppendLine("[本机库完整性未验证] " + warning);
+        }
 
-        if (missingLibraries.Count > 0)
+        if (missingLibraries.Count > 0 && !allowCurrentFiles)
         {
             throw new MissingLibrariesException(opts.VersionId, missingLibraries,
-                $"以下 {missingLibraries.Count} 个依赖库文件在本地不存在，无法启动（很可能是远古版本的 lwjgl/jinput/twitch 等" +
+                $"以下 {missingLibraries.Count} 个依赖库文件缺失或校验不符（可能涉及 lwjgl/jinput/twitch 等" +
                 "natives 库或 Fabric/Forge 等加载器的库没有下载完整）：\n" +
                 string.Join("\n", missingLibraries.Take(10)) +
                 (missingLibraries.Count > 10 ? $"\n...等共 {missingLibraries.Count} 个" : "") +
-                "\n\n可以点「自动补全」尝试自动下载补齐这些库。");
+                "\n\n可以下载补全、修改搜索目录后重检，或不补全并使用现有文件启动。");
         }
 
-        if (clientJar == null)
+        if (!preview && allowCurrentFiles && missingLibraries.Count > 0)
+            LauncherLogService.AppendLine("[强制启动] 已明确跳过依赖阻止，本次检查记录：" + opts.ForceLaunchReportPath);
+
+        if (clientJar == null && allowCurrentFiles)
+            clientJar = ResourceDownloadPath.ResolveChild(clientJarDir, clientJarBaseName + ".jar");
+        if (clientJar == null || !IsNonEmptyFile(clientJar) && !allowCurrentFiles)
         {
-            throw new InvalidOperationException(
-                $"找不到版本主 jar 文件（文件夹：{clientJarDir}，期望文件名：{clientJarBaseName}.jar）。" +
-                "请确认该版本文件夹里的主 jar 文件没有被误删或改名。");
+            var clientProblem = $"找不到完整的客户端 jar（文件夹：{clientJarDir}，期望文件名：{clientJarBaseName}.jar）";
+            throw new MissingLibrariesException(opts.VersionId, new List<string> { clientProblem },
+                clientProblem + "。可补全、核对目录，或记录问题后强制尝试启动。");
         }
         classpath.Add(clientJar);
 
@@ -778,18 +890,31 @@ public partial class LauncherService
         }
 
         var legacyArgsText = detail.MinecraftArgumentsLegacy;
-        var usesPositionalIdentity = detail.Arguments?.Game is not { Count: > 0 } &&
+        var needsLegacyBase = LaunchArgumentTemplatePolicy.NeedsLegacyBase(detail);
+        var usesPositionalIdentity = needsLegacyBase &&
             LegacyMinecraftCompatibility.UsesPositionalIdentity(legacyArgsText);
-        var usesManifestGameArguments = usesPositionalIdentity ||
-            detail.Arguments?.Game is not { Count: > 0 } && LegacyMinecraftCompatibility.UsesEarlyNamedIdentity(legacyArgsText);
+        var usesEarlyClientArguments = usesPositionalIdentity ||
+            needsLegacyBase && LegacyMinecraftCompatibility.UsesEarlyNamedIdentity(legacyArgsText);
+        var usesManifestGameArguments = LaunchArgumentTemplatePolicy.HasGameTemplate(detail);
         var authenticated = opts.Account.Type is AccountType.Microsoft or AccountType.AuthServer;
         var accessToken = authenticated ? opts.Account.MinecraftAccessToken ?? "0" : "0";
         var uuid = opts.Account.Uuid.Replace("-", "");
         var displayVersion = BuildDisplayVersion(opts.VersionId, detail, null);
         var usesLegacyAssets = legacyArgsText?.Contains("${game_assets}", StringComparison.Ordinal) == true;
-        var gameAssets = usesLegacyAssets ? LegacyAssetLayout.GetGameAssetsDirectory(opts.MinecraftDir, assetsId)
-            : Path.Combine(opts.MinecraftDir, "assets");
-        if (!preview && usesLegacyAssets) LegacyAssetLayout.PrepareForLaunch(opts.MinecraftDir, gameDir, assetsId);
+        var assetsRoot = opts.ResolvedAssetsRoot ?? dependencyPaths.ResolveAssets(assetsId, strict: false);
+        var gameAssets = assetsRoot;
+        if (usesLegacyAssets)
+        {
+            try
+            {
+                gameAssets = LegacyAssetLayout.GetGameAssetsDirectory(opts.MinecraftDir, assetsId, assetsRoot);
+                if (!preview && !allowCurrentFiles) LegacyAssetLayout.PrepareForLaunch(opts.MinecraftDir, gameDir, assetsId, assetsRoot);
+            }
+            catch (Exception ex) when (allowCurrentFiles && ex is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+            {
+                if (!preview) LauncherLogService.AppendLine("[强制启动] 旧版资源布局未完成：" + ex.Message);
+            }
+        }
 
         var variables = new Dictionary<string, string>
         {
@@ -814,14 +939,18 @@ public partial class LauncherService
             ["auth_session"] = LegacyMinecraftCompatibility.BuildAuthSession(uuid, accessToken, authenticated),
             ["game_directory"] = gameDir,
             ["game_assets"] = gameAssets,
-            ["assets_root"] = Path.Combine(opts.MinecraftDir, "assets"),
+            ["assets_root"] = assetsRoot,
             ["assets_index_name"] = assetsId,
             ["version_name"] = displayVersion,
-            ["version_type"] = string.IsNullOrWhiteSpace(opts.VersionTypeLabel) ? "release" : opts.VersionTypeLabel,
+            ["version_type"] = string.IsNullOrWhiteSpace(opts.VersionTypeLabel) ? (string.IsNullOrWhiteSpace(detail.Type) ? "release" : detail.Type) : opts.VersionTypeLabel,
+            ["resolution_width"] = opts.WindowWidth.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["resolution_height"] = opts.WindowHeight.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["user_type"] = opts.Account.Type == AccountType.Microsoft ? "msa" : "legacy",
         };
         var resolvedJvmArgsFromJson = jvmArgsFromJson
             .Select(a => SubstituteVariables(a, variables))
+            .Select(a => libraryReplacements.OrderByDescending(pair => pair.Key.Length)
+                .Aggregate(a, (argument, pair) => argument.Replace(pair.Key, pair.Value, StringComparison.OrdinalIgnoreCase)))
             .Where(a => !string.IsNullOrWhiteSpace(a))
             // -cp/-classpath 和内存参数我们自己在下面手写指定，避免跟 json 里的重复/冲突。
             .Where(a => a != "-cp" && a != "-classpath" &&
@@ -865,7 +994,7 @@ public partial class LauncherService
         // 用户自定义 JVM 参数（仅高手模式下 UI 才会传入非空值）：放在官方参数之后、-cp 之前，
         // 遵循"后面的覆盖前面的"这一 JVM 惯例——如果用户自己也传了跟官方参数冲突的 flag
         // （比如自己也想设置某个 --add-opens），用户的自定义意图优先生效。
-        // 校验/解析失败时只记录日志、跳过自定义参数，不让程序崩溃或拼出语法错误的命令行。
+        // 解析失败必须报告并停止本次启动，避免静默丢失用户要求的 JVM 参数。
         if (!string.IsNullOrWhiteSpace(opts.CustomJvmArgs))
         {
             try
@@ -873,21 +1002,63 @@ public partial class LauncherService
                 var customArgs = SplitArgsRespectingQuotes(opts.CustomJvmArgs);
                 if (customArgs.Count > 0) args.AddRange(customArgs);
             }
-            catch (Exception ex)
+            catch (FormatException ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[XCL2] 自定义 JVM 参数解析失败，已忽略: {ex.Message}");
+                throw new InvalidOperationException("自定义 JVM 参数无法解析，请检查实例或全局启动设置：" + ex.Message, ex);
             }
         }
 
-        var logging = LauncherLoggingPolicy.Resolve(detail);
+        if (opts.SoftwareRenderer == null)
+            args.AddRange(GraphicsNativeLibraryPolicy.BuildArguments(instanceGraphics.OpenGlLibraryPath, instanceGraphics.VulkanLibraryPath, opts.JavaPath,
+                detail.Libraries.Any(l => l.Name.StartsWith("org.lwjgl:lwjgl:3.", StringComparison.OrdinalIgnoreCase)),
+                validateFiles: !preview && !allowCurrentFiles));
+        var safeJvm = SafeJvmArgumentPolicy.Normalize(args, JavaRuntimeCompatibility.ReadMajorFromRelease(opts.JavaPath),
+            JavaExecutableArchitecture.TryReadBitness(opts.JavaPath), instanceGraphics.EnableSafeJvmArguments);
+        args = safeJvm.Arguments.ToList();
+        if (!preview) foreach (var note in safeJvm.Notes) LauncherLogService.AppendLine("[JVM 检查] " + note);
+
+        var logging = LauncherLoggingPolicy.ResolveForLaunch(detail, out var loggingWarning);
+        if (!preview && loggingWarning != null) LauncherLogService.AppendLine("[日志配置提示] " + loggingWarning);
         if (logging != null)
         {
-            var loggingPath = LauncherLoggingPolicy.PathFor(opts.MinecraftDir, logging);
-            if (!LauncherLoggingPolicy.IsVerified(loggingPath, logging))
-                throw new MissingLibrariesException(opts.VersionId, new List<string> { "Log4j 日志安全配置" },
-                    "Log4j 日志安全配置缺失或校验失败，已停止启动；请使用自动补全依赖后重试。");
-            // Apply last so custom/profile arguments cannot silently disable the verified mitigation.
-            LauncherLoggingPolicy.ApplyArguments(args, loggingPath);
+            var loggingPath = dependencyPaths.ResolveLogging(logging, strict: false);
+            var verified = false;
+            var loggingInspectionIncomplete = false;
+            try { verified = LauncherLoggingPolicy.IsVerified(loggingPath, logging); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                loggingInspectionIncomplete = true;
+                if (!preview) LauncherLogService.AppendLine("[日志配置提示] 未能验证现有配置：" + ex.Message);
+            }
+            // These exact official XML fixtures ship with XCL2; no download or repair
+            // dialog is needed. A command preview must not materialize anything.
+            if (!preview && !verified && LauncherLoggingPolicy.HasBundledConfiguration(logging))
+            {
+                try
+                {
+                    loggingPath = LauncherLoggingPolicy.MaterializeBundledConfiguration(opts.MinecraftDir, logging);
+                    verified = true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    loggingInspectionIncomplete = true;
+                    LauncherLogService.AppendLine("[日志配置提示] 内置配置未能写入，保留现有路径交给游戏处理：" + ex.Message);
+                }
+            }
+            if (verified || preview && LauncherLoggingPolicy.HasBundledConfiguration(logging) || loggingInspectionIncomplete || IsNonEmptyFile(loggingPath))
+            {
+                LauncherLoggingPolicy.ApplyArguments(args, loggingPath);
+                if (!verified && !preview) LauncherLogService.AppendLine("[日志配置提示] 使用现有日志配置，摘要未通过；可稍后在实例维护中严格检查。");
+            }
+            else if (allowCurrentFiles || LauncherLoggingPolicy.CanUseDefaultLogging(detail))
+            {
+                args.RemoveAll(LauncherLoggingPolicy.IsProtectedArgument);
+                args.Add("-Dlog4j2.formatMsgNoLookups=true");
+                if (!preview) LauncherLogService.AppendLine("[日志配置提示] 缺失日志布局，按所选现有文件继续；旧日志库的默认配置不一定包含安全修复，建议稍后修复该配置。");
+            }
+            else
+                throw new MissingLibrariesException(opts.VersionId, new List<string> { "Log4j 日志配置文件" },
+                    "日志配置文件缺失。可下载补全、管理路径，或不补全并使用现有文件启动。");
         }
 
         args.Add("-cp");
@@ -902,13 +1073,13 @@ public partial class LauncherService
             "--username", opts.Account.Username,
             "--version", displayVersion,
             "--gameDir", gameDir,
-            "--assetsDir", Path.Combine(opts.MinecraftDir, "assets"),
+            "--assetsDir", assetsRoot,
             "--assetIndex", assetsId,
             "--uuid", uuid,
             "--accessToken", accessToken,
             "--userType", opts.Account.Type == AccountType.Microsoft ? "msa" : "legacy",
 
-            "--versionType", string.IsNullOrWhiteSpace(opts.VersionTypeLabel) ? "release" : opts.VersionTypeLabel,
+            "--versionType", string.IsNullOrWhiteSpace(opts.VersionTypeLabel) ? (string.IsNullOrWhiteSpace(detail.Type) ? "release" : detail.Type) : opts.VersionTypeLabel,
             "--width", opts.WindowWidth.ToString(),
             "--height", opts.WindowHeight.ToString()
         });
@@ -916,10 +1087,12 @@ public partial class LauncherService
         var currentFeatures = new Dictionary<string, bool>
         {
             ["is_demo_user"] = false,
+            ["has_custom_resolution"] = !opts.LaunchFullscreen,
             ["has_quick_playsupport"] = !string.IsNullOrWhiteSpace(opts.AutoJoinServerAddress),
             ["is_quick_play_multiplayer"] = !string.IsNullOrWhiteSpace(opts.AutoJoinServerAddress)
         };
         var gameArgsFromJson = new List<string>();
+        if (needsLegacyBase) gameArgsFromJson.AddRange(SplitArgsRespectingQuotes(legacyArgsText!));
         if (detail.Arguments?.Game != null) gameArgsFromJson.AddRange(ParseArgumentEntries(detail.Arguments.Game, currentFeatures, argumentArchitecture));
 
         // 老格式 minecraftArguments（单个字符串）：之前完全没读，导致两类问题——
@@ -1020,18 +1193,14 @@ public partial class LauncherService
 
         if (opts.RequireAutoJoinServerSupport && !quickPlayMultiplayerInjected)
             throw new NotSupportedException("该客户端清单没有声明可用的 Quick Play 服务器参数，无法使用 --server；请在游戏中手动连接服务器。");
-        if (!usesManifestGameArguments && !quickPlayMultiplayerInjected && !string.IsNullOrWhiteSpace(opts.AutoJoinServerAddress))
-        {
-            args.Add("--quickPlayMultiplayer");
-            args.Add(opts.AutoJoinServerAddress!.Trim());
-        }
+        // Quick Play is only passed when the selected manifest declares it.
+        // Inventing the option for a pre-Quick-Play parser can prevent startup.
 
         // “强制使用”是 Minecraft 游戏进程本身的图形 API 强制项，不是启动器 UI 的渲染模式。
-        // 26.2+ 已支持 --graphicsBackend，因此在写入游戏 options.txt 之外再追加启动期覆盖；
-        // 26.1 不强塞未知参数，只保留上面的游戏 options.txt 设置。
-        var graphicsPreference = NormalizeGraphicsApiPreference(opts.GraphicsApiPreference);
+        // 仅当客户端清单明确声明 --graphicsBackend 时注入；其余使用已确认版本的 options.txt 偏好，保留游戏回退能力。
+        var graphicsPreference = NormalizeGraphicsApiPreference(chosenBackend);
         if (graphicsPreference is InstanceConfigService.GraphicsApiOpenGl or InstanceConfigService.GraphicsApiVulkan &&
-            SupportsForcedGraphicsBackendArgument(opts.VersionId, detail.Id, inheritance.Layers[0].Detail.Id))
+            supportsBackend && detail.Arguments?.Game?.Any(entry => entry.ToString()?.Contains("--graphicsBackend", StringComparison.Ordinal) == true) == true)
         {
             SetOrAppendArgument(args, "--graphicsBackend", graphicsPreference);
         }
@@ -1044,10 +1213,13 @@ public partial class LauncherService
             args.Add(gameLanguage!);
         }
 
-        if (opts.LaunchFullscreen && usesManifestGameArguments)
+        if (opts.LaunchFullscreen && usesEarlyClientArguments)
             throw new NotSupportedException("该早期客户端没有声明 --fullscreen 支持；请在游戏内切换全屏。");
         if (opts.LaunchFullscreen && !args.Contains("--fullscreen")) args.Add("--fullscreen");
         if (!string.IsNullOrWhiteSpace(opts.ExtraGameArgs)) args.AddRange(SplitArgsRespectingQuotes(opts.ExtraGameArgs));
+        var world = QuickPlayWorldPolicy.Apply(args, detail, opts.AutoJoinWorldName, opts.QuickPlayLogPath,
+            layout.DirectoryFor("saves"), opts.AutoJoinServerAddress, argumentArchitecture);
+        if (!preview && world.Warning != null) LauncherLogService.AppendLine("[默认世界] " + world.Warning);
         return (mainClass, args);
     }
 
@@ -1057,6 +1229,7 @@ public partial class LauncherService
         var result = new List<string>();
         foreach (var entry in entries)
         {
+            if (entry is string text) { if (!string.IsNullOrWhiteSpace(text)) result.Add(text); continue; }
             if (entry is not JsonElement el) continue;
 
             if (el.ValueKind == JsonValueKind.String)
@@ -1151,31 +1324,6 @@ public partial class LauncherService
 
         if (!replaced) output.Add(replacement);
         File.WriteAllLines(optionsPath, output, Utf8NoBom);
-    }
-
-    private static bool SupportsForcedGraphicsBackendArgument(params string?[] candidates)
-    {
-        foreach (var candidate in candidates)
-        {
-            var extracted = VersionInfoResolver.ExtractAnyVersion(candidate);
-            if (string.IsNullOrWhiteSpace(extracted)) continue;
-
-            var numeric = extracted.Split('-', 2)[0];
-            var parts = numeric.Split('.');
-            if (parts.Length < 2 || !int.TryParse(parts[0], out var major) || !int.TryParse(parts[1], out var minor))
-                continue;
-            var patch = parts.Length > 2 && int.TryParse(parts[2], out var parsedPatch) ? parsedPatch : 0;
-
-            if (major == 1)
-            {
-                if (minor > 26 || (minor == 26 && patch >= 2)) return true;
-            }
-            else if (major > 26 || (major == 26 && minor >= 2))
-            {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static void SetOrAppendArgument(List<string> args, string key, string value)

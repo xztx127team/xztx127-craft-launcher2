@@ -48,6 +48,7 @@ public static class InstanceBackupService
         var sourceDir = ResolveInstance(folderPath, versionId);
         if (!Directory.Exists(sourceDir))
             throw new DirectoryNotFoundException($"找不到实例目录：{sourceDir}");
+        var layout = ConfigService.Active?.Config is { } config ? InstanceDirectoryLayout.Resolve(config, folderPath, versionId) : null;
 
         var backupsDir = GetBackupsDir(folderPath);
         Directory.CreateDirectory(backupsDir);
@@ -59,6 +60,15 @@ public static class InstanceBackupService
 
         await Task.Run(() =>
         {
+            string? materialized = null;
+            try
+            {
+            if (layout != null)
+            {
+                materialized = Path.Combine(Path.GetTempPath(), "xcl2-instance-snapshot-" + Guid.NewGuid().ToString("N"));
+                InstanceDirectorySnapshot.Create(layout, materialized, ct);
+            }
+            var backupSource = materialized ?? sourceDir;
             progress?.Report(0);
             ct.ThrowIfCancellationRequested();
             // Check each entry before descending or opening it. A recursive ZIP helper
@@ -67,7 +77,7 @@ public static class InstanceBackupService
             {
                 using var archive = ZipFile.Open(temporary, ZipArchiveMode.Create);
                 var pending = new Stack<(string Directory, int Depth)>();
-                pending.Push((sourceDir, 0));
+                pending.Push((backupSource, 0));
                 var entryCount = 0;
                 while (pending.Count > 0)
                 {
@@ -81,8 +91,8 @@ public static class InstanceBackupService
                         ArchiveImportSafety.CheckLinks(entry);
                         if (++entryCount > ArchiveImportSafety.MaximumEntries)
                             throw new InvalidDataException("实例超过十万项，请先整理后再备份。");
-                        var relative = Path.GetRelativePath(sourceDir, entry).Replace('\\', '/');
-                        _ = ArchiveImportSafety.Resolve(sourceDir, relative);
+                        var relative = Path.GetRelativePath(backupSource, entry).Replace('\\', '/');
+                        _ = ArchiveImportSafety.Resolve(backupSource, relative);
                         if ((File.GetAttributes(entry) & FileAttributes.Directory) != 0)
                         {
                             archive.CreateEntry(relative + "/");
@@ -101,6 +111,8 @@ public static class InstanceBackupService
                 ct.ThrowIfCancellationRequested();
             });
             progress?.Report(1);
+            }
+            finally { if (materialized != null) InstanceDirectorySnapshot.DeleteWithoutFollowingLinks(materialized); }
         }, ct);
 
         return zipPath;
@@ -178,7 +190,7 @@ public static class InstanceBackupService
                 if (movedPrevious)
                 {
                     // A lock may prevent cleanup; retaining the previous data is safe.
-                    try { Directory.Delete(previous, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    try { InstanceDirectorySnapshot.DeleteWithoutFollowingLinks(previous); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                 }
             }
             catch (Exception ex) when (movedPrevious)

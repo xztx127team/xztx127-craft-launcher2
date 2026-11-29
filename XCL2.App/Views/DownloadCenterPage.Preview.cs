@@ -12,9 +12,11 @@ public partial class DownloadCenterPage
     public static bool GetIsNarrowPreview(DependencyObject element) => (bool)element.GetValue(IsNarrowPreviewProperty);
     public static void SetIsNarrowPreview(DependencyObject element, bool value) => element.SetValue(IsNarrowPreviewProperty, value);
 
-    private const double PreviewMinimumDownloadHeight = 600;
     private const double PreviewMinimumDownloadWidth = 320;
     private readonly PreviewLayoutOverrides _compactPreviewValues = new();
+    private readonly PreviewLayoutOverrides _previewFilterValues = new();
+    private readonly PreviewLayoutOverrides _previewDownloadSurfaceValues = new();
+    private bool _stackedPreviewDownloadFilters;
     private readonly PreviewLayoutOverrides _shortPreviewValues = new();
     private readonly PreviewLayoutOverrides _narrowPreviewValues = new();
     private readonly PreviewLayoutOverrides _minimumWidthPreviewValues = new();
@@ -42,9 +44,17 @@ public partial class DownloadCenterPage
     {
         ApplyPreviewDownloadViewport();
         ApplyNarrowPreviewDownloadLayout();
+        ApplyPreviewDownloadFilterLayout();
+        if (_owner.IsNativePreviewOpen)
+        {
+            var padding = Math.Min(16, PreviewResponsiveLayoutPolicy.PagePadding(ActualWidth, ActualHeight));
+            _previewDownloadSurfaceValues.TrySet(ListRootRight, Border.PaddingProperty, new Thickness(padding));
+            _previewDownloadSurfaceValues.TrySet(ListRootLeft, Border.PaddingProperty, new Thickness(8));
+        }
+        else _previewDownloadSurfaceValues.Restore();
         // On a narrow preview window, give the results their full width. Every
         // category remains reachable in a horizontal scrolling row.
-        bool compact = _owner.IsNativePreviewOpen && ActualWidth > 0 && ActualWidth < 720;
+        bool compact = _owner.IsNativePreviewOpen && ActualWidth > 0 && PreviewResponsiveLayoutPolicy.CompactDownloads(ActualWidth);
         if (_compactPreviewDownloads == compact) return;
         _compactPreviewDownloads = compact;
         if (!compact)
@@ -66,21 +76,29 @@ public partial class DownloadCenterPage
         foreach (var element in DownloadCategories.Children.OfType<FrameworkElement>())
             SetCompactLayoutValue(element, MarginProperty, new Thickness(0, 0, 8, 0));
 
+    }
+
+    private void ApplyPreviewDownloadFilterLayout()
+    {
+        bool stacked = _owner.IsNativePreviewOpen && ActualWidth > 0 && ActualWidth < 540;
+        if (_stackedPreviewDownloadFilters == stacked) return;
+        _stackedPreviewDownloadFilters = stacked;
+        if (!stacked) { _previewFilterValues.Restore(); return; }
         // Fixed columns become stacked rows in the narrow preview. Restoring the
         // captured local values also restores unset properties and any bindings.
-        SetCompactLayoutValue(VersionFilterTypeColumn, ColumnDefinition.WidthProperty, new GridLength(0));
-        SetCompactLayoutValue(VersionSearchBox, Grid.ColumnSpanProperty, 2);
-        SetCompactLayoutValue(VersionSearchBox, MarginProperty, new Thickness(0, 0, 0, 10));
-        SetCompactLayoutValue(VersionTypeCombo, Grid.RowProperty, 1);
-        SetCompactLayoutValue(VersionTypeCombo, Grid.ColumnProperty, 0);
-        SetCompactLayoutValue(VersionTypeCombo, Grid.ColumnSpanProperty, 2);
-        SetCompactLayoutValue(MapFilterVersionColumn, ColumnDefinition.WidthProperty, new GridLength(12));
-        SetCompactLayoutValue(MapSearchBox, Grid.ColumnSpanProperty, 3);
-        SetCompactLayoutValue(MapSearchBox, MarginProperty, new Thickness(0, 0, 0, 10));
-        SetCompactLayoutValue(MapGameVersionBox, Grid.RowProperty, 1);
-        SetCompactLayoutValue(MapGameVersionBox, Grid.ColumnProperty, 0);
-        SetCompactLayoutValue(MapGameVersionBox, MarginProperty, new Thickness(0));
-        SetCompactLayoutValue(MapSearchActionButton, Grid.RowProperty, 1);
+        _previewFilterValues.TrySet(VersionFilterTypeColumn, ColumnDefinition.WidthProperty, new GridLength(0));
+        _previewFilterValues.TrySet(VersionSearchBox, Grid.ColumnSpanProperty, 2);
+        _previewFilterValues.TrySet(VersionSearchBox, MarginProperty, new Thickness(0, 0, 0, 10));
+        _previewFilterValues.TrySet(VersionTypeCombo, Grid.RowProperty, 1);
+        _previewFilterValues.TrySet(VersionTypeCombo, Grid.ColumnProperty, 0);
+        _previewFilterValues.TrySet(VersionTypeCombo, Grid.ColumnSpanProperty, 2);
+        _previewFilterValues.TrySet(MapFilterVersionColumn, ColumnDefinition.WidthProperty, new GridLength(12));
+        _previewFilterValues.TrySet(MapSearchBox, Grid.ColumnSpanProperty, 3);
+        _previewFilterValues.TrySet(MapSearchBox, MarginProperty, new Thickness(0, 0, 0, 10));
+        _previewFilterValues.TrySet(MapGameVersionBox, Grid.RowProperty, 1);
+        _previewFilterValues.TrySet(MapGameVersionBox, Grid.ColumnProperty, 0);
+        _previewFilterValues.TrySet(MapGameVersionBox, MarginProperty, new Thickness(0));
+        _previewFilterValues.TrySet(MapSearchActionButton, Grid.RowProperty, 1);
     }
 
     private void SetCompactLayoutValue(DependencyObject element, DependencyProperty property, object value)
@@ -88,7 +106,7 @@ public partial class DownloadCenterPage
 
     private void ApplyNarrowPreviewDownloadLayout()
     {
-        bool narrow = _owner.IsNativePreviewOpen && ActualWidth > 0 && ActualWidth < 420;
+        bool narrow = _owner.IsNativePreviewOpen && ActualWidth > 0 && PreviewResponsiveLayoutPolicy.NarrowDownloads(ActualWidth);
         SetCurrentValue(IsNarrowPreviewProperty, narrow);
         if (_narrowPreviewDownloads == narrow) return;
         _narrowPreviewDownloads = narrow;
@@ -111,14 +129,15 @@ public partial class DownloadCenterPage
     {
         // Keep a finite height for virtualized result lists. A short window gets
         // one outer scroll surface, rather than filters reducing the list to zero.
-        bool shortWindow = _owner.IsNativePreviewOpen && ActualHeight > 0 && ActualHeight < PreviewMinimumDownloadHeight;
+        var minimumHeight = PreviewResponsiveLayoutPolicy.DownloadCanvasHeight(ActualWidth, ActualHeight);
+        bool shortWindow = _owner.IsNativePreviewOpen && ActualHeight > 0 && ActualHeight < minimumHeight;
         bool minimumWidth = _owner.IsNativePreviewOpen && ActualWidth > 0 && ActualWidth < PreviewMinimumDownloadWidth;
         if (shortWindow)
         {
             if (!_shortPreviewDownloads)
                 _downloadLayoutHeightValueBeforePreview = DownloadLayout.Height;
             var height = double.IsFinite(_downloadLayoutHeightValueBeforePreview)
-                ? Math.Max(PreviewMinimumDownloadHeight, _downloadLayoutHeightValueBeforePreview) : PreviewMinimumDownloadHeight;
+                ? Math.Max(minimumHeight, _downloadLayoutHeightValueBeforePreview) : minimumHeight;
             shortWindow = _shortPreviewValues.TrySet(DownloadLayout, HeightProperty, height);
         }
         else if (_shortPreviewDownloads)

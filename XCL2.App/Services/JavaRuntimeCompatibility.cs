@@ -13,7 +13,9 @@ internal static class JavaRuntimeCompatibility
             name.StartsWith("org.lwjgl:lwjgl:2.", StringComparison.OrdinalIgnoreCase))
             ? "-Dfile.encoding=COMPAT" : "-Dfile.encoding=UTF-8";
 
-    internal static int? ReadMajorFromRelease(string javaPath)
+    internal static int? ReadMajorFromRelease(string javaPath) => JavaVersionOutputPolicy.ParseMajorValue(ReadVersionFromRelease(javaPath));
+
+    internal static string? ReadVersionFromRelease(string javaPath)
     {
         try
         {
@@ -25,6 +27,7 @@ internal static class JavaRuntimeCompatibility
             if (bin == null) return null;
             var binDirectory = new DirectoryInfo(bin);
             bin = binDirectory.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? binDirectory.FullName;
+            if (!Path.GetFileName(bin).Equals("bin", StringComparison.OrdinalIgnoreCase)) return null;
             var home = Directory.GetParent(bin)?.FullName;
             if (home == null) return null;
             using var reader = new StreamReader(Path.Combine(home, "release"));
@@ -36,7 +39,10 @@ internal static class JavaRuntimeCompatibility
                 var value = line.Trim();
                 const string prefix = "JAVA_VERSION=\"";
                 if (value.StartsWith(prefix, StringComparison.Ordinal) && value.EndsWith('"'))
-                    return JavaVersionOutputPolicy.ParseMajorValue(value[prefix.Length..^1]);
+                {
+                    var version = value[prefix.Length..^1];
+                    return JavaVersionOutputPolicy.ParseMajorValue(version) is > 0 ? version : null;
+                }
             }
         }
         catch (IOException) { }

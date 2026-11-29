@@ -11,7 +11,7 @@ public partial class ToolboxPage
     {
         // Existing 0–36 IDs stay unchanged because pinned/favorite tools persist their indices.
         if (ToolboxTabControl.Items.Count != UtilityToolCatalog.FirstTabIndex)
-            throw new InvalidOperationException("百宝箱工具索引与搜索目录不一致，请同步 UtilityToolCatalog.FirstTabIndex。");
+            throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_cc730c325bbc6554", "百宝箱工具索引与搜索目录不一致，请同步 UtilityToolCatalog.FirstTabIndex。"));
         foreach (var definition in UtilityToolCatalog.All)
         {
             var tab = new TabItem { Header = definition.Title, ToolTip = definition.Description };

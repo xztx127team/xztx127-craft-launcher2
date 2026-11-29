@@ -1,5 +1,6 @@
 using System.IO;
 using System.IO.Compression;
+using System.Security.Cryptography;
 
 namespace XCL2.App.Services.Plugins;
 
@@ -10,6 +11,20 @@ internal static class PluginUpgradeExport
 {
     internal static bool IsPackage(string path) => Path.GetExtension(path).Equals(".xcl", StringComparison.OrdinalIgnoreCase) ||
         Path.GetExtension(path).Equals(".xclplugin", StringComparison.OrdinalIgnoreCase);
+
+    internal static FileStream OpenReviewedPackage(string package, string? expectedHash)
+    {
+        RejectLinks(package);
+        var stream = new FileStream(package, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try
+        {
+            if (expectedHash != null && !string.Equals(Convert.ToHexString(SHA256.HashData(stream)), expectedHash, StringComparison.Ordinal))
+                throw new IOException(Loc.T("Str_Plugin_UpgradePackageChanged", "升级包在预览后已改变，未安装任何内容。请重新生成并审核升级包。"));
+            stream.Position = 0;
+            return stream;
+        }
+        catch { stream.Dispose(); throw; }
+    }
 
     internal static void RequireFormat(string entry, PluginExportFormat format)
     {

@@ -128,7 +128,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         Unloaded += (_, _) => CancelSourceScans();
         OverlayClosed += (_, _) => CancelSourceScans();
         SourceModeSimple.IsEnabled = false;
-        SimpleModeHintText.Text = "正在加载已导入的安装文件夹…";
+        SimpleModeHintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_82460b9dc75d81f0", "正在加载已导入的安装文件夹…");
         _ = LoadMcVersionsAsync();
     }
 
@@ -154,7 +154,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         }).ToArray();
         SourceFoldersLoadingPanel.Visibility = Visibility.Visible;
         SourceModeSimple.IsEnabled = false;
-        SimpleModeHintText.Text = "正在加载已导入的安装文件夹…";
+        SimpleModeHintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_82460b9dc75d81f0", "正在加载已导入的安装文件夹…");
         UpdateSourceNavigationState();
         try
         {
@@ -196,8 +196,8 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
             var hasImportedFolder = _simpleFolders.Count > 0;
             SourceModeSimple.IsEnabled = hasImportedFolder;
             SimpleModeHintText.Text = hasImportedFolder
-                ? "已经导入过安装文件夹，可以直接选一个装好的版本快速启动，不用再走一遍下载流程。"
-                : "需要先导入一个安装文件夹（用「一键下载游戏」装过版本，或者在下面选「使用现有实例」导入一次）才能使用该选项。";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_b864d48573ba9253", "已经导入过安装文件夹，可以直接选一个装好的版本快速启动，不用再走一遍下载流程。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_29d15a5efad0a580", "需要先导入一个安装文件夹（用「一键下载游戏」装过版本，或者在下面选「使用现有实例」导入一次）才能使用该选项。");
             RefreshSelectedSourceVersions();
         }
         catch (OperationCanceledException) { }
@@ -205,7 +205,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         {
             if (generation == _sourceFoldersGeneration && IsLoaded && _step == 0)
             {
-                SimpleModeHintText.Text = "加载安装文件夹失败：" + ex.Message;
+                SimpleModeHintText.Text = XCL2.App.Services.Loc.F("Str_Legacy_3773c0974046c6e8", "加载安装文件夹失败：{0}", (ex.Message));
                 SimpleVersionCombo.ItemsSource = null;
                 ExistingVersionCombo.ItemsSource = null;
             }
@@ -237,7 +237,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         else
         {
             SimpleVersionCombo.ItemsSource = null;
-            SimpleModeStatusText.Text = "还没有任何已导入的安装文件夹，请先用「一键下载游戏」装一个版本，或者用「使用现有实例」导入一次。";
+            SimpleModeStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_581cf7657252e5c4", "还没有任何已导入的安装文件夹，请先用「一键下载游戏」装一个版本，或者用「使用现有实例」导入一次。");
         }
     }
 
@@ -294,14 +294,14 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
             else
             {
                 ExistingVersionCombo.ItemsSource = null;
-                ExistingInstanceStatusText.Text = "请选择一个安装文件夹，或者点「浏览其它位置...」。";
+                ExistingInstanceStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_e4e066b118aa41e0", "请选择一个安装文件夹，或者点「浏览其它位置...」。");
             }
         }
     }
 
     private void BrowseExistingFolder_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = "选择 .minecraft 文件夹位置" };
+        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_d90dc3e93e0b3d9a", "选择 .minecraft 文件夹位置") };
 
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
 
@@ -338,7 +338,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         var configuredId = _owner.ConfigService.Config.SelectedVersionId;
         combo.ItemsSource = null;
         combo.IsEnabled = false;
-        status.Text = "正在加载已安装版本…";
+        status.Text = XCL2.App.Services.Loc.T("Str_Legacy_2170157f0d321649", "正在加载已安装版本…");
         loading.Visibility = Visibility.Visible;
         NextBtn.IsEnabled = false;
         if (!simple) _existingInstanceFolderPath = path;
@@ -355,15 +355,15 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                 ?? versions.FirstOrDefault();
             status.Text = versions.Count > 0
                 ? simple
-                    ? $"找到 {versions.Count} 个已装好的版本，选一个然后点「下一步」，选好账户就能直接启动。"
-                    : $"找到 {versions.Count} 个已装好的版本，选一个然后点「下一步」即可自动匹配 Java 并启动。"
-                : simple ? "该文件夹里暂时没有已装好的版本。"
-                    : "该文件夹里没有找到任何已装好的版本，可以点「浏览其它位置...」换一个文件夹。";
+                    ? XCL2.App.Services.Loc.F("Str_Legacy_d687a9d8e130a2ea", "找到 {0} 个已装好的版本，选一个然后点「下一步」，选好账户就能直接启动。", (versions.Count))
+                    : XCL2.App.Services.Loc.F("Str_Legacy_ec8cfa5ebce8ed0e", "找到 {0} 个已装好的版本，选一个然后点「下一步」即可自动匹配 Java 并启动。", (versions.Count))
+                : simple ? XCL2.App.Services.Loc.T("Str_Legacy_e5b856ab09e7c959", "该文件夹里暂时没有已装好的版本。")
+                    : XCL2.App.Services.Loc.T("Str_Legacy_8a4d55e42dafa272", "该文件夹里没有找到任何已装好的版本，可以点「浏览其它位置...」换一个文件夹。");
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (IsCurrentSourceScan(generation, simple, token)) status.Text = "加载已安装版本失败：" + ex.Message;
+            if (IsCurrentSourceScan(generation, simple, token)) status.Text = XCL2.App.Services.Loc.F("Str_Legacy_fd67ef7d5000b12c", "加载已安装版本失败：{0}", (ex.Message));
         }
         finally
         {
@@ -414,8 +414,8 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
     {
         var existing = _owner.ConfigService.GetSelectedAccount();
         AccountStatusText.Text = existing == null
-            ? "当前还没有任何账户，请先创建离线账户或登录微软账户。"
-            : $"当前已选中账户：{existing.DisplayLabel}，可以直接点「下一步」，或者切换成另一种账户类型重新登录/创建。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_d31d3848f6ffab25", "当前还没有任何账户，请先创建离线账户或登录微软账户。")
+            : XCL2.App.Services.Loc.F("Str_Legacy_94634c6f10b5a993", "当前已选中账户：{0}，可以直接点「下一步」，或者切换成另一种账户类型重新登录/创建。", (existing.DisplayLabel));
     }
 
     private void AccountMode_Checked(object sender, RoutedEventArgs e)
@@ -434,7 +434,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         
         RefreshExistingAccountCombo();
         UpdateAccountStatusText();
-        MessageBoxDialog.ShowInfo($"离线账户「{name}」创建成功，请在上方选择要使用的账户。", "完成");
+        MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_cffab2433b44b64a", "离线账户「{0}」创建成功，请在上方选择要使用的账户。", (name)), XCL2.App.Services.Loc.T("Str_Common_Finish", "完成"));
     }
 
     /// <summary>
@@ -454,7 +454,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         }
         catch (AuthStepException ex)
         {
-            AccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
             MicrosoftLoginBtn.IsEnabled = true;
             return;
         }
@@ -495,12 +495,12 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         catch (AuthStepException ex)
         {
             popup?.Dispatcher.Invoke(() => popup.Close());
-            AccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
         }
         catch (Exception ex)
         {
             popup?.Dispatcher.Invoke(() => popup.Close());
-            AccountStatusText.Text = "登录出错：" + ex.Message;
+            AccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_955f1326c1e6f462", "登录出错：{0}", (ex.Message));
         }
         finally
         {
@@ -518,8 +518,8 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "选择整合包文件",
-            Filter = "整合包 (*.xclpack;*.mrpack;*.zip)|*.xclpack;*.mrpack;*.zip|所有文件 (*.*)|*.*"
+            Title = XCL2.App.Services.Loc.T("Str_Ui_Choose_A_Modpack_File", "选择整合包文件"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_37a2c05e3de2a6d4", "整合包 (*.xclpack;*.mrpack;*.zip)|*.xclpack;*.mrpack;*.zip|所有文件 (*.*)|*.*")
         };
 
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
@@ -540,7 +540,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
             var installer = new ModpackInstallService(_owner.ConfigService.Config);
             var requirements = await Task.Run(() => installer.ReadRequirements(dialog.FileName));
             if (string.IsNullOrWhiteSpace(requirements.McVersion))
-                throw new InvalidDataException("整合包未声明 Minecraft 版本，无法新建可启动实例。请先创建对应游戏版本，再从模组管理中导入内容。");
+                throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_c509cb8254a2595e", "整合包未声明 Minecraft 版本，无法新建可启动实例。请先创建对应游戏版本，再从模组管理中导入内容。"));
             string? javaForInstaller = null;
             if (requirements.Loader is "Forge" or "NeoForge")
                 javaForInstaller = await EnsureJavaReadyAsync(requirements.McVersion, 0, 10);
@@ -569,19 +569,19 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
             FolderPathBox.Text = existing.Path;
             if (installed.FailedFiles.Count > 0)
             {
-                MessageBoxDialog.ShowWarning($"游戏本体与加载器已安装，但 {installed.FailedFiles.Count} 个整合包文件未完成：\n" + string.Join("\n", installed.FailedFiles.Take(10)) + "\n实例已保留，可在模组管理中补全；向导不会继续启动。", "整合包部分安装失败");
+                MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_bb19bc936ffa4950", "游戏本体与加载器已安装，但 {0} 个整合包文件未完成：\n{1}\n实例已保留，可在模组管理中补全；向导不会继续启动。", (installed.FailedFiles.Count), (string.Join("\n", installed.FailedFiles.Take(10)))), XCL2.App.Services.Loc.T("Str_Legacy_e621c2b137793bc4", "整合包部分安装失败"));
                 _owner.RefreshSidebar(); CloseWith(null); return;
             }
             _importedModpack = true;
 
-            var label = string.IsNullOrWhiteSpace(packName) ? "整合包" : $"整合包「{packName}」";
-            MessageBoxDialog.ShowInfo($"{label}导入成功！接下来选一个账户就能启动游戏了。", "完成");
+            var label = string.IsNullOrWhiteSpace(packName) ? XCL2.App.Services.Loc.T("Str_Ui_Modpacks", "整合包") : XCL2.App.Services.Loc.F("Str_Legacy_d6d2d89c117b7d7e", "整合包「{0}」", (packName));
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_49203354d10b171e", "{0}导入成功！接下来选一个账户就能启动游戏了。", (label)), XCL2.App.Services.Loc.T("Str_Common_Finish", "完成"));
             GoToStep(1);
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("整合包安装未完成。请检查清单版本、网络、Java 和磁盘空间；尚未将失败的实例标为可启动。",
-                $"[导入整合包] 导入异常，文件：{dialog.FileName}\n{ex}", "出了点问题");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_c6a03178073a3a5d", "整合包安装未完成。请检查清单版本、网络、Java 和磁盘空间；尚未将失败的实例标为可启动。"),
+                XCL2.App.Services.Loc.F("Str_Legacy_e7e9a90ba70081f4", "[导入整合包] 导入异常，文件：{0}\n{1}", (dialog.FileName), (ex)), XCL2.App.Services.Loc.T("Str_Status_Error", "出了点问题"));
         }
         finally
         {
@@ -595,7 +595,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
     {
         var dialog = new XCL2.App.Services.CompatibleFolderDialog
         {
-            Title = "选择游戏文件夹",
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_bc4e0c76e3aa0139", "选择游戏文件夹"),
             InitialDirectory = Directory.Exists(FolderPathBox.Text) ? FolderPathBox.Text : AppContext.BaseDirectory
         };
 
@@ -619,9 +619,9 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
             ? Visibility.Collapsed : Visibility.Visible;
         BuildVersionLabel.Text = loaderType switch
         {
-            ServerCoreType.Fabric => "Loader 版本",
-            ServerCoreType.Forge => "安装器版本",
-            _ => "构建版本"
+            ServerCoreType.Fabric => XCL2.App.Services.Loc.T("Str_Legacy_84d546a7fd0bb822", "Loader 版本"),
+            ServerCoreType.Forge => XCL2.App.Services.Loc.T("Str_Legacy_5ac1349a188e4260", "安装器版本"),
+            _ => XCL2.App.Services.Loc.T("Str_Ui_Build", "构建版本")
         };
         InstallFabricApiCheck.Visibility = loaderType == ServerCoreType.Fabric ? Visibility.Visible : Visibility.Collapsed;
 
@@ -666,7 +666,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            Step2StatusText.Text = $"获取版本列表失败：{ex.Message}";
+            Step2StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_83b1b844e2ec6cf2", "获取版本列表失败：{0}", (ex.Message));
         }
         finally
         {
@@ -699,7 +699,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            Step2StatusText.Text = $"获取构建版本列表失败：{ex.Message}";
+            Step2StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_9c715d8aee7fb72c", "获取构建版本列表失败：{0}", (ex.Message));
         }
     }
 
@@ -727,15 +727,15 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("搜索 Mod 失败，可能是网络连接问题，请检查网络后重试。",
-                $"[一键启动向导 - 搜索Mod失败] {ex}", "搜索失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_c1354aa9465db77e", "搜索 Mod 失败，可能是网络连接问题，请检查网络后重试。"),
+                XCL2.App.Services.Loc.F("Str_Legacy_16837f20d01a85bf", "[一键启动向导 - 搜索Mod失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Search_Failed", "搜索失败"));
         }
     }
 
     private void UpdateModSelectedCount()
     {
         var count = _modSelections.Count;
-        ModSelectedCountText.Text = count > 0 ? $"已选 {count} 个 Mod" : "";
+        ModSelectedCountText.Text = count > 0 ? XCL2.App.Services.Loc.F("Str_Legacy_38559b5278b82f46", "已选 {0} 个 Mod", (count)) : "";
     }
 
     /// <summary>点击搜索结果里的一个 Mod 条目：跳转整页详情（AddToWizardList 模式），
@@ -797,7 +797,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         catch (Exception ex)
         {
             ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"),
-                $"[一键启动向导 - 获取Mod版本列表失败] {ex}", "获取版本列表失败");
+                XCL2.App.Services.Loc.F("Str_Legacy_287e8279b9f8fa4f", "[一键启动向导 - 获取Mod版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Versions", "获取版本列表失败"));
             return new List<VersionGroup>();
         }
 
@@ -851,14 +851,14 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Search_Failed_Most_Likely_A_Network_Prob", "搜索失败，可能是网络连接问题，请检查网络后重试。"), $"[搜索失败] {ex}", "搜索失败");
+            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Search_Failed_Most_Likely_A_Network_Prob", "搜索失败，可能是网络连接问题，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_4769d633e35795fa", "[搜索失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Search_Failed", "搜索失败"));
         }
     }
 
     private void UpdateResourceSelectedCount()
     {
         var count = _resourceResults.Count(r => r.IsSelected);
-        ResourceSelectedCountText.Text = count > 0 ? $"已选 {count} 个" : "";
+        ResourceSelectedCountText.Text = count > 0 ? XCL2.App.Services.Loc.F("Str_Legacy_183b569e26b8571b", "已选 {0} 个", (count)) : "";
     }
 
     // ========== 通用：步骤切换 ==========
@@ -872,8 +872,8 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
             {
                 if (SimpleFolderCombo.SelectedItem is not GameFolder || SimpleVersionCombo.SelectedItem is not GameVersion simpleVersion)
                 {
-                    ErrorPresenter.ShowFriendlyError("请先选择一个已导入的文件夹，并选中里面一个已装好的版本。",
-                        "[一键启动向导] 傻瓜式启动：未选择文件夹或版本", "提示");
+                    ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_bebde63bce237827", "请先选择一个已导入的文件夹，并选中里面一个已装好的版本。"),
+                        XCL2.App.Services.Loc.T("Str_Legacy_10298be4edabc62f", "[一键启动向导] 傻瓜式启动：未选择文件夹或版本"), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
                     return;
                 }
                 _useExistingInstance = true;
@@ -887,8 +887,8 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
             {
                 if (_existingInstanceFolderPath == null || ExistingVersionCombo.SelectedItem is not GameVersion version)
                 {
-                    ErrorPresenter.ShowFriendlyError("请先选择一个 .minecraft 文件夹，并选中里面一个已装好的版本。",
-                        "[一键启动向导] 使用现有实例：未选择文件夹或版本", "提示");
+                    ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_e26163a75887ffe1", "请先选择一个 .minecraft 文件夹，并选中里面一个已装好的版本。"),
+                        XCL2.App.Services.Loc.T("Str_Legacy_1f095038b25f4388", "[一键启动向导] 使用现有实例：未选择文件夹或版本"), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
                     return;
                 }
                 _useExistingInstance = true;
@@ -900,8 +900,8 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
             if (SourceModeModpack.IsChecked == true)
             {
                 // 导入整合包走独立按钮（ImportModpackShortcut_Click），这里只提示用户点那个按钮。
-                ErrorPresenter.ShowFriendlyError("请先点击「选择整合包文件...」完成导入，导入成功后会自动跳到下一步。",
-                    "[一键启动向导] 导入整合包模式：未点击导入按钮", "提示");
+                ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_c9f40575549f1418", "请先点击「选择整合包文件...」完成导入，导入成功后会自动跳到下一步。"),
+                    XCL2.App.Services.Loc.T("Str_Legacy_ad88971132377e52", "[一键启动向导] 导入整合包模式：未点击导入按钮"), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
                 return;
             }
 
@@ -914,8 +914,8 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         {
             if (_owner.ConfigService.GetSelectedAccount() == null)
             {
-                ErrorPresenter.ShowFriendlyError("请先创建离线账户或登录微软账户，才能继续下一步。",
-                    "[一键启动向导] 步骤1：未选择账户", "提示");
+                ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_9faef363a1900b86", "请先创建离线账户或登录微软账户，才能继续下一步。"),
+                    XCL2.App.Services.Loc.T("Str_Legacy_ebaddf1072cd20dd", "[一键启动向导] 步骤1：未选择账户"), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
                 return;
             }
             // 使用现有实例/已导入整合包：跳过选版本/选Mod/选资源包，直接到第 5 步确认+启动。
@@ -1026,34 +1026,24 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
     {
         if (_useExistingInstance)
         {
-            SummaryText.Text = $"账户：{_owner.ConfigService.GetSelectedAccount()?.DisplayLabel}\n" +
-                $"使用现有实例：{_existingInstanceFolderPath}\n" +
-                $"版本：{_existingInstanceVersionId}\n\n" +
-                "不会重新下载任何文件，接下来只会自动检测/安装匹配的 Java，然后直接启动游戏。";
+            SummaryText.Text = XCL2.App.Services.Loc.F("Str_Legacy_3c875bd92a62bc7f", "账户：{0}\n使用现有实例：{1}\n版本：{2}\n\n不会重新下载任何文件，接下来只会自动检测/安装匹配的 Java，然后直接启动游戏。", (_owner.ConfigService.GetSelectedAccount()?.DisplayLabel), (_existingInstanceFolderPath), (_existingInstanceVersionId));
             return;
         }
 
         if (_importedModpack)
         {
-            SummaryText.Text = $"账户：{_owner.ConfigService.GetSelectedAccount()?.DisplayLabel}\n" +
-                "已通过整合包导入版本/Mod/资源包，接下来会自动检测/安装 Java 并直接启动游戏。";
+            SummaryText.Text = XCL2.App.Services.Loc.F("Str_Legacy_db80998785979548", "账户：{0}\n已通过整合包导入版本/Mod/资源包，接下来会自动检测/安装 Java 并直接启动游戏。", (_owner.ConfigService.GetSelectedAccount()?.DisplayLabel));
             return;
         }
 
         var acc = _owner.ConfigService.GetSelectedAccount();
-        var loaderDesc = _selectedLoaderType == ServerCoreType.Vanilla ? "原版" : _selectedLoaderType.ToString();
-        var mcVersion = McVersionCombo.SelectedItem as string ?? "(未选择)";
+        var loaderDesc = _selectedLoaderType == ServerCoreType.Vanilla ? XCL2.App.Services.Loc.T("Str_Ui_Vanilla_3", "原版") : _selectedLoaderType.ToString();
+        var mcVersion = McVersionCombo.SelectedItem as string ?? XCL2.App.Services.Loc.T("Str_Legacy_49fa5890f8cbe428", "(未选择)");
         var modCount = _modSelections.Count;
         var resCount = _resourceResults.Count(r => r.IsSelected);
 
         SummaryText.Text =
-            $"账户：{acc?.DisplayLabel}\n" +
-            $"游戏文件夹：{FolderPathBox.Text}\n" +
-            $"版本：{mcVersion}（{loaderDesc}）\n" +
-            $"Mod：{(modCount > 0 ? $"{modCount} 个" : "不安装")}\n" +
-            $"资源包/光影包：{(resCount > 0 ? $"{resCount} 个" : "不安装")}\n\n" +
-            "点击下面的按钮开始下载并启动游戏。核心步骤（版本/加载器/Java）失败会中止流程并提示；" +
-            "Mod/资源包这类次要步骤某一项失败只会跳过，不影响其它内容继续安装。";
+            XCL2.App.Services.Loc.F("Str_Legacy_679ef3282bb105c6", "账户：{0}\n游戏文件夹：{1}\n版本：{2}（{3}）\nMod：{4}\n资源包/光影包：{5}\n\n点击下面的按钮开始下载并启动游戏。核心步骤（版本/加载器/Java）失败会中止流程并提示；Mod/资源包这类次要步骤某一项失败只会跳过，不影响其它内容继续安装。", (acc?.DisplayLabel), (FolderPathBox.Text), (mcVersion), (loaderDesc), ((modCount > 0 ? $"{modCount} 个" : "不安装")), ((resCount > 0 ? $"{resCount} 个" : "不安装")));
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseWith(null);
@@ -1100,24 +1090,24 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                 cfg.SelectedFolderPath = existingFolder.Path;
                 cfg.SelectedVersionId = versionId;
                 _owner.ConfigService.Save();
-                ReportRun("使用现有实例", "跳过下载，直接进入 Java 检测。", 30);
+                ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_53f82d8029ef2257", "使用现有实例"), XCL2.App.Services.Loc.T("Str_Legacy_807332e38545e9c9", "跳过下载，直接进入 Java 检测。"), 30);
             }
             else if (_importedModpack)
             {
                 // 整合包已经把版本/Mod/资源包都装好了，这里只需要确认文件夹配置已经写回
                 // （ImportModpackShortcut_Click 里已经写过一次，这里是防御性兜底）。
                 versionId = _importedVersionId!;
-                ReportRun("整合包已导入", "跳过版本/Mod/资源包下载，直接进入 Java 检测。", 30);
+                ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_59c43c1cde4e3e93", "整合包已导入"), XCL2.App.Services.Loc.T("Str_Legacy_441d3b7a78c1efb9", "跳过版本/Mod/资源包下载，直接进入 Java 检测。"), 30);
             }
             else
             {
                 // 1) 文件夹：确定/新建
-                ReportRun("准备游戏文件夹", FolderPathBox.Text, 5);
+                ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_82a4e48d09579781", "准备游戏文件夹"), FolderPathBox.Text, 5);
                 var folderPath = string.IsNullOrWhiteSpace(FolderPathBox.Text)
                     ? Path.Combine(AppContext.BaseDirectory, ".minecraft")
                     : FolderPathBox.Text.Trim();
                 try { Directory.CreateDirectory(folderPath); }
-                catch (Exception ex) { throw new CriticalStepFailedException("准备游戏文件夹", ex); }
+                catch (Exception ex) { throw new CriticalStepFailedException(XCL2.App.Services.Loc.T("Str_Legacy_82a4e48d09579781", "准备游戏文件夹"), ex); }
 
                 var folder = cfg.Folders.FirstOrDefault(f => f.Path == folderPath);
                 if (folder == null)
@@ -1129,7 +1119,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                 _owner.ConfigService.Save();
 
                 if (McVersionCombo.SelectedItem is not string mcVersion)
-                    throw new CriticalStepFailedException("选择版本", new InvalidOperationException("没有选中 Minecraft 版本。"));
+                    throw new CriticalStepFailedException(XCL2.App.Services.Loc.T("Str_Legacy_8b614a5f1be45d28", "选择版本"), new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_a6ce92478a130c1a", "没有选中 Minecraft 版本。")));
 
                 var customInstanceName = string.IsNullOrWhiteSpace(QuickStartInstanceNameBox.Text)
                     ? null : QuickStartInstanceNameBox.Text.Trim();
@@ -1155,7 +1145,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                 //    阶段切换时更新一次文字，实测体感"快得多"主要就来自这里。
                 var installStageName = $"安装 {mcVersion}"
                     + (_selectedLoaderType == ServerCoreType.Vanilla ? "" : $"（{_selectedLoaderType}）");
-                ReportRun("下载游戏", $"「{installStageName}」已加入标题栏下载列表，可在那里查看进度、速度或取消。", 20);
+                ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_b606fa1d4fcc39f5", "下载游戏"), XCL2.App.Services.Loc.F("Str_Legacy_3acdbb6686da6b0a", "「{0}」已加入标题栏下载列表，可在那里查看进度、速度或取消。", (installStageName)), 20);
 
                 try
                 {
@@ -1167,7 +1157,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                             using var downloader = DownloadService.CreateAccelerated(cfg);
                             var manifest = await downloader.GetVersionManifestAsync(ct);
                             var entry = manifest.Versions.FirstOrDefault(v => v.Id == mcVersion)
-                                ?? throw new InvalidOperationException($"在版本清单中找不到 {mcVersion}。");
+                                ?? throw new InvalidOperationException(XCL2.App.Services.Loc.F("Str_Legacy_a930837f8c9e9d96", "在版本清单中找不到 {0}。", (mcVersion)));
                             await downloader.InstallVersionAsync(folderPath, entry, item.CreateProgress(), ct);
                             var installedId = mcVersion;
                             if (!string.IsNullOrWhiteSpace(customInstanceName))
@@ -1184,7 +1174,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                     else if (_selectedLoaderType == ServerCoreType.Fabric)
                     {
                         var buildVersion = (BuildVersionCombo.SelectedItem as ServerCoreBuild)?.DisplayVersion
-                            ?? throw new InvalidOperationException("没有选中 Fabric Loader 版本。");
+                            ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_0dd447c86eb4e25f", "没有选中 Fabric Loader 版本。"));
                         var installFabricApi = InstallFabricApiCheck.IsChecked == true;
                         versionId = await InstallLoaderInQueueAsync(installStageName, folderPath,
                             (service, progress, ct) => service.InstallFabricClientAsync(
@@ -1197,7 +1187,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                         var fullVersion = _selectedLoaderType == ServerCoreType.NeoForge
                             ? mcVersion
                             : (BuildVersionCombo.SelectedItem as ServerCoreBuild)?.DisplayVersion
-                                ?? throw new InvalidOperationException("没有选中安装器版本。");
+                                ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_a762e90bd5663afe", "没有选中安装器版本。"));
                         var javaForInstaller = javaPath!;
                         var loaderType = _selectedLoaderType;
                         versionId = await InstallLoaderInQueueAsync(installStageName, folderPath,
@@ -1215,7 +1205,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                 }
                 catch (Exception ex) when (ex is not CriticalStepFailedException)
                 {
-                    throw new CriticalStepFailedException("安装版本/加载器", ex);
+                    throw new CriticalStepFailedException(XCL2.App.Services.Loc.T("Str_Legacy_5b93b68d9747909f", "安装版本/加载器"), ex);
                 }
 
                 // 3) 下载"已选清单"里锁定的具体版本：次要步骤，单条失败跳过、不中止整个流程。
@@ -1225,7 +1215,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                 {
                     var selection = _modSelections[i];
                     var pct = 50 + (_modSelections.Count > 0 ? (double)i / _modSelections.Count * 20 : 0);
-                    ReportRun("下载 Mod", selection.Title, pct);
+                    ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_97b3b872464d15ae", "下载 Mod"), selection.Title, pct);
                     await DownloadModSelectionSafeAsync(folderPath, selection);
                 }
 
@@ -1235,13 +1225,13 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                 {
                     var res = selectedRes[i];
                     var pct = 70 + (selectedRes.Count > 0 ? (double)i / selectedRes.Count * 15 : 0);
-                    ReportRun("下载资源包/光影包", res.Title, pct);
+                    ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_63a5c9e4c9b09d97", "下载资源包/光影包"), res.Title, pct);
                     await DownloadResourceSafeAsync(folderPath, mcVersion, res);
                 }
             }
 
             // 5) Java 检测/下载（Fabric/原版走到这里才第一次确保 Java；Forge/NeoForge 之前已经确保过）。
-            ReportRun("检查 Java 环境", "", 88);
+            ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_8ffb9c51e1902437", "检查 Java 环境"), "", 88);
             var finalMinecraftDir = cfg.Folders.FirstOrDefault(f => f.Path == cfg.SelectedFolderPath)?.Path
                 ?? FolderPathBox.Text;
             string javaFinal;
@@ -1256,7 +1246,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
             }
             catch (Exception ex)
             {
-                throw new CriticalStepFailedException("安装 Java", ex);
+                throw new CriticalStepFailedException(XCL2.App.Services.Loc.T("Str_Legacy_1f4410a53a60b192", "安装 Java"), ex);
             }
             if (string.IsNullOrEmpty(cfg.JavaPath)) cfg.JavaPath = javaFinal;
 
@@ -1283,18 +1273,18 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
 
             _owner.ConfigService.Save();
 
-            ReportRun("全部就绪", "", 100);
+            ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_c16f14249537c96e", "全部就绪"), "", 100);
             await Task.Delay(200);
 
             _owner.RefreshSidebar();
             CloseWith(null);
 
             var launchNow = MessageBoxDialog.ShowConfirm(
-                $"你选择了一键启动游戏，是否立刻启动刚才下载的游戏？\n\n版本：{versionId}",
-                "下载完成");
+                XCL2.App.Services.Loc.F("Str_Legacy_632e1f626bc2149c", "你选择了一键启动游戏，是否立刻启动刚才下载的游戏？\n\n版本：{0}", (versionId)),
+                XCL2.App.Services.Loc.T("Str_Cs_Download_Complete", "下载完成"));
             if (!launchNow)
             {
-                ToastService.ShowSuccess($"「{versionId}」已经装好并设为当前版本，随时可以从主界面点「启动游戏」进入。");
+                ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_60a710dab0d9c634", "「{0}」已经装好并设为当前版本，随时可以从主界面点「启动游戏」进入。", (versionId)));
                 return;
             }
 
@@ -1302,21 +1292,21 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         }
         catch (OperationCanceledException)
         {
-            ToastService.ShowInfo("一键启动已取消。已下载并校验通过的文件会保留，重新运行向导即可继续补全。");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_18fcd43195af9d5b", "一键启动已取消。已下载并校验通过的文件会保留，重新运行向导即可继续补全。"));
         }
         catch (CriticalStepFailedException ex)
         {
-            ErrorPresenter.ShowFriendlyError(
-                $"「{ex.StageName}」这一步失败了，一键启动没能完成，可能是网络连接问题或下载源暂时不可用，建议稍后重试。",
-                $"[一键启动失败 - {ex.StageName}] {ex.InnerException}",
-                "一键开始游戏失败");
+            ErrorPresenter.ShowDownloadFailure(
+                XCL2.App.Services.Loc.F("Str_Legacy_bb37015668a0590e", "「{0}」这一步失败了，一键启动没能完成，可能是网络连接问题或下载源暂时不可用，建议稍后重试。", (ex.StageName)),
+                XCL2.App.Services.Loc.F("Str_Legacy_49fe43a093480a7c", "[一键启动失败 - {0}] {1}", (ex.StageName), (ex.InnerException)),
+                XCL2.App.Services.Loc.T("Str_Legacy_771cf69ac91fa351", "一键开始游戏失败"));
         }
         catch (Exception ex)
         {
             ErrorPresenter.ShowFriendlyError(
-                "一键启动过程中出现了意外错误，建议检查网络连接后重试。",
-                $"[一键启动失败 - 未分类异常] {ex}",
-                "一键开始游戏失败");
+                XCL2.App.Services.Loc.T("Str_Legacy_5a42aa8621381414", "一键启动过程中出现了意外错误，建议检查网络连接后重试。"),
+                XCL2.App.Services.Loc.F("Str_Legacy_dc70504554ddba79", "[一键启动失败 - 未分类异常] {0}", (ex)),
+                XCL2.App.Services.Loc.T("Str_Legacy_771cf69ac91fa351", "一键开始游戏失败"));
         }
         finally
         {
@@ -1356,12 +1346,12 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         var found = _javaService.FindJava(cfg.JavaPath, preferMajor, _owner.ConfigService);
         if (found != null)
         {
-            ReportRun("检查 Java 环境", $"已找到可用 Java：{found}", stageOffset + stageWeight);
+            ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_8ffb9c51e1902437", "检查 Java 环境"), XCL2.App.Services.Loc.F("Str_Legacy_36280073c0714d81", "已找到可用 Java：{0}", (found)), stageOffset + stageWeight);
             return found;
         }
 
         var targetMajor = JavaService.GetDownloadTargetMajorVersion(preferMajor ?? 21);
-        ReportRun("下载 Java 运行时", $"本机没有匹配的 Java，已把「Java {targetMajor}」加入标题栏下载列表。", stageOffset);
+        ReportRun(XCL2.App.Services.Loc.T("Str_Cs_Downloading_The_Java_Runtime", "下载 Java 运行时"), XCL2.App.Services.Loc.F("Str_Legacy_f200c87f01f798af", "本机没有匹配的 Java，已把「Java {0}」加入标题栏下载列表。", (targetMajor)), stageOffset);
 
         var request = new JavaDownloadRequest(
             targetMajor,
@@ -1427,7 +1417,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         {
             // 次要步骤失败不中止整体流程，只记录到运行详情文本里（用户在步骤 5 界面能看到这行
             // 一闪而过；更完整的记录可以在后续版本里接入 LogsPage，这里先保证不阻断主流程）。
-            ReportRun("下载 Mod", $"{selection.Title}：下载失败（{ex.Message}），已跳过", RunBar.Value);
+            ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_97b3b872464d15ae", "下载 Mod"), XCL2.App.Services.Loc.F("Str_Legacy_3a9fc1edb2f55435", "{0}：下载失败（{1}），已跳过", (selection.Title), (ex.Message)), RunBar.Value);
         }
     }
 
@@ -1441,7 +1431,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                 var pick = versions.FirstOrDefault();
                 if (pick == null)
                 {
-                    ReportRun("下载资源包/光影包", $"{res.Title}：没有匹配 {mcVersion} 的版本，已跳过", RunBar.Value);
+                    ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_63a5c9e4c9b09d97", "下载资源包/光影包"), XCL2.App.Services.Loc.F("Str_Legacy_90f385636c02a875", "{0}：没有匹配 {1} 的版本，已跳过", (res.Title), (mcVersion)), RunBar.Value);
                     return;
                 }
                 await _modrinth.DownloadResourceAsync(minecraftDir, _selectedResourceType, pick, null, saveName: null);
@@ -1453,7 +1443,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                 var pick = files.FirstOrDefault();
                 if (pick == null)
                 {
-                    ReportRun("下载资源包/光影包", $"{res.Title}：没有匹配 {mcVersion} 的文件，已跳过", RunBar.Value);
+                    ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_63a5c9e4c9b09d97", "下载资源包/光影包"), XCL2.App.Services.Loc.F("Str_Legacy_ea1c5f289dfcde84", "{0}：没有匹配 {1} 的文件，已跳过", (res.Title), (mcVersion)), RunBar.Value);
                     return;
                 }
                 var kind = _selectedResourceType == ModrinthResourceType.Shader
@@ -1463,7 +1453,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            ReportRun("下载资源包/光影包", $"{res.Title}：下载失败（{ex.Message}），已跳过", RunBar.Value);
+            ReportRun(XCL2.App.Services.Loc.T("Str_Legacy_63a5c9e4c9b09d97", "下载资源包/光影包"), XCL2.App.Services.Loc.F("Str_Legacy_3a9fc1edb2f55435", "{0}：下载失败（{1}），已跳过", (res.Title), (ex.Message)), RunBar.Value);
         }
     }
 }

@@ -14,6 +14,7 @@ public sealed class PluginMessageService
     internal PluginMessageService(PluginContext context) { _context = context; }
     public ImmutableArray<PluginPeer> GetPeers()
     {
+        if (_context.Remote is { } remote) return remote.Request<ImmutableArray<PluginPeer>>("messages.peers", null);
         _context.Permissions.Demand(PluginPermissionNames.Messaging);
         return _context.Host.Owner.Plugins.Plugins.Where(p => p.Context != null && !p.Context.IsStopped && p.Metadata != null &&
             p.Context.Permissions.Has(PluginPermissionNames.Messaging) && _context.Metadata.Dependencies.Any(d =>
@@ -22,12 +23,15 @@ public sealed class PluginMessageService
     }
     public IDisposable Subscribe(string channel, Func<PluginMessage, CancellationToken, ValueTask> callback)
     {
+        if (_context.Remote is { } remote)
+            return _context.Track(remote.Subscribe("messages.subscribe", new { channel }, callback));
         _context.Permissions.Demand(PluginPermissionNames.Messaging); ArgumentException.ThrowIfNullOrWhiteSpace(channel); ArgumentNullException.ThrowIfNull(callback);
         if (channel.Length > 128) throw new ArgumentException("消息通道名超过 128 字符。");
         return _context.Track(PluginMessageRegistry.Add(_context, channel, callback));
     }
     public async Task<int> SendAsync(string targetPluginId, string channel, JsonElement payload, CancellationToken ct = default)
     {
+        if (_context.Remote is { } remote) return await remote.RequestAsync<int>("messages.send", new { targetPluginId, channel, payload }, ct).ConfigureAwait(false);
         _context.Permissions.Demand(PluginPermissionNames.Messaging);
         ArgumentException.ThrowIfNullOrWhiteSpace(channel);
         if (!GetPeers().Any(p => p.InstanceId == targetPluginId)) throw new PluginOperationException("UndeclaredDependency", "目标必须是清单声明且已加载的依赖插件实例。");

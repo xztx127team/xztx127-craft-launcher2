@@ -12,24 +12,24 @@ public sealed class TouchpadProcessRow : INotifyPropertyChanged
 {
     public GameProcessInfo? Info { get; }
     public KnownWindowInfo? Window { get; private set; }
-    public string TitleLine => Info == null ? Window?.Title ?? "窗口"
+    public string TitleLine => Info == null ? Window?.Title ?? XCL2.App.Services.Loc.T("Str_Legacy_7d4c72f4ba777efd", "窗口")
         : Window == null ? Info.VersionId : $"{Info.VersionId} · {Window.Title}";
     public string DetailLine => Info != null
-        ? $"账户：{Info.AccountLabel}  |  PID {Info.Pid}  |  {Window?.ProcessName ?? "游戏"}  |  {Info.TouchInputRoute}"
+        ? XCL2.App.Services.Loc.F("Str_Legacy_3bca13c12fe2e6de", "账户：{0}  |  PID {1}  |  {2}  |  {3}", (Info.AccountLabel), (Info.Pid), (Window?.ProcessName ?? "游戏"), (Info.TouchInputRoute))
         : $"PID {Window?.Pid}  |  {Window?.ProcessName}  |  HWND 0x{Window?.Handle.ToInt64():X}";
     public TouchOverlayState State { get; private set; }
     public string? ErrorText { get; private set; }
-    public string LocationLine => Info?.GameDir ?? "独立窗口触摸板 · 开启后切回此窗口即可使用";
+    public string LocationLine => Info?.GameDir ?? XCL2.App.Services.Loc.T("Str_Legacy_3b9aafd1a54cc8c9", "独立窗口触摸板 · 开启后切回此窗口即可使用");
     public bool UsesWindowSession => Window != null && (Info == null ||
         WindowTouchOverlayService.GetStatus(Window).State != TouchOverlayState.Disabled);
     public Visibility ErrorVisibility => string.IsNullOrEmpty(ErrorText) ? Visibility.Collapsed : Visibility.Visible;
     public string StatusText => (State switch
     {
-        TouchOverlayState.Starting => "正在开启…",
-        TouchOverlayState.Enabled => "已开启",
-        TouchOverlayState.Failed => "开启失败",
-        _ => "未开启"
-    }) + (Window?.IsForeground == true ? " · 当前前台" : "");
+        TouchOverlayState.Starting => XCL2.App.Services.Loc.T("Str_Legacy_1f24a17d99bd3122", "正在开启…"),
+        TouchOverlayState.Enabled => XCL2.App.Services.Loc.T("Str_Legacy_ad0e25eddd335f8c", "已开启"),
+        TouchOverlayState.Failed => XCL2.App.Services.Loc.T("Str_Legacy_51d9435fa6e8daa7", "开启失败"),
+        _ => XCL2.App.Services.Loc.T("Str_Legacy_dd4a799413c8651c", "未开启")
+    }) + (Window?.IsForeground == true ? XCL2.App.Services.Loc.T("Str_Legacy_cc14d8fe84bd4286", " · 当前前台") : "");
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -62,28 +62,19 @@ public partial class TouchpadManagerWindow : OverlayDialogControl
     private readonly GameProcessManager _manager;
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        var previousEffect = Effect;
-        try
+        if (!TouchUseTerms.Ensure(_settings)) return;
+        // Native modal window already disables the parent; do not blur a live list with a one-second refresh.
+        var settings = new TouchControlsSettingsWindow();
+        var owner = Window.GetWindow(this);
+        if (owner != null)
         {
-            // 主界面的磨砂保持；打开按键设置时，后面的触摸板管理面板也磨砂。
-            SetCurrentValue(EffectProperty, new System.Windows.Media.Effects.BlurEffect
-            {
-                Radius = 12,
-                RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance
-            });
-            var settings = new TouchControlsSettingsWindow();
-            var owner = Window.GetWindow(this);
-            if (owner != null)
-            {
-                settings.Owner = owner;
-                settings.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            }
-            settings.ShowDialog();
+            settings.Owner = owner;
+            settings.WindowStartupLocation = WindowStartupLocation.CenterOwner;
         }
-        finally { SetCurrentValue(EffectProperty, previousEffect); }
+        settings.ShowDialog();
     }
 
-    private readonly AppConfig _config;
+    private readonly ConfigService _settings;
     private readonly ObservableCollection<TouchpadProcessRow> _rows = new();
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _subscribed;
@@ -110,11 +101,12 @@ public partial class TouchpadManagerWindow : OverlayDialogControl
         finally { _discovering = false; }
     }
 
-    public TouchpadManagerWindow(GameProcessManager manager, AppConfig config)
+    public TouchpadManagerWindow(GameProcessManager manager, ConfigService settings)
     {
         _manager = manager;
-        _config = config;
+        _settings = settings;
         InitializeComponent();
+        Width = Math.Clamp((Application.Current?.MainWindow?.ActualWidth ?? 700) - 64, MinWidth, 600);
         MaxHeight = Math.Max(340, Math.Min(580, (Application.Current?.MainWindow?.ActualHeight ?? 700) - 80));
         MinHeight = Math.Min(MinHeight, MaxHeight);
         InstanceListBox.ItemsSource = _rows;
@@ -190,11 +182,10 @@ public partial class TouchpadManagerWindow : OverlayDialogControl
         // 保留现有行对象与选中项，定时刷新不会打断选择或重置滚动位置。
         if (wasEmpty && _rows.Count == 1) InstanceListBox.SelectedIndex = 0;
         EmptyHint.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyHint.Text = ShowAllWindowsCheck.IsChecked == true ? "暂未发现可见的应用窗口。" : "暂无正在运行的游戏实例\n勾选“显示所有已知窗口”可为其他应用开启触摸板。";
+        EmptyHint.Text = ShowAllWindowsCheck.IsChecked == true ? XCL2.App.Services.Loc.T("Str_Legacy_e20601bb32efae64", "暂未发现可见的应用窗口。") : XCL2.App.Services.Loc.T("Str_Legacy_899f659b5fc8e25d", "暂无正在运行的游戏实例\n勾选“显示所有已知窗口”可为其他应用开启触摸板。");
         var enabled = _rows.Count(row => row.State == TouchOverlayState.Enabled);
         var starting = _rows.Count(row => row.State == TouchOverlayState.Starting);
-        SummaryText.Text = $"运行中：{running.Count} 个游戏  ·  其他窗口：{_rows.Count(r => r.Info == null)} 个  ·  触摸板已开启：{enabled} 个" +
-                           (starting > 0 ? $"  ·  正在开启：{starting} 个" : "");
+        SummaryText.Text = XCL2.App.Services.Loc.F("Str_Legacy_e38736f38ad19a22", "运行中：{0} 个游戏  ·  其他窗口：{1} 个  ·  触摸板已开启：{2} 个{3}", (running.Count), (_rows.Count(r => r.Info == null)), (enabled), ((starting > 0 ? $"  ·  正在开启：{starting} 个" : "")));
         RefreshActions();
     }
 
@@ -203,12 +194,12 @@ public partial class TouchpadManagerWindow : OverlayDialogControl
         var row = InstanceListBox.SelectedItem as TouchpadProcessRow;
         var reason = row?.UsesWindowSession == true ? WindowTouchOverlayService.UnavailableReason(row.Window!) : null;
         var running = row != null && (row.UsesWindowSession ? reason == null : row.Info is { HasExited: false });
-        EnableButton.ToolTip = row == null ? "请先选择游戏或应用窗口。" : reason ?? "开启后切回选中的窗口即可使用触摸板。";
+        EnableButton.ToolTip = row == null ? XCL2.App.Services.Loc.T("Str_Legacy_7795b30dd8b0c2e3", "请先选择游戏或应用窗口。") : reason ?? XCL2.App.Services.Loc.T("Str_Legacy_d2f2db478e68a215", "开启后切回选中的窗口即可使用触摸板。");
         EnableButton.IsEnabled = running &&
             (row!.State is TouchOverlayState.Disabled or TouchOverlayState.Failed);
         DisableButton.IsEnabled = row != null && (row.UsesWindowSession
             ? row.State != TouchOverlayState.Disabled : row.Info?.TouchModeEnabled == true);
-        DisableButton.Content = row?.State == TouchOverlayState.Starting ? "取消开启" : "关闭触摸板";
+        DisableButton.Content = row?.State == TouchOverlayState.Starting ? XCL2.App.Services.Loc.T("Str_Legacy_7746648a82abfaa0", "取消开启") : XCL2.App.Services.Loc.T("Str_Legacy_2f1ff6e43d6be56a", "关闭触摸板");
     }
 
     private void InstanceListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -216,10 +207,10 @@ public partial class TouchpadManagerWindow : OverlayDialogControl
 
     private void EnableButton_Click(object sender, RoutedEventArgs e)
     {
-        if (InstanceListBox.SelectedItem is TouchpadProcessRow row)
+        if (InstanceListBox.SelectedItem is TouchpadProcessRow row && TouchUseTerms.Ensure(_settings))
         {
-            if (row.UsesWindowSession) WindowTouchOverlayService.Enable(row.Window!, _config);
-            else if (row.Info is { HasExited: false }) TouchOverlayService.Enable(row.Info, _config);
+            if (row.UsesWindowSession) WindowTouchOverlayService.Enable(row.Window!, _settings.Config);
+            else if (row.Info is { HasExited: false }) TouchOverlayService.Enable(row.Info, _settings.Config);
         }
         RefreshInstances();
     }

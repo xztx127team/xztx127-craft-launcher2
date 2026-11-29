@@ -20,13 +20,13 @@ public sealed class LaunchSummaryDialog : OverlayDialogControl
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var title = Text("启动摘要", 20); title.FontWeight = FontWeights.SemiBold;
+        var title = Text(XCL2.App.Services.Loc.T("Str_Legacy_4e04c453a3cd8d93", "启动摘要"), 20); title.FontWeight = FontWeights.SemiBold;
         title.Margin = new Thickness(0, 0, 0, 14); root.Children.Add(title);
-        _rows.Children.Add(Text("正在读取本地设置…", 13));
+        _rows.Children.Add(Text(XCL2.App.Services.Loc.T("Str_Legacy_a048d73536fd08d7", "正在读取本地设置…"), 13));
         var scroll = new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Grid.SetRow(scroll, 1); root.Children.Add(scroll);
-        var close = new Button { Content = "关闭", Padding = new Thickness(18, 6, 18, 6),
+        var close = new Button { Content = XCL2.App.Services.Loc.T("Str_Common_Close", "关闭"), Padding = new Thickness(18, 6, 18, 6),
             HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
         close.Click += (_, _) => Close(); Grid.SetRow(close, 2); root.Children.Add(close);
         var border = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(22), Child = root };
@@ -48,14 +48,14 @@ public sealed class LaunchSummaryDialog : OverlayDialogControl
                     label.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
                     _rows.Children.Add(label); _rows.Children.Add(Text(row.Value, 13));
                 }
-                var note = Text("摘要只读取本地信息，不会联网或执行命令。实际启动前会再次检查配置。", 12);
+                var note = Text(XCL2.App.Services.Loc.T("Str_Legacy_3500d6fe0c3eef21", "摘要只读取本地信息，不会联网或执行命令。实际启动前会再次检查配置。"), 12);
                 note.Margin = new Thickness(0, 14, 0, 0); _rows.Children.Add(note);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 if (_cancellation.IsCancellationRequested) return;
-                _rows.Children.Clear(); _rows.Children.Add(Text("无法读取摘要，请检查所选实例。", 13));
+                _rows.Children.Clear(); _rows.Children.Add(Text(XCL2.App.Services.Loc.T("Str_Legacy_47b3d930be308bca", "无法读取摘要，请检查所选实例。"), 13));
                 ErrorPresenter.LogFallback("读取启动摘要失败", ex);
             }
         };

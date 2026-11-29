@@ -23,7 +23,8 @@ public static class UiRenderScheduler
         Window? window = null;
         DispatcherOperation? continuation = null;
         CancellationTokenRegistration registration = default;
-        var fallback = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
+        // Recovery must not sit below a continuous stream of layout/render work.
+        var fallback = new DispatcherTimer(DispatcherPriority.Normal, dispatcher)
             { Interval = TimeSpan.FromMilliseconds(250) };
 
         void Finish(bool rendered)

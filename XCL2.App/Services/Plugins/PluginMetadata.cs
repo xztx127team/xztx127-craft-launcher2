@@ -17,7 +17,7 @@ public sealed record PluginMetadata(string DeclaredId, string InstanceId, string
 
 internal static class PluginApi
 {
-    internal static readonly Version Version = new(2, 3);
+    internal static readonly Version Version = new(2, 4);
 }
 
 internal sealed record PluginSemanticVersion(BigInteger Major, BigInteger Minor, BigInteger Patch, string[] Prerelease)

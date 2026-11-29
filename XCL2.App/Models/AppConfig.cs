@@ -112,9 +112,9 @@ public enum LifecycleBackupTargetMode
 /// </summary>
 public enum IntegrityCheckMode
 {
-    /// <summary>只查关键文件（version json、client jar、加载器 jar/依赖库）+ assets 按"数量"抽查，不逐个核对哈希，速度快。</summary>
+    /// <summary>只查清单声明的关键文件与资源是否存在、是否为空及已知大小，不计算游戏文件哈希。</summary>
     Simple,
-    /// <summary>在 Simple 的基础上，assets 里每一个 object 文件也逐个核对是否存在、大小是否匹配，更准但启动前会慢一些。</summary>
+    /// <summary>在 Simple 基础上核对 JAR 中央目录与必要入口；不读取存档、不逐个计算哈希。</summary>
     Strict
 }
 
@@ -198,9 +198,8 @@ public partial class AppConfig
     public VideoBackgroundFitMode CustomBackgroundVideoFitMode { get; set; } = VideoBackgroundFitMode.Crop;
 
     /// <summary>
-    /// 启动前完整性检查的严格程度。null 表示用户还没选过——首次触发检查时会弹一个
-    /// 10 秒倒计时的选择框，选完（或超时后自动按 Simple）就把结果写回这里，之后不再重复问，
-    /// 用户也可以随时在设置页里改。见 IntegrityCheckModeChoiceDialog。
+    /// 启动前完整性检查的严格程度。null 默认轻量检查，不弹首次选择框。
+    /// 用户可以在设置中改为严格校验；无法验证的信息与确定缺失分开显示。
     /// </summary>
     public IntegrityCheckMode? IntegrityCheckMode { get; set; }
 
@@ -241,6 +240,13 @@ public partial class AppConfig
 
     public string LauncherLanguage { get; set; } = "zh-Hans";
 
+    /// <summary>Agreement for automatic online translation when one of the 50 added
+    /// beta UI languages is selected. The user explicitly chooses Yes/No before the
+    /// selection is saved. A matching Yes automatically starts translation, without
+    /// any additional on/off toggle. Empty by default, cleared for bundled locales.
+    /// This setting governs beta UI translation only, not other launcher networking.</summary>
+    public string BetaOnlineTranslationConsentCode { get; set; } = "";
+
     /// <summary>
     /// 游戏内左下角"版本类型"水印文字（对应启动参数 --versionType，Minecraft 客户端本身
     /// 就会把该值渲染在主菜单/游戏内左下角，例如原版官方启动器传的是 "release"，
@@ -251,6 +257,8 @@ public partial class AppConfig
     /// 概念，不要混淆——一个决定游戏窗口里显示什么，一个决定启动器窗口本身显示什么语言。
     /// </summary>
     public string GameVersionTypeLabel { get; set; } = "XCL2";
+
+    public bool LauncherHelpFirstSessionStarted { get; set; }
 
     /// <summary>是否已经完成过首次启动向导（新手引导）。默认 false；向导跑完/用户主动跳过后设为 true，
     /// 之后启动器不会再自动弹出，但用户仍可在设置页手动"重新打开新手引导"。</summary>
@@ -326,9 +334,9 @@ public partial class AppConfig
     /// <summary>工具箱快捷入口：Tab 索引，顺序由用户管理。
     /// 0=成就图片（默认第一个，百宝箱打开时也是默认停留的 Tab——TabControl 没显式设置
     /// SelectedIndex，WPF 默认选中第一个 TabItem，所以两处口径天然一致，不需要额外同步）。
-    /// 33=数据包互转、35=下载正版账户皮肤 是这次新加进默认置顶列表的两项。</summary>
-    public List<int> ToolboxPinnedTabOrder { get; set; } = new() { 0, 1, 2, 3, 33, 35 };
-    public int ToolboxVisibleCount { get; set; } = 6;
+    /// 保持原先实际可见的六项，104=截屏录屏 追加为第七项。</summary>
+    public List<int> ToolboxPinnedTabOrder { get; set; } = new() { 0, 1, 2, 3, 35, 4, 104 };
+    public int ToolboxVisibleCount { get; set; } = 7;
 
     /// <summary>上次选择的 Java 主版本号（8~25），仅高级模式下由用户修改，傻瓜模式固定使用推荐版本</summary>
     public int PreferredJavaMajorVersion { get; set; } = 21;
@@ -833,7 +841,7 @@ public partial class AppConfig
     /// 100 为最强磨砂。该值只控制用户导入的背景图片层，不与“面板透明度”绑定，
     /// 因此切换面板透明度或 Win11 Mica/Acrylic 材质时不会把用户选好的磨砂度覆盖掉。
     /// </summary>
-    public int CustomBackgroundFrostPercent { get; set; } = 65;
+    public int CustomBackgroundFrostPercent { get; set; }
 
     public List<string> CustomBackgroundImageCandidates { get; set; } = new();
 
@@ -933,6 +941,16 @@ public partial class AppConfig
     /// 又不影响阅读\"的折中值。
     /// </summary>
     public int WindowOpacityPercent { get; set; } = 88;
+
+    public bool SettingsLiquidGlassEnabled { get; set; }
+    public bool PageGlassEnabled { get; set; }
+    public bool DialogGlassEnabled { get; set; }
+    public bool PagePointerLightEnabled { get; set; } = true;
+    public bool CardPointerLightEnabled { get; set; } = true;
+    public int PointerLightStrengthPercent { get; set; } = 50;
+    public int MaterialBlurRadius { get; set; } = 12;
+    public int SettingsGlassTransparencyPercent { get; set; } = 38;
+    public int SettingsGlassLightPercent { get; set; } = 55;
 
     /// <summary>
     /// Windows 11 新光效/新图形设计支持开关。默认 false（关闭，需要去设置里手动开启）——
@@ -1169,7 +1187,7 @@ public partial class AppConfig
     /// <summary>弹窗背景透明度百分比（20~100，100=完全不透明）。仅在 <see cref="PopupUseCustomAppearance"/> 开启时生效。</summary>
     public int PopupOpacityPercent { get; set; } = 92;
     /// <summary>弹窗磨砂强度（0~100，0=不磨砂/清晰，100=最强磨砂）。仅在 <see cref="PopupUseCustomAppearance"/> 开启时生效。</summary>
-    public int PopupFrostPercent { get; set; } = 40;
+    public int PopupFrostPercent { get; set; }
     /// <summary>弹窗内文字透明度百分比（40~100）。仅在 <see cref="PopupUseCustomAppearance"/> 开启时生效。</summary>
     public int PopupTextOpacityPercent { get; set; } = 100;
 
@@ -1178,7 +1196,7 @@ public partial class AppConfig
     /// <summary>抽屉背景透明度百分比（20~100）。仅在 <see cref="DrawerUseCustomAppearance"/> 开启时生效。</summary>
     public int DrawerOpacityPercent { get; set; } = 92;
     /// <summary>抽屉磨砂强度（0~100）。仅在 <see cref="DrawerUseCustomAppearance"/> 开启时生效。</summary>
-    public int DrawerFrostPercent { get; set; } = 40;
+    public int DrawerFrostPercent { get; set; }
     /// <summary>抽屉内文字透明度百分比（40~100）。仅在 <see cref="DrawerUseCustomAppearance"/> 开启时生效。</summary>
     public int DrawerTextOpacityPercent { get; set; } = 100;
 

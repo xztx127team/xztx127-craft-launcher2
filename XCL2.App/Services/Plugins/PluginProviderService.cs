@@ -42,7 +42,7 @@ public interface IPluginLoginProvider
 }
 
 /// <summary>任意线程注册；实际业务回调在插件后台域执行，宿主停止时自动移除。</summary>
-public sealed class PluginProviderService
+public sealed partial class PluginProviderService
 {
     private readonly PluginContext _context;
     internal PluginProviderService(PluginContext context) { _context = context; }
@@ -57,6 +57,7 @@ public sealed class PluginProviderService
     private IDisposable Register(string kind, string permission, PluginProviderDefinition definition, object provider)
     {
         ArgumentNullException.ThrowIfNull(definition); ArgumentNullException.ThrowIfNull(provider);
+        if (_context.Remote is { } remote) return RegisterRemoteProvider(remote, kind, definition, provider);
         _ = _context.Host; _context.Permissions.Demand(permission);
         if (!System.Text.RegularExpressions.Regex.IsMatch(definition.Id, "\\A[a-z0-9][a-z0-9._-]{0,127}\\z")) throw new ArgumentException("提供者 Id 无效。");
         ArgumentException.ThrowIfNullOrWhiteSpace(definition.Name);
@@ -141,7 +142,7 @@ internal static class PluginProviderRegistry
     }
     internal static string Safe(string text) => PluginHostBridge.Current?.Safe(text) ?? text;
     internal static bool ValidUrl(string? url) => url != null && Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" &&
-        uri.UserInfo.Length == 0 && Safe(url) == url && url.Length <= 8192;
+        uri.UserInfo.Length == 0 && PluginNetworkPolicy.IsPublicHost(uri.DnsSafeHost) && Safe(url) == url && url.Length <= 8192;
     internal static bool ValidFileName(string name) => !string.IsNullOrWhiteSpace(name) && name.Length <= 200 && name != "." && name != ".." &&
         name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && !name.Contains('/') && !name.Contains('\\') && Safe(name) == name;
 }
@@ -153,11 +154,12 @@ public sealed class PluginNetworkService
     internal PluginNetworkService(PluginContext context) { _context = context; }
     public async Task<string> GetTextAsync(string url, CancellationToken ct = default)
     {
+        if (_context.Remote is { } remote) return await remote.RequestAsync<string>("network.getText", new { url }, ct).ConfigureAwait(false);
         _context.Permissions.Demand(PluginPermissionNames.Network);
         if (!PluginProviderRegistry.ValidUrl(url)) throw new PluginOperationException("InvalidUrl", "仅允许无用户信息的 HTTP(S) 地址。");
-        var revision = Interlocked.Read(ref _context.AuthorizationRevision);
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _context.Stopping); stop.CancelAfter(TimeSpan.FromSeconds(30));
-        using var http = new HttpClient(new HttpClientHandler { UseCookies = false, UseDefaultCredentials = false });
+        using var scope = new PluginOperationScope(_context, ct, PluginPermissionNames.Network);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(scope.Token); stop.CancelAfter(TimeSpan.FromSeconds(30));
+        using var http = PluginNetworkPolicy.CreateClient(TimeSpan.FromSeconds(30));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("XCL2-Plugin/1.9");
         using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
@@ -168,8 +170,7 @@ public sealed class PluginNetworkService
             if (data.Length + read > 4 * 1024 * 1024) throw new PluginOperationException("ResponseTooLarge", "网络响应超过 4 MiB。");
             data.Write(buffer, 0, read);
         }
-        _context.Permissions.Demand(PluginPermissionNames.Network);
-        if (revision != Interlocked.Read(ref _context.AuthorizationRevision)) throw new PluginOperationException("AuthorizationChanged", "网络读取期间授权已变更。");
+        scope.Check();
         return _context.Host.Safe(System.Text.Encoding.UTF8.GetString(data.ToArray()));
     }
 }
@@ -179,13 +180,24 @@ public sealed class PluginInstallWorkspace
 {
     private readonly PluginContext _context;
     private readonly CancellationToken _operation;
+    private readonly string? _remoteWorkspaceId;
     private int _closed;
     internal string Root { get; }
     public string VersionId { get; }
     internal PluginInstallWorkspace(PluginContext context, string versionId, CancellationToken operation)
     {
         _context = context; VersionId = versionId; _operation = operation;
-        Root = Path.Combine(context.DataDirectory, "install", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(Root);
+        Root = Path.Combine(context.BrokerDirectory, "install", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(Root);
+    }
+    internal PluginInstallWorkspace(PluginContext context, string workspaceId, string versionId, CancellationToken operation)
+    {
+        _context = context; _remoteWorkspaceId = workspaceId; VersionId = versionId; _operation = operation;
+        Root = ""; // An opaque broker handle does not disclose or map the host's working directory.
+    }
+    private void EnsureRemoteOpen()
+    {
+        if (Volatile.Read(ref _closed) != 0) throw new ObjectDisposedException(nameof(PluginInstallWorkspace));
+        _operation.ThrowIfCancellationRequested(); _context.EnsureActive();
     }
     private string PathFor(string relative)
     {
@@ -199,6 +211,13 @@ public sealed class PluginInstallWorkspace
     }
     public async Task WriteVersionJsonAsync(string json, CancellationToken ct = default)
     {
+        if (_remoteWorkspaceId != null && _context.Remote is { } remote)
+        {
+            EnsureRemoteOpen();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _operation, _context.Stopping);
+            await remote.RequestAsync<bool>("workspace.writeVersionJson", new { workspaceId = _remoteWorkspaceId, json }, linked.Token).ConfigureAwait(false); return;
+        }
+
         _context.Permissions.Demand(PluginPermissionNames.InstanceFilesWrite);
         if (json.Length > 4 * 1024 * 1024 || _context.Host.Safe(json) != json) throw new PluginOperationException("InvalidVersionJson", "版本 JSON 过大或包含受保护凭据。");
         using var parsed = JsonDocument.Parse(json);
@@ -211,12 +230,20 @@ public sealed class PluginInstallWorkspace
     }
     public async Task DownloadFileAsync(string url, string relativePath, string? sha1 = null, CancellationToken ct = default)
     {
+        if (_remoteWorkspaceId != null && _context.Remote is { } remote)
+        {
+            EnsureRemoteOpen();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _operation, _context.Stopping);
+            await remote.RequestAsync<bool>("workspace.downloadFile", new { workspaceId = _remoteWorkspaceId, url, relativePath, sha1 }, linked.Token).ConfigureAwait(false); return;
+        }
+
         _context.Permissions.Demand(PluginPermissionNames.InstanceFilesWrite); _context.Permissions.Demand(PluginPermissionNames.Network);
         if (!PluginProviderRegistry.ValidUrl(url)) throw new PluginOperationException("InvalidUrl", "下载地址无效。");
         var path = PathFor(relativePath);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _operation, _context.Stopping);
-        using var download = new GenericFileDownloadService();
-        await download.DownloadAsync(url, Path.GetDirectoryName(path)!, Path.GetFileName(path), null, ct: stop.Token).ConfigureAwait(false);
+        using var http = PluginNetworkPolicy.CreateClient(TimeSpan.FromMinutes(30));
+        await DownloadEndpoints.DownloadFilesWithFallbackAsync(http, new[] { url }, false, path,
+            "插件文件下载失败。", ct: stop.Token, expectedSha1: sha1).ConfigureAwait(false);
         if (!string.IsNullOrEmpty(sha1))
         {
             await using var stream = File.OpenRead(path);
@@ -229,6 +256,13 @@ public sealed class PluginInstallWorkspace
 
     public async Task<int> RunJavaInstallerAsync(string relativeJar, ImmutableArray<string> arguments, CancellationToken ct = default)
     {
+        if (_remoteWorkspaceId != null && _context.Remote is { } remote)
+        {
+            EnsureRemoteOpen();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _operation, _context.Stopping);
+            return await remote.RequestAsync<int>("workspace.runJavaInstaller", new { workspaceId = _remoteWorkspaceId, relativeJar, arguments }, linked.Token).ConfigureAwait(false);
+        }
+
         _context.Permissions.Demand(PluginPermissionNames.ProcessInstall); _context.Permissions.Demand(PluginPermissionNames.InstanceFilesWrite);
         if (arguments.IsDefault || arguments.Length > 128 || arguments.Any(a => a == null || a.Length > 8192 || a.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0))
             throw new PluginOperationException("InvalidArguments", "安装器参数无效。");

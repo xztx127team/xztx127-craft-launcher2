@@ -39,6 +39,7 @@ public partial class AiQuestionCard : UserControl
     private readonly List<Border> _optionRows = new();
     private Border? _customRow;
     private TextBox? _customBox;
+    private SearchCompositionGate? _customComposition;
 
     public AiQuestionCard()
     {
@@ -62,6 +63,7 @@ public partial class AiQuestionCard : UserControl
 
     public Task<AiQuestionAnswer?> AskAsync(AiQuestionSet set, CancellationToken ct)
     {
+        if (set.Questions.Count == 0) return Task.FromResult<AiQuestionAnswer?>(null);
         // 正常不会同时有两个提问；万一有，把旧的当“忽略”收掉，避免它永远悬着。
         _tcs?.TrySetResult(null);
 
@@ -95,6 +97,7 @@ public partial class AiQuestionCard : UserControl
         _optionRows.Clear();
         _customRow = null;
         _customBox = null;
+        _customComposition = null;
         Visibility = Visibility.Collapsed;
     }
 
@@ -154,9 +157,10 @@ public partial class AiQuestionCard : UserControl
         PagerText.Text = $"{_index + 1} / {_states.Count}";
         PrevButton.IsEnabled = _index > 0;
         NextButton.IsEnabled = _index < _states.Count - 1;
-        SubmitButton.Content = _index < _states.Count - 1 ? "下一题" : "提交";
+        SubmitButton.Content = _index < _states.Count - 1 ? XCL2.App.Services.Loc.T("Str_Legacy_1e906b8abd191fae", "下一题") : XCL2.App.Services.Loc.T("Str_Legacy_d3778f951012679c", "提交");
 
         BuildRows(st);
+        QuestionBody.ScrollToTop();
         _ = Dispatcher.BeginInvoke(new Action(FocusFirstRow), DispatcherPriority.Input);
     }
 
@@ -166,6 +170,7 @@ public partial class AiQuestionCard : UserControl
         _optionRows.Clear();
         _customRow = null;
         _customBox = null;
+        _customComposition = null;
 
         var q = st.Question;
         for (var i = 0; i < q.Options.Count; i++)
@@ -207,7 +212,8 @@ public partial class AiQuestionCard : UserControl
             Margin = new Thickness(0, 1, 0, 1),
             Background = Brushes.Transparent,
             Focusable = true,
-            FocusVisualStyle = null,
+            BorderThickness = new Thickness(1),
+            BorderBrush = Brushes.Transparent,
             Cursor = Cursors.Hand
         };
         row.IsKeyboardFocusWithinChanged += (_, _) => UpdateRowVisual(row);
@@ -219,34 +225,35 @@ public partial class AiQuestionCard : UserControl
     private Border MakeOptionRow(int i, AiQuestionOption opt)
     {
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var idx = MakeText($"{i + 1}.", secondary: true);
-        Grid.SetColumn(idx, 0);
-
+        var number = MakeText($"{i + 1}.", secondary: true);
+        number.VerticalAlignment = VerticalAlignment.Top;
+        grid.Children.Add(number);
+        var content = new StackPanel();
         var label = MakeText(opt.Label, secondary: false);
         label.FontWeight = FontWeights.SemiBold;
-        label.Margin = new Thickness(0, 0, opt.Description.Length > 0 ? 10 : 0, 0);
-        Grid.SetColumn(label, 1);
-
-        var desc = MakeText(opt.Description, secondary: true);
-        Grid.SetColumn(desc, 2);
+        content.Children.Add(label);
+        if (opt.Description.Length > 0)
+        {
+            var description = MakeText(opt.Description, secondary: true, size: 12);
+            description.Margin = new Thickness(0, 3, 0, 0);
+            content.Children.Add(description);
+        }
+        Grid.SetColumn(content, 1);
+        grid.Children.Add(content);
 
         var check = MakeText("✓", secondary: false);
         check.Margin = new Thickness(8, 0, 0, 0);
         check.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
         check.Visibility = Visibility.Collapsed;
-        Grid.SetColumn(check, 3);
-
-        grid.Children.Add(idx);
-        grid.Children.Add(label);
-        grid.Children.Add(desc);
+        Grid.SetColumn(check, 2);
         grid.Children.Add(check);
 
         var row = NewRowShell();
+        System.Windows.Automation.AutomationProperties.SetName(row, opt.Label);
         row.Child = grid;
         row.Tag = new RowInfo { Index = i, Check = check };
         row.MouseLeftButtonDown += (_, e) =>
@@ -269,19 +276,20 @@ public partial class AiQuestionCard : UserControl
 
         var box = new TextBox
         {
-            Style = null!,   // 不吃全局 TextBox 样式：这里要的是无边框、透明底的内联输入
+            // Retain the shared selection, disabled and IME text styling in this inline editor.
             BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent,
             Padding = new Thickness(0, 1, 0, 1),
             FontSize = 13,
             VerticalContentAlignment = VerticalAlignment.Center,
             MaxLength = 2000,
             Text = st.Custom
         };
-        box.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
-        box.SetResourceReference(TextBoxBase.CaretBrushProperty, "TextPrimaryBrush");
+        box.SetResourceReference(Control.BackgroundProperty, "InputBackgroundBrush");
+        box.SetResourceReference(Control.ForegroundProperty, "InputForegroundBrush");
+        box.SetResourceReference(TextBoxBase.CaretBrushProperty, "InputForegroundBrush");
 
-        var placeholder = MakeText("输入你的回答…", secondary: true);
+        var placeholder = MakeText(XCL2.App.Services.Loc.T("Str_Legacy_6a9bf56f640f8f69", "输入你的回答…"), secondary: true);
+        placeholder.SetResourceReference(TextBlock.ForegroundProperty, "InputPlaceholderBrush");
         placeholder.IsHitTestVisible = false;
         placeholder.Margin = new Thickness(2, 0, 0, 0);
         placeholder.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -314,6 +322,7 @@ public partial class AiQuestionCard : UserControl
             e.Handled = true;
         };
         _customBox = box;
+        _customComposition = new SearchCompositionGate(box, () => true, () => { }, () => { });
         return row;
     }
 
@@ -333,6 +342,8 @@ public partial class AiQuestionCard : UserControl
             selected = !string.IsNullOrWhiteSpace(st.Custom);
         }
 
+        if (row.IsKeyboardFocusWithin) row.SetResourceReference(Border.BorderBrushProperty, "AccentBrush");
+        else row.BorderBrush = Brushes.Transparent;
         if (selected || row.IsKeyboardFocusWithin || row.IsMouseOver)
             row.SetResourceReference(Border.BackgroundProperty, "SideBrush");
         else
@@ -375,7 +386,7 @@ public partial class AiQuestionCard : UserControl
 
     private void FocusFirstRow()
     {
-        if (_tcs == null) return;
+        if (_tcs == null || !IsVisible) return;
         if (_optionRows.Count > 0) Keyboard.Focus(_optionRows[0]);
         else if (_customBox != null) Keyboard.Focus(_customBox);
     }
@@ -404,7 +415,7 @@ public partial class AiQuestionCard : UserControl
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_tcs == null) return;
+        if (_tcs == null || _customComposition?.IsComposing == true) return;
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
         var focused = Keyboard.FocusedElement;
         var inText = _customBox != null && ReferenceEquals(focused, _customBox);

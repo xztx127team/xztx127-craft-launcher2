@@ -51,7 +51,6 @@ public partial class FeatureSearchBox : UserControl
     internal void SetEntryVisible(bool visible)
     {
         SearchEntry.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        if (!visible) EmptyClickHint.Visibility = Visibility.Collapsed;
         LayoutEditFrame.Visibility = visible && IsEditingLayout ? Visibility.Visible : Visibility.Collapsed;
         if (!visible) { CancelEditGesture(); Close(); }
     }
@@ -63,7 +62,7 @@ public partial class FeatureSearchBox : UserControl
         _originPage = pageKey ?? _owner.CurrentSearchPageKey;
         string? loadError = null;
         try { _catalog = FeatureSearchCatalog.Load(); }
-        catch (Exception ex) { loadError = "无法加载功能目录：" + ex.Message; _catalog = Array.Empty<FeatureSearchEntry>(); }
+        catch (Exception ex) { loadError = XCL2.App.Services.Loc.F("Str_Legacy_064677b7722d13d3", "无法加载功能目录：{0}", (ex.Message)); _catalog = Array.Empty<FeatureSearchEntry>(); }
         _suppress = true;
         if (pageKey != null) ScopeCombo.SelectedIndex = 0;
         else ScopeCombo.SelectedIndex = _owner.ConfigService.Config.FeatureSearchAllPages ? 1 : 0;
@@ -96,20 +95,16 @@ public partial class FeatureSearchBox : UserControl
     internal void RefreshLayout()
     {
         SearchPopup.IsOpen = false;
-        EmptyClickHint.Visibility = Visibility.Collapsed;
         InvalidateMeasure();
         InvalidateArrange();
         UpdateLayout();
     }
 
     private bool _floating;
-    private int _emptyClicks;
-    private DateTime _emptyClickWindowStart = DateTime.MinValue;
 
     internal void ApplyEntryHeight(double height)
     {
         SearchEntry.Height = height;
-        EmptyClickHint.Margin = new Thickness(0, height + 6, 0, 0);
     }
     internal void ApplyStyle(bool floating, double opacityPercent = 70)
     {
@@ -122,31 +117,16 @@ public partial class FeatureSearchBox : UserControl
     private void SearchEntry_Click(object sender, RoutedEventArgs e)
     {
         if (IsEditingLayout) { e.Handled = true; return; }
-        // 反复点搜索框却一直没输入内容：15 秒内累计 3 次，就弹出内嵌提示。
-        if (string.IsNullOrWhiteSpace(QueryBox.Text))
-        {
-            var now = DateTime.UtcNow;
-            if ((now - _emptyClickWindowStart).TotalSeconds > 15) { _emptyClickWindowStart = now; _emptyClicks = 0; }
-            if (++_emptyClicks >= 3)
-            {
-                _emptyClicks = 0;
-                SearchPopup.IsOpen = false;
-                EmptyClickHint.Visibility = Visibility.Visible;
-                return;
-            }
-        }
-        else _emptyClicks = 0;
-        EmptyClickHint.Visibility = Visibility.Collapsed;
         _owner?.OpenFeatureSearch();
     }
 
-    private void HintDismiss_Click(object sender, RoutedEventArgs e) => EmptyClickHint.Visibility = Visibility.Collapsed;
 
-    private void HintSettings_Click(object sender, RoutedEventArgs e)
+    private void SearchAllButton_Click(object sender, RoutedEventArgs e)
     {
-        EmptyClickHint.Visibility = Visibility.Collapsed;
-        _owner?.NavigateToSettings();
+        ScopeCombo.SelectedIndex = 1;
+        QueryBox.Focus();
     }
+
     private void QueryBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_suppress || _owner == null || _composition?.IsComposing == true) return;
@@ -185,22 +165,24 @@ public partial class FeatureSearchBox : UserControl
         ResultList.ItemsSource = _results;
         int existing = _results.ToList().FindIndex(item => item.Id == oldId);
         ResultList.SelectedIndex = _results.Count == 0 ? -1 : Math.Max(0, existing);
-        SearchEntryText.Text = string.IsNullOrWhiteSpace(QueryBox.Text) ? "搜索功能" : "搜索：" + QueryBox.Text;
-        SearchEntry.ToolTip = "搜索功能（Ctrl+K / Ctrl+F）";
-        SearchStatus.Text = ScopeCombo.SelectedIndex == 1 ? "搜索全部页面；定位后高亮对应功能。" : "搜索当前打开的主页面及主窗口常用功能。";
+        SearchEntryText.Text = string.IsNullOrWhiteSpace(QueryBox.Text) ? XCL2.App.Services.Loc.T("Str_Legacy_9a2e4daf9a5c0bc1", "搜索功能") : XCL2.App.Services.Loc.F("Str_Legacy_18ba91655846d32b", "搜索：{0}", (QueryBox.Text));
+        SearchEntry.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_aec313611ce764e1", "搜索功能（Ctrl+K / Ctrl+F）");
+        SearchStatus.Text = ScopeCombo.SelectedIndex == 1 ? XCL2.App.Services.Loc.T("Str_Legacy_f6dd528f239822c8", "搜索全部页面；定位后高亮对应功能。") : XCL2.App.Services.Loc.T("Str_Legacy_a2d80c6fd5e7227a", "搜索当前打开的主页面及主窗口常用功能。");
         SearchStatus.Visibility = Visibility.Collapsed;
         ResultList.Visibility = _results.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         NoResultsText.Visibility = _results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SearchAllButton.Visibility = _results.Count == 0 && ScopeCombo.SelectedIndex == 0 && !string.IsNullOrWhiteSpace(QueryBox.Text)
+            ? Visibility.Visible : Visibility.Collapsed;
         NoResultsText.Text = string.IsNullOrWhiteSpace(QueryBox.Text)
-            ? "输入功能名称，例如：启动游戏、下载游戏、内存、UUID。"
-            : "没有匹配的功能，试试更短的词或“搜索全部”。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_3274eb331163f860", "输入功能名称，例如：启动游戏、下载游戏、内存、UUID。")
+            : XCL2.App.Services.Loc.T("Str_Legacy_1d3e2b1dd72bd3a6", "没有匹配的功能，试试更短的词或“搜索全部”。");
         UpdateResultCount();
     }
     private void UpdateResultCount()
     {
         if (ResultCount == null) return;
         int position = ResultList.SelectedIndex + 1;
-        ResultCount.Text = $"{position} / {_results.Count} 项";
+        ResultCount.Text = XCL2.App.Services.Loc.F("Str_Legacy_1ba180d6107edf1f", "{0} / {1} 项", (position), (_results.Count));
     }
     private void ResultList_SelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateResultCount();
     private void MoveSelection(int direction)
@@ -224,7 +206,7 @@ public partial class FeatureSearchBox : UserControl
                     _suggestionsDismissed = true;
                     ResultList.Visibility = Visibility.Collapsed;
                     NoResultsText.Visibility = Visibility.Collapsed;
-                    SearchStatus.Text = "搜索建议已收起；再按 Esc 清空搜索。";
+                    SearchStatus.Text = XCL2.App.Services.Loc.T("Str_Legacy_ad3d7cb3af98d8a1", "搜索建议已收起；再按 Esc 清空搜索。");
                     SearchStatus.Visibility = Visibility.Visible;
                     e.Handled = true; return;
                 }
@@ -232,7 +214,7 @@ public partial class FeatureSearchBox : UserControl
             }
             e.Handled = true; Close(); RestoreFocus(); return;
         }
-        if (ScopeCombo.IsKeyboardFocusWithin) return; // 保留范围选择器的原生方向键操作。
+        if (ScopeCombo.IsKeyboardFocusWithin || Keyboard.FocusedElement is Button) return; // 保留范围选择器的原生方向键操作。
         if (e.Key is Key.Up or Key.Down) { e.Handled = true; MoveSelection(e.Key == Key.Up ? -1 : 1); }
         else if (e.Key == Key.Enter && ResultList.SelectedItem is FeatureSearchEntry)
         { e.Handled = true; await LocateSelectedAsync(); }
@@ -261,7 +243,7 @@ public partial class FeatureSearchBox : UserControl
             string status = await _owner.NavigateToSearchResultAsync(entry, navigation.Token);
             if (version != _navigationVersion) return;
             SearchStatus.Text = status;
-            SearchEntry.ToolTip = status + "；点击继续搜索。";
+            SearchEntry.ToolTip = XCL2.App.Services.Loc.F("Str_Legacy_3e326ee38b176d9b", "{0}；点击继续搜索。", (status));
             // 非破坏性提示同时照顾目标隐藏、导航被取消和定位成功的情况。
             ToastService.ShowInfo(status);
         }
@@ -269,7 +251,7 @@ public partial class FeatureSearchBox : UserControl
         catch (Exception ex)
         {
             if (version == _navigationVersion)
-            { SearchStatus.Text = "无法定位：" + ex.Message; ToastService.ShowInfo(SearchStatus.Text); }
+            { SearchStatus.Text = XCL2.App.Services.Loc.F("Str_Legacy_806ac959050f419b", "无法定位：{0}", (ex.Message)); ToastService.ShowInfo(SearchStatus.Text); }
         }
         finally
         {

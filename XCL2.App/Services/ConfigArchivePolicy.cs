@@ -11,6 +11,12 @@ internal static class ConfigArchivePolicy
         // Keep provider routing together with its grants: attaching existing full
         // disk access to a newly imported endpoint would disclose private files.
         incoming.AiAssistant = current.AiAssistant;
+        incoming.AiAssistantFloatingButton = current.AiAssistantFloatingButton;
+        incoming.AcceptedTouchTermsVersion = current.AcceptedTouchTermsVersion;
+        incoming.AcceptedTouchTermsUser = current.AcceptedTouchTermsUser;
+        incoming.AgreementsAccepted = current.AgreementsAccepted;
+        incoming.AcceptedAgreementVersion = current.AcceptedAgreementVersion;
+        incoming.BasicAgreementAccepted = current.BasicAgreementAccepted;
         incoming.PreLaunchCommand = current.PreLaunchCommand;
         incoming.CustomJvmArgs = current.CustomJvmArgs;
         incoming.JavaPath = current.JavaPath;
@@ -81,6 +87,8 @@ internal static class ConfigArchivePolicy
 
     internal static void PreserveInstanceAuthority(InstanceSettings incoming, InstanceSettings? current)
     {
+        incoming.OpenGlLibraryPath = current?.OpenGlLibraryPath;
+        incoming.VulkanLibraryPath = current?.VulkanLibraryPath;
         incoming.CustomJvmArgs = current?.CustomJvmArgs;
         incoming.JavaId = current?.JavaId;
     }

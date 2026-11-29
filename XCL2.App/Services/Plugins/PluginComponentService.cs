@@ -75,6 +75,7 @@ public sealed class PluginComponentService : IDisposable
 
     public IDisposable Register(PluginComponentDefinition definition)
     {
+        RequireLocalComponents();
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentException.ThrowIfNullOrWhiteSpace(definition.Id);
         ArgumentException.ThrowIfNullOrWhiteSpace(definition.Target);
@@ -102,6 +103,7 @@ public sealed class PluginComponentService : IDisposable
     /// <summary>检查当前已经加载的视图。命名选择器须唯一；匿名控件使用返回的路径。</summary>
     public IReadOnlyList<PluginComponentInfo> Inspect(string target)
     {
+        RequireLocalComponents();
         _context.Permissions.Demand(PluginPermissionNames.UiComponents);
         IReadOnlyList<PluginComponentInfo> result = Array.Empty<PluginComponentInfo>();
         _context.Ui.Invoke(() => result = PluginComponentRegistry.Roots().Where(r => PluginComponentRegistry.Matches(r, target))
@@ -112,7 +114,16 @@ public sealed class PluginComponentService : IDisposable
         return result;
     }
     /// <summary>宿主动态重建组件后可显式重新应用当前注册。</summary>
-    public void Refresh() => _context.Ui.Invoke(() => { _context.Permissions.Demand(PluginPermissionNames.UiComponents); PluginComponentRegistry.Refresh(); });
+    public void Refresh()
+    {
+        RequireLocalComponents();
+        _context.Ui.Invoke(() => { _context.Permissions.Demand(PluginPermissionNames.UiComponents); PluginComponentRegistry.Refresh(); });
+    }
+    private void RequireLocalComponents()
+    {
+        if (_context.Remote != null)
+            throw new PluginOperationException("UnsupportedAcrossProcess", "隔离插件不能直接读取或修改启动器 WPF 控件树；请使用声明式 UI、按钮、选项和页面接口。");
+    }
 
     internal void Revoke() => _context.Ui.Invoke(() =>
     {

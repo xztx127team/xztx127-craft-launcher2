@@ -3,7 +3,7 @@ namespace XCL2.App.Views;
 public static partial class AgreementsText
 {
 
-    public const int AgreementsVersion = 2;
+    public const int AgreementsVersion = 3;
 
     /// <summary>
     /// 《基本模式协议》正文（约 1000 字）：当用户不同意完整协议、选择以「基本模式」继续使用

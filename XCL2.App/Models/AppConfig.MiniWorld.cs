@@ -5,6 +5,8 @@ public partial class AppConfig
     [ExperiencePreference("实验性功能", "显示迷你世界下载与启动入口", Description = "关闭后隐藏实验性功能中的迷你世界入口。作者保持中立，不评判任何游戏；重新开启后仍须阅读声明并答题。")]
     public bool EnableMiniWorldExperimental { get; set; } = true;
 
+    public DateTimeOffset? MiniWorldQuizPassedUtc { get; set; }
+
     public Dictionary<string, string> MiniWorldClientPaths { get; set; } = new();
     public List<MiniWorldCommunityClient> MiniWorldCommunityClients { get; set; } = new();
     public List<MiniWorldSavedVersion> MiniWorldSavedVersions { get; set; } = new();

@@ -13,7 +13,7 @@
             <Image x:Name="PreviewImage" Stretch="Uniform"
                    MaxWidth="600" MaxHeight="420" SnapsToDevicePixels="True"/>
         </Border>
-        <Button Content="关闭" HorizontalAlignment="Right" Margin="0,14,0,0"
+        <Button Content="{DynamicResource Str_Common_Close}" HorizontalAlignment="Right" Margin="0,14,0,0"
                 Padding="18,6" Click="Close_Click" IsDefault="True" IsCancel="True"/>
     </StackPanel>
 </local:OverlayDialogControl>

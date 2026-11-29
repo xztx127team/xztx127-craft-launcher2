@@ -172,8 +172,18 @@ public static partial class AiFileAccessService
         return result;
     }
 
+    // A grouped lookup may inspect only the explicitly selected workspace/attachments.
+    // Single interactive ACCESS requests keep their separately configured permissions.
+    private static readonly AsyncLocal<bool> WorkspaceLookup = new();
+    private sealed class WorkspaceLookupScope : IDisposable
+    {
+        private readonly bool _previous = WorkspaceLookup.Value;
+        internal WorkspaceLookupScope() => WorkspaceLookup.Value = true;
+        public void Dispose() => WorkspaceLookup.Value = _previous;
+    }
+
     public static bool IsFullAccess()
-        => ConfigService.Active?.Config.AiAssistant is { FullDiskAccess: true } ai && AiWorkModeContext.ResolveCurrentMode(ai.WorkMode) != AiWorkMode.Chat;
+        => !WorkspaceLookup.Value && ConfigService.Active?.Config.AiAssistant is { FullDiskAccess: true } ai && AiWorkModeContext.ResolveCurrentMode(ai.WorkMode) != AiWorkMode.Chat;
 
     private static bool IsInside(string root, string candidate)
     {
@@ -184,7 +194,7 @@ public static partial class AiFileAccessService
     }
 
     /// <summary>系统关键目录：即使完全访问，也不允许 AI 写入（读取仍需用户逐次确认）。</summary>
-    private static bool IsProtectedForWrite(string fullPath)
+    internal static bool IsProtectedForWrite(string fullPath)
     {
         if (IsUnrestrictedAccess()) return false; // 完全绝对访问：不保护任何路径
         var protectedRoots = new[]
@@ -197,7 +207,7 @@ public static partial class AiFileAccessService
         return protectedRoots.Any(r => !string.IsNullOrWhiteSpace(r) && IsInside(Path.GetFullPath(r), fullPath));
     }
 
-    private static bool TryResolveWorkspacePath(string? inputPath, bool allowRoot, out string fullPath, out string error, bool forRead = false)
+    internal static bool TryResolveWorkspacePath(string? inputPath, bool allowRoot, out string fullPath, out string error, bool forRead = false)
     {
         fullPath = "";
         error = "";
@@ -261,21 +271,21 @@ public static partial class AiFileAccessService
     public static bool IsAbsoluteAccess()
     {
         var ai = ConfigService.Active?.Config.AiAssistant;
-        return ai != null && AiWorkModeContext.ResolveCurrentMode(ai.WorkMode) != AiWorkMode.Chat && ai.FullDiskAccess && ai.AbsoluteAccess;
+        return !WorkspaceLookup.Value && ai != null && AiWorkModeContext.ResolveCurrentMode(ai.WorkMode) != AiWorkMode.Chat && ai.FullDiskAccess && ai.AbsoluteAccess;
     }
 
     /// <summary>彻底完全访问是否生效：必须同时开启完全访问、绝对访问、完全绝对访问。生效后 AI 可改注册表、执行系统命令。</summary>
     public static bool IsSystemControlAccess()
     {
         var ai = ConfigService.Active?.Config.AiAssistant;
-        return ai != null && AiWorkModeContext.ResolveCurrentMode(ai.WorkMode) != AiWorkMode.Chat && ai.FullDiskAccess && ai.AbsoluteAccess && ai.UnrestrictedAccess && ai.SystemControlAccess;
+        return !WorkspaceLookup.Value && ai != null && AiWorkModeContext.ResolveCurrentMode(ai.WorkMode) != AiWorkMode.Chat && ai.FullDiskAccess && ai.AbsoluteAccess && ai.UnrestrictedAccess && ai.SystemControlAccess;
     }
 
     /// <summary>完全绝对访问是否生效：必须同时开启完全访问和绝对访问。生效后不再有任何受保护路径。</summary>
     public static bool IsUnrestrictedAccess()
     {
         var ai = ConfigService.Active?.Config.AiAssistant;
-        return ai != null && AiWorkModeContext.ResolveCurrentMode(ai.WorkMode) != AiWorkMode.Chat && ai.FullDiskAccess && ai.AbsoluteAccess && ai.UnrestrictedAccess;
+        return !WorkspaceLookup.Value && ai != null && AiWorkModeContext.ResolveCurrentMode(ai.WorkMode) != AiWorkMode.Chat && ai.FullDiskAccess && ai.AbsoluteAccess && ai.UnrestrictedAccess;
     }
 
     /// <summary>启动器自己的配置/账户/密钥所在位置（含 API 密钥、登录令牌）：
@@ -317,6 +327,7 @@ public static partial class AiFileAccessService
     /// <summary>文件类操作的统一确认入口：绝对访问下静默通过并记日志；否则弹窗。</summary>
     private static bool ConfirmFileAction(ConfirmCallback confirm, string title, string message, string logAction, string targetPath, bool isWrite = false)
     {
+        AiAuthorizationSnapshot.DemandCurrent();
         if (!isWrite && AiAttachmentService.IsReadOnlyAttachmentPath(targetPath))
         { AuditLog($"读取已上传附件：{targetPath}"); return true; }
         if (IsAbsoluteAccess() && (IsUnrestrictedAccess() || !IsLauncherPrivatePath(targetPath)))
@@ -336,6 +347,7 @@ public static partial class AiFileAccessService
 
     private static void DemandWorkspaceRead(string path, AiWorkModeContext mode, string? action)
     {
+        AiAuthorizationSnapshot.DemandCurrent();
         mode.Demand(action);
         var denial = AiCommandPermissionService.GetAccessDenial(ConfigService.Active?.Config.AiAssistant, action, path, mode.EffectiveMode);
         if (denial != null) throw new UnauthorizedAccessException(denial);
@@ -368,7 +380,7 @@ public static partial class AiFileAccessService
     }
 
     public static (string DisplayText, string? FollowUpForModel) ProcessReply(string replyText, ConfirmCallback confirm,
-        AiWorkModeContext? workMode = null)
+        AiWorkModeContext? workMode = null, Action? onRead = null)
     {
         replyText ??= string.Empty;
         workMode ??= CaptureWorkMode();
@@ -385,6 +397,15 @@ public static partial class AiFileAccessService
         var argumentError = AiControlProtocol.ValidateAccessArguments(root);
         if (argumentError != null)
             return (displayText, "系统：工具参数无效：" + argumentError + " 未执行任何操作。请修正参数后继续。");
+        using var authorizationScope = AiAuthorizationSnapshot.EnterToolScope(() => ConfigService.Active?.Config.AiAssistant);
+        var originalConfirm = confirm;
+        confirm = (title, message) =>
+        {
+            AiAuthorizationSnapshot.DemandCurrent();
+            var accepted = originalConfirm(title, message);
+            AiAuthorizationSnapshot.DemandCurrent();
+            return accepted;
+        };
         var permissionDenial = AiCommandPermissionService.GetAccessDenial(ConfigService.Active?.Config.AiAssistant, action, OptionalString(root, "path"), workMode.EffectiveMode);
         if (permissionDenial != null) return (displayText, permissionDenial);
         var key = OptionalString(root, "key");
@@ -410,6 +431,7 @@ public static partial class AiFileAccessService
                 const int maxChars = 4000;
                 var log = DiagnosticRedactionService.Sanitize(LauncherLogService.GetBufferedTail(maxChars), maxChars);
                 if (string.IsNullOrWhiteSpace(log)) log = "(本次会话日志目前是空的)";
+                onRead?.Invoke();
                 return (displayText, $"系统：用户已同意，以下是本次启动器运行日志（可能已截断到最后 {maxChars} 字）：\n```\n{log}\n```\n请基于以上内容继续之前的回答。");
             }
 
@@ -430,6 +452,7 @@ public static partial class AiFileAccessService
                 var accessDenial = AiCommandPermissionService.GetAccessDenial(cfg.AiAssistant, action, path, workMode.EffectiveMode);
                 if (accessDenial != null) return (displayText, accessDenial);
                 var currentValue = readable.Get(cfg);
+                onRead?.Invoke();
                 return (displayText, $"系统：用户已同意，【{readable.Label}】当前值为：{currentValue}。请基于该值继续之前的回答。");
             }
 
@@ -531,6 +554,7 @@ public static partial class AiFileAccessService
                     string[] roots2 = roots.Count > 1
                         ? roots.ToArray()
                         : DriveInfo.GetDrives().Where(d => d.IsReady).Select(d => d.Name).ToArray();
+                    onRead?.Invoke();
                     return (displayText, "系统：用户已同意。可用入口：\n" + string.Join("\n", roots2.Select(r => "[目录] " + r)) +
                         "\n请用绝对路径继续。");
                 }
@@ -555,6 +579,7 @@ public static partial class AiFileAccessService
                 }
                 catch (Exception ex) { return (displayText, $"系统：用户已同意，但读取目录失败：{ex.Message}"); }
                 var text = entries.Length == 0 ? "(目录为空)" : string.Join("\n", entries);
+                onRead?.Invoke();
                 return (displayText, $"系统：用户已同意。目录内容（最多 200 项）：\n{text}\n请据此继续；仍只能访问已批准的范围{(IsFullAccess() ? "（当前为完全访问模式）" : "")}。");
             }
 
@@ -573,6 +598,7 @@ public static partial class AiFileAccessService
                     if (LooksBinary(file))
                         return (displayText, "系统：该文件看起来是二进制文件，不提供读取。请只处理文本文件。");
                     var page = Workbench.ProjectFiles.ReadPage(Path.GetDirectoryName(file)!, Path.GetFileName(file), 1, 200);
+                    onRead?.Invoke();
                     return (displayText, "系统：文件分段内容（使用 read_file_range 从 NextLine 继续读取）：\n" + JsonSerializer.Serialize(page));
                 }
                 catch (Exception ex) { return (displayText, "系统：读取文件失败：" + ex.Message); }
@@ -628,6 +654,7 @@ public static partial class AiFileAccessService
 
     private static bool TryOpenRegistryKey(string? fullPath, bool writable, bool create, out RegistryKey? key, out string? subPath, out string error)
     {
+        AiAuthorizationSnapshot.DemandCurrent();
         key = null; subPath = null; error = "";
         if (string.IsNullOrWhiteSpace(fullPath)) { error = "没有提供注册表路径。"; return false; }
         var parts = fullPath.Trim().Trim('\\').Split('\\', 2);

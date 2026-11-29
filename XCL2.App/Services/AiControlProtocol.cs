@@ -33,19 +33,21 @@ internal static class AiControlProtocol
             var plan = AiPlanProtocol.ParseBlock(block);
             return new("ACCESS", display, plan.Request, plan.Error);
         }
-        if (!block.EndsWith(">>", StringComparison.Ordinal))
-            return new(kind, display, default, "控制标记必须完整并位于回复末尾，未执行。请重新生成一个完整标记。");
         var prefixLength = ("<<XCL2_" + kind + ":").Length;
-        var payload = block[prefixLength..^2];
+        int closing = block.EndsWith(">>", StringComparison.Ordinal) ? 2 : block.EndsWith('>') ? 1 : 0;
+        var payload = block.Substring(prefixLength, block.Length - prefixLength - closing);
         if (payload.Length > 1_600_000) return new(kind, display, default, "工具请求超过长度上限，未执行。");
         try
         {
-            using var doc = JsonDocument.Parse(payload);
+            using var doc = JsonDocument.Parse(CompleteContainers(payload));
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
                 return new(kind, display, default, "控制标记中的 JSON 必须是一个对象，未执行。");
             if (HasDuplicateProperties(doc.RootElement))
                 return new(kind, display, default, "JSON 含重复字段，无法确定实际参数，未执行。请每个字段只提供一次。");
             var request = doc.RootElement.Clone();
+            if (kind == "ACCESS" && String(request, "action") == "run_command" &&
+                string.Equals(String(request, "shell"), "python", StringComparison.OrdinalIgnoreCase))
+                request = CompletePythonExpression(request);
             string? error = kind switch
             {
                 "ACCESS" when string.IsNullOrWhiteSpace(String(request, "action")) => "工具 action 必须是非空字符串，未执行。",
@@ -63,6 +65,83 @@ internal static class AiControlProtocol
         }
     }
 
+    /// <summary>
+    /// Recognize a broken terminal control header such as XCL2_ACESS or XCL2_ACCESS{...}.
+    /// A malformed header never authorizes a call; the conversation loop can ask the model
+    /// to correct it. Ignore examples inside Markdown code fences to avoid false calls.
+    /// </summary>
+    private static JsonElement CompletePythonExpression(JsonElement request)
+    {
+        var field = HasString(request, "command") ? "command" : "content";
+        var source = String(request, field);
+        if (string.IsNullOrWhiteSpace(source) || source.Length > 16000 || source.IndexOfAny(new[] { '\r', '\n', '#', ';', '\\' }) >= 0)
+            return request;
+        var closers = new Stack<char>();
+        char quote = '\0';
+        foreach (var c in source)
+        {
+            if (quote != '\0') { if (quote == c) quote = '\0'; continue; }
+            if (c is '\'' or '"') quote = c;
+            else if (c is '(' or '[' or '{') closers.Push(c == '(' ? ')' : c == '[' ? ']' : '}');
+            else if (c is ')' or ']' or '}')
+            {
+                if (!closers.TryPop(out var expected) || c != expected) return request;
+            }
+        }
+        if (quote != '\0' || closers.Count is 0 or > 16) return request;
+        var corrected = System.Text.Json.Nodes.JsonNode.Parse(request.GetRawText())!.AsObject();
+        corrected[field] = source + new string(closers.ToArray());
+        return JsonSerializer.SerializeToElement(corrected);
+    }
+
+    private static string CompleteContainers(string payload)
+    {
+        var closing = new Stack<char>();
+        bool quoted = false, escaped = false;
+        foreach (var c in payload)
+        {
+            if (quoted)
+            {
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == '"') quoted = false;
+                continue;
+            }
+            if (c == '"') quoted = true;
+            else if (c is '{' or '[')
+            {
+                if (closing.Count >= 64) return payload;
+                closing.Push(c == '{' ? '}' : ']');
+            }
+            else if (c is '}' or ']')
+            {
+                if (!closing.TryPop(out var expected) || expected != c) return payload;
+            }
+        }
+        return quoted || closing.Count == 0 ? payload : payload + new string(closing.ToArray());
+    }
+
+    internal static bool TryFindMalformedHeader(string? reply, out string display)
+    {
+        var source = (reply ?? "").TrimEnd();
+        display = source;
+        var at = source.LastIndexOf("<<XCL2_", StringComparison.Ordinal);
+        if (at < 0) return false;
+        var before = source[..at];
+        if ((before.Split("```", StringSplitOptions.None).Length - 1) % 2 != 0)
+            return false;
+        // Inline code is a citation/example rather than a request to execute.
+        var currentLine = before[(before.LastIndexOf('\n') + 1)..];
+        if (currentLine.Count(ch => ch == '`') % 2 == 1) return false;
+        var suffix = source[at..];
+        if (suffix.Length > 1600000) { display = before.TrimEnd(); return true; }
+        if (!suffix.EndsWith(">>", StringComparison.Ordinal)
+            && !suffix.Contains('{') && !suffix.Contains('[') && suffix.Length > 50)
+            return false;
+        display = before.TrimEnd();
+        return true;
+    }
+
     internal static string Strip(string? reply, string kind)
     {
         var parsed = Parse(reply);
@@ -72,6 +151,7 @@ internal static class AiControlProtocol
     internal static string? ValidateAccessArguments(JsonElement request)
     {
         if (request.ValueKind != JsonValueKind.Object) return "工具参数必须是 JSON 对象。";
+        if (AiToolboxProtocol.Supports(String(request, "action"))) return AiToolboxProtocol.Validate(request);
         foreach (var name in new[] { "action", "key", "path", "content", "shell", "command", "type", "sha256", "old_text", "new_text", "glob", "query", "next_action", "notes" })
             if (request.TryGetProperty(name, out var value) && value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
                 return $"参数 {name} 必须是字符串，实际为 {value.ValueKind}。";
@@ -124,6 +204,9 @@ internal static class AiControlProtocol
         }
         if (action == "keyboard_type" && (!HasString(request, "content") || String(request, "content")!.Length is < 1 or > 2000))
             return "keyboard_type 的 content 必须是 1 至 2000 字符的字符串。";
+        if ((action is "mouse_click" or "mouse_right_click") &&
+            request.TryGetProperty("x", out _) != request.TryGetProperty("y", out _))
+            return "点击位置需要同时提供 x 和 y，也可以省略两者在当前位置点击。";
         if (action == "mouse_move" && (!request.TryGetProperty("x", out _) || !request.TryGetProperty("y", out _)))
             return "mouse_move 需要整数坐标 x 和 y。";
         if (action == "window_close" && (!request.TryGetProperty("process_id", out var processId) || processId.GetInt32() <= 0))

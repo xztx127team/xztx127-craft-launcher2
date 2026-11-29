@@ -33,6 +33,8 @@ public sealed class PluginRuntimeService : IDisposable
 
     private IDisposable Register(string kind, string id, Delegate callback, int order)
     {
+        if (_context.Remote != null)
+            throw new PluginOperationException("UnsupportedAcrossProcess", "控件与渲染后端不能跨进程共享；启动参数扩展请使用 Events.InterceptLaunch，界面请使用声明式 UI。");
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         _context.Permissions.Demand(PluginPermissionNames.UiComponents);
         if (kind == "launch" && !_context.Metadata.IsLegacy)

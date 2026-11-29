@@ -87,22 +87,26 @@ public static class BedrockLaunchService
         if (!IsOsSupported) return false;
         try
         {
-            var psi = new ProcessStartInfo("powershell.exe",
-                $"-NoProfile -NonInteractive -Command \"(Get-AppxPackage -Name '{PackageFamilyName.Split('_')[0]}').Count\"")
-            {
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
+            var psi = WindowsToolLaunch.PowerShell("@(Get-AppxPackage -Name 'Microsoft.MinecraftUWP').Count");
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            psi.CreateNoWindow = true;
             using var proc = Process.Start(psi);
             if (proc == null) return false;
-
-            var output = await proc.StandardOutput.ReadToEndAsync(ct);
-            await proc.WaitForExitAsync(ct);
-
-            return int.TryParse(output.Trim(), out var count) && count > 0;
+            var output = proc.StandardOutput.ReadToEndAsync();
+            var error = proc.StandardError.ReadToEndAsync();
+            try { await proc.WaitForExitAsync(ct); }
+            catch (OperationCanceledException)
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+                await proc.WaitForExitAsync();
+                await Task.WhenAll(output, error);
+                throw;
+            }
+            await Task.WhenAll(output, error);
+            return proc.ExitCode == 0 && int.TryParse((await output).Trim(), out var count) && count > 0;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch
         {
             return false;

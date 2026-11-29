@@ -49,20 +49,20 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{DynamicResource Str_Nav_ModManager}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
-                    <Button Content="兼容性预览" Style="{StaticResource SideNavButton}" Margin="0,0,8,0" Click="PreviewCompatibility_Click"/>
-                    <Button Content="更多" Style="{StaticResource SideNavButton}" Margin="0,0,8,0" Click="MoreActions_Click">
+                    <Button Content="{DynamicResource Str_Legacy_9c1294a7768e07b3}" Style="{StaticResource SideNavButton}" Margin="0,0,8,0" Click="PreviewCompatibility_Click"/>
+                    <Button Content="{DynamicResource Str_Nav_More}" Style="{StaticResource SideNavButton}" Margin="0,0,8,0" Click="MoreActions_Click">
                         <Button.ContextMenu>
                             <ContextMenu>
-                                <MenuItem Header="检查模组更新" Click="BatchUpdateMods_Click"/>
-                                <MenuItem Header="查看上次检查资料" Click="ShowCachedModMetadata_Click"/>
-                                <MenuItem Header="已忽略的更新版本" Click="ManageIgnoredModUpdates_Click"/>
+                                <MenuItem Header="{DynamicResource Str_Legacy_d751c4334576cfac}" Click="BatchUpdateMods_Click"/>
+                                <MenuItem Header="{DynamicResource Str_Legacy_dd779cea9a5d1471}" Click="ShowCachedModMetadata_Click"/>
+                                <MenuItem Header="{DynamicResource Str_Legacy_ccba7554f5209396}" Click="ManageIgnoredModUpdates_Click"/>
                                 <Separator/>
-                                <MenuItem Header="筛选与批量启停" Click="ToggleModFilter_Click"/>
+                                <MenuItem Header="{DynamicResource Str_Legacy_e6a86bdff2a6054d}" Click="ToggleModFilter_Click"/>
                                 <Separator/>
-                                <MenuItem Header="导出整合包" Click="ExportModpack_Click"/>
-                                <MenuItem Header="导入整合包" Click="ImportModpack_Click"/>
+                                <MenuItem Header="{DynamicResource Str_Ui_Export_Modpack}" Click="ExportModpack_Click"/>
+                                <MenuItem Header="{DynamicResource Str_Ui_Import_Modpack}" Click="ImportModpack_Click"/>
                                 <Separator/>
-                                <MenuItem Header="检查缺失前置模组" Click="AnalyzeDependencies_Click"/>
+                                <MenuItem Header="{DynamicResource Str_Legacy_864cff5400b72aff}" Click="AnalyzeDependencies_Click"/>
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
@@ -84,13 +84,13 @@
 
             <Grid x:Name="ModFilterRow" Grid.Row="2" Visibility="Collapsed" Margin="0,0,0,8">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBox x:Name="ModFilterBox" MinWidth="80" MinHeight="32" VerticalContentAlignment="Center" TextChanged="ModFilter_Changed" ToolTip="筛选模组名称或文件名，不会清除隐藏的已选项目"/>
-                <Button Grid.Column="1" Content="选择显示项" Margin="8,0,0,0" Padding="8,5" Click="SelectVisibleMods_Click"/>
-                <Button Grid.Column="2" Content="批量操作" Margin="8,0,0,0" Padding="8,5" Click="MoreActions_Click">
+                <TextBox x:Name="ModFilterBox" MinWidth="80" MinHeight="32" VerticalContentAlignment="Center" TextChanged="ModFilter_Changed" ToolTip="{DynamicResource Str_Legacy_e4c241ce6a6047ae}"/>
+                <Button Grid.Column="1" Content="{DynamicResource Str_Legacy_aea663965054f23a}" Margin="8,0,0,0" Padding="8,5" Click="SelectVisibleMods_Click"/>
+                <Button Grid.Column="2" Content="{DynamicResource Str_Legacy_54ea3e132ff5c113}" Margin="8,0,0,0" Padding="8,5" Click="MoreActions_Click">
                     <Button.ContextMenu><ContextMenu>
-                        <MenuItem Header="启用已选模组…" Click="EnableSelectedMods_Click"/>
-                        <MenuItem Header="禁用已选模组…" Click="DisableSelectedMods_Click"/>
-                        <Separator/><MenuItem Header="清空选择" Click="ClearModSelection_Click"/>
+                        <MenuItem Header="{DynamicResource Str_Legacy_d1c85ee51a60ecb8}" Click="EnableSelectedMods_Click"/>
+                        <MenuItem Header="{DynamicResource Str_Legacy_c294a20ce5a9f5c6}" Click="DisableSelectedMods_Click"/>
+                        <Separator/><MenuItem Header="{DynamicResource Str_Plugin_Review_Clear}" Click="ClearModSelection_Click"/>
                     </ContextMenu></Button.ContextMenu>
                 </Button>
             </Grid>
@@ -117,7 +117,7 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <DockPanel>
-                            <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsBatchSelected}" Visibility="{Binding BatchSelectionVisibility}" Tag="{Binding}" Click="ModSelection_Click" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="选择此模组以批量启停"/>
+                            <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsBatchSelected}" Visibility="{Binding BatchSelectionVisibility}" Tag="{Binding}" Click="ModSelection_Click" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="{DynamicResource Str_Legacy_536fc627360bbfd2}"/>
                             <StackPanel>
                                 <TextBlock Text="{Binding DisplayName}" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}"/>
                                 <TextBlock FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FileName}">
@@ -153,12 +153,12 @@
                               HorizontalAlignment="Center" VerticalAlignment="Center"
                               Data="M 16,2 L 30,9 L 30,27 L 16,34 L 2,27 L 2,9 Z M 2,9 L 16,16 L 30,9 M 16,16 L 16,34"/>
                     </Border>
-                    <TextBlock Text="给世界添加一点新鲜感" FontSize="24" FontWeight="Bold"
+                    <TextBlock Text="{DynamicResource Str_Legacy_431d45a550c80fa0}" FontSize="24" FontWeight="Bold"
                                Foreground="{DynamicResource TextPrimaryBrush}" TextAlignment="Center" TextWrapping="Wrap"/>
-                    <TextBlock Text="该版本还没有安装任何 Mod，去「下载」页的 Mod 分类搜索安装吧。"
+                    <TextBlock Text="{DynamicResource Str_Ui_No_Mods_Installed_For_This_Version_Yet_H}"
                                FontSize="15" LineHeight="24" Margin="0,12,0,24" TextAlignment="Center" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextSecondaryBrush}"/>
-                    <Button x:Name="AddModsButton" Content="添加模组" Click="AddMods_Click" Style="{StaticResource EmptyModActionButton}"
+                    <Button x:Name="AddModsButton" Content="{DynamicResource Str_Legacy_3f1fa666b3cf91f6}" Click="AddMods_Click" Style="{StaticResource EmptyModActionButton}"
                             MinWidth="132" MinHeight="46" Padding="24,10" FontSize="16" FontWeight="SemiBold"
                             HorizontalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
                 </StackPanel>

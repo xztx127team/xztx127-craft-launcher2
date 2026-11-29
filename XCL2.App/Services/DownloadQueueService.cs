@@ -30,6 +30,7 @@ public sealed class DownloadQueueItem : INotifyPropertyChanged
     public Guid Id { get; } = Guid.NewGuid();
     public Guid RecoveryId { get; init; } = Guid.NewGuid();
     public DownloadRecoveryRequest? RecoveryRequest { get; init; }
+    public bool PreservePartsOnPause { get; init; }
     public string Name { get; }
     public string OriginPage { get; init; } = "启动器任务";
     private string _remark = "";
@@ -37,9 +38,17 @@ public sealed class DownloadQueueItem : INotifyPropertyChanged
     public string TransferStageText => TransferObservation.ActivitySummary(
         DownloadQueueService.Instance.Config?.Ux50DownloadStageDetails != false,
         DownloadQueueService.Instance.Config?.Ux50DownloadRetryCountdown != false);
-    public string Category => RecoveryRequest != null || TargetVersionId != null ? "游戏实例"
-        : Name.Contains("Java", StringComparison.OrdinalIgnoreCase) || Name.Contains("DirectX", StringComparison.OrdinalIgnoreCase) || Name.Contains("运行库") || Name.Contains("VC++") ? "运行环境"
-        : Name.Contains("模组") || Name.Contains("资源") || Name.Contains("整合包") ? "模组与资源" : "其他";
+    public string CategoryKey => RecoveryRequest?.Kind == "java" ? "runtime"
+        : RecoveryRequest != null || TargetVersionId != null ? "game"
+        : Name.Contains("Java", StringComparison.OrdinalIgnoreCase) || Name.Contains("DirectX", StringComparison.OrdinalIgnoreCase) || Name.Contains("运行库") || Name.Contains("VC++") ? "runtime"
+        : Name.Contains("模组") || Name.Contains("资源") || Name.Contains("整合包") ? "resource" : "other";
+    public string Category => CategoryKey switch
+    {
+        "runtime" => Loc.T("Str_Legacy_6c8b337f577dba73", "运行环境"),
+        "game" => Loc.T("Str_Legacy_24a4c052a05cbfe5", "游戏实例"),
+        "resource" => Loc.T("Str_Legacy_bc3a73ce3a410c33", "模组与资源"),
+        _ => Loc.T("Str_Legacy_316ce8c55d6a23ce", "其他")
+    };
     public DownloadTransferObservation TransferObservation { get; } = new();
     private string _taskExplanation = "";
     public string TaskExplanation { get => _taskExplanation; internal set { _taskExplanation = value; OnChanged(); } }
@@ -142,6 +151,7 @@ public sealed class DownloadQueueItem : INotifyPropertyChanged
     public Task<DownloadQueueItemStatus> Completion => CompletionSource.Task;
     public Exception? LastError { get; internal set; }
     public string? CompletionText { get; set; }
+    internal bool KeepRequiredProgressOnCompletion { get; set; }
     /// <summary>系统安装进程不能安全强停；仅在这一阶段暂时关闭暂停/取消。</summary>
     internal async Task<T> RunInstallerPhaseAsync<T>(Func<Task<T>> action)
     {
@@ -310,6 +320,9 @@ public sealed class DownloadQueueItem : INotifyPropertyChanged
         DetailText = total > 0 ? $"本阶段预计剩余 {etaText} · {speedText} · {sizeText}{suffix}" : "当前阶段没有可计算的总量";
     }
 
+    internal bool FailureReportPresented { get; set; }
+    internal bool CallerPresentsFailure { get; set; }
+
     public event PropertyChangedEventHandler? PropertyChanged;
     private void OnChanged([CallerMemberName] string? n = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
 
@@ -403,6 +416,10 @@ public sealed partial class DownloadQueueService
 
     private DownloadQueueService() { }
 
+    /// <summary>Required foreground workflows bypass quiet/badge-only notification settings.</summary>
+    public event Action<DownloadQueueItem>? RequiredTaskStarted;
+    public void NotifyRequiredTask(DownloadQueueItem item) => RunOnUi(() => RequiredTaskStarted?.Invoke(item));
+
     internal void RegisterInstallationTarget(DownloadQueueItem item, string versionId) => RunOnUi(() =>
     {
         var existing = FindActiveForVersion(item.TargetFolderPath, versionId);
@@ -414,7 +431,7 @@ public sealed partial class DownloadQueueService
     public DownloadQueueItem StartNew(string name, Func<DownloadQueueItem, CancellationToken, Task> resumeAction,
         string? targetVersionId = null, string? targetFolderPath = null, bool supportsPause = true,
         bool supportsRetry = true, bool supportsCancel = true, DownloadRecoveryRequest? recoveryRequest = null,
-        string? originPage = null, [CallerFilePath] string originFile = "")
+        string? originPage = null, [CallerFilePath] string originFile = "", bool preservePartsOnPause = false)
     {
         var cts = new CancellationTokenSource();
         var item = new DownloadQueueItem(name, cts, resumeAction)
@@ -425,6 +442,7 @@ public sealed partial class DownloadQueueService
             SupportsRetry = supportsRetry,
             SupportsCancel = supportsCancel,
             RecoveryRequest = recoveryRequest,
+            PreservePartsOnPause = preservePartsOnPause,
             OriginPage = originPage ?? CurrentItem?.OriginPage ?? DescribeOrigin(originFile),
             BypassScheduler = CurrentItem != null,
             Status = DownloadQueueItemStatus.Waiting,
@@ -448,6 +466,7 @@ public sealed partial class DownloadQueueService
         item.StartTiming();
         var attemptCts = item.Cts;
         var completion = item.CompletionSource;
+        item.FailureReportPresented = false;
         var previousItem = _currentItem.Value;
         _currentItem.Value = item;
         var outcome = DownloadQueueItemStatus.Completed;
@@ -515,6 +534,11 @@ public sealed partial class DownloadQueueService
                     item.StateReason = item.StopReason +
                         "；下载和写入已经停止，正在后台清理本任务临时缓存。完整且校验通过的文件保留。";
                 }
+                if (outcome == DownloadQueueItemStatus.Failed && !item.CallerPresentsFailure && !item.FailureReportPresented)
+                {
+                    var summary = Loc.F("Str_Download_FailedTask", "下载任务“{0}”失败。{1}", item.Name, item.StateReason);
+                    ErrorPresenter.ShowDownloadFailure(summary, failure?.ToString() ?? item.StateReason);
+                }
                 PersistRecovery();
                 PumpWaiting(); // 无关任务不必等待本任务的缓存扫描。
             });
@@ -547,8 +571,15 @@ public sealed partial class DownloadQueueService
     {
         ct.ThrowIfCancellationRequested();
         T result = default!;
-        var item = StartNew(name, async (entry, token) => { result = await action(entry, token); },
+        var item = StartNew(name, async (entry, token) =>
+        {
+            // Foreground flows present their own contextual report after this await;
+            // nested downloads propagate the same failure to the owning task.
+            entry.CallerPresentsFailure = true;
+            result = await action(entry, token);
+        },
             targetVersionId, targetFolderPath, supportsPause: false, supportsRetry: false, supportsCancel: supportsCancel, originPage: DescribeOrigin(originFile));
+        NotifyRequiredTask(item);
         // 安装程序不可安全中断时仅取消调用方后续步骤；等安装进程真实退出后才释放任务。
         using var registration = supportsCancel ? ct.Register(() =>
         {
@@ -587,14 +618,14 @@ public sealed partial class DownloadQueueService
             if (noPopup && cfg.DownloadNotifyMode == 3) return;
             if (DownloadNotificationPolicy.IsQuiet(cfg, DateTime.Now))
             {
-                ReminderCenterService.Publish("download-quiet-" + item.Id, "下载完成", completionMessage);
+                ReminderCenterService.Publish("download-quiet-" + item.Id, "下载完成", completionMessage, showToast: false);
                 return;
             }
             if (noPopup)
             {
                 if (cfg.DownloadNotifyMode == 1) // 角标
                 {
-                    ReminderCenterService.Publish("download-complete-" + item.Id, "下载完成", completionMessage);
+                    ReminderCenterService.Publish("download-complete-" + item.Id, "下载完成", completionMessage, showToast: false);
                 }
                 else if (cfg.DownloadNotifyMode == 2) // Windows 通知
                 {
@@ -766,7 +797,21 @@ public sealed partial class DownloadQueueService
         var summary = await Task.Run(item.TransferObservation.Summary);
         RunOnUi(() => { if (ReferenceEquals(item.Cts, attempt) && !item.IsCleaningUp && item.ExplanationRevision == revision) item.TaskExplanation = summary; });
     }
-    private Task CleanupStoppedItemAsync(DownloadQueueItem item) => CleanupItemCacheAsync(item);
+    private async Task CleanupStoppedItemAsync(DownloadQueueItem item)
+    {
+        if (item.Status != DownloadQueueItemStatus.Paused || !item.PreservePartsOnPause)
+        { await CleanupItemCacheAsync(item); return; }
+        var summary = await Task.Run(item.TransferObservation.Summary);
+        RunOnUi(() =>
+        {
+            item.StatusText = "已暂停 · 已保留下载进度";
+            item.StateReason = "下载和写入已停止；点击继续将从已保存的分片断点续传。";
+            item.TaskExplanation = summary;
+            item.IsCleaningUp = false;
+            PersistRecovery();
+            PumpWaiting();
+        });
+    }
 
     private bool _pumpingWaiting;
     public Task<int> CleanupRecordedPartsAsync(DownloadQueueItem item)

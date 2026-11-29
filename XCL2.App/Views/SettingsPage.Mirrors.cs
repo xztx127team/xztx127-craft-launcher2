@@ -12,6 +12,6 @@ public partial class SettingsPage
         _owner.ConfigService.Config.DownloadMirrors = dialog.Result;
         _owner.ConfigService.Save();
         DownloadEndpoints.ResetHealth();
-        ToastService.ShowSuccess("下载源与镜像设置已保存，将应用于接下来的下载。");
+        ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_e7aac9cf745bda5c", "下载源与镜像设置已保存，将应用于接下来的下载。"));
     }
 }

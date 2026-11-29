@@ -58,6 +58,7 @@ public static class WindowTouchOverlayService
 
     public static void Enable(KnownWindowInfo window, AppConfig config)
     {
+        if (!TouchUseTerms.IsAccepted(config)) return;
         var entry = new Entry(window);
         var key = Key(window);
         lock (Gate)
@@ -76,7 +77,7 @@ public static class WindowTouchOverlayService
             try
             {
                 if (UnavailableReason(window) is { } reason) throw new InvalidOperationException(reason);
-                bool CanTakeOver() => entry.Allowed && TouchGameWindow.BelongsTo(window.Handle, window.Pid);
+                bool CanTakeOver() => entry.Allowed && TouchUseTerms.IsAccepted(config) && TouchGameWindow.BelongsTo(window.Handle, window.Pid);
                 var backend = TouchGameWindow.Detect(window.Handle);
                 // gamePid=0 禁止现有游戏悬浮层按 PID 自动换绑；许可回调负责精确 HWND 的存活检查。
                 var supportsPointer = !WindowsCompatibilityService.Current.IsWindows

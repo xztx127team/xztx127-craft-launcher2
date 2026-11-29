@@ -53,7 +53,7 @@ public partial class MainWindow
                                 entry.Context.Permissions.Demand(PluginPermissionNames.UiNavigation);
                                 var content = definition.CreateContent(new PluginUiContext(entry.Context, "navigation:" + entry.Id));
                                 if (content == null || content.Parent != null)
-                                    throw new InvalidOperationException("插件页面必须返回新的控件。");
+                                    throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_3a671d401acc43fc", "插件页面必须返回新的控件。"));
                                 return content;
                             }
                             catch (Exception ex)

@@ -72,6 +72,10 @@ internal static class AiRequestExecutionPolicy
                 "not allowed", "not permitted", "not available", "invalid", "extra inputs", "should be", "must be", "unexpected", "不支持", "未开启", "不可用");
     }
 
+    internal static bool IsImageInputFailure(int status, string detail) =>
+        status is (400 or 415 or 422) && Contains(detail, "image", "vision", "multimodal", "图片", "图像", "视觉")
+        && Contains(detail, "unsupported", "not support", "doesn’t support", "cannot", "invalid", "text-only", "only text", "not allowed", "不支持", "无效", "仅支持文本");
+
     private static bool Contains(string text, params string[] values) =>
         values.Any(value => text.Contains(value, StringComparison.OrdinalIgnoreCase));
 }

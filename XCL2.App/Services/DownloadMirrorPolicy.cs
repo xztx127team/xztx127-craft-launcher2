@@ -5,6 +5,14 @@ namespace XCL2.App.Services;
 /// <summary>纯 URL 规则。精确匹配主机和路径边界，不把令牌、签名查询或用户信息交给镜像。</summary>
 public static class DownloadMirrorPolicy
 {
+    /// <summary>Historical public descriptors still contain HTTP Maven/CDN URLs.</summary>
+    public static string UpgradeLegacyOfficialUrl(string original)
+    {
+        if (!Uri.TryCreate(original, UriKind.Absolute, out var uri) || uri.Scheme != "http" ||
+            !uri.IsDefaultPort || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0) return original;
+        if (!BmclRules.Any(rule => new Uri(rule.Source).Host.Equals(uri.Host, StringComparison.OrdinalIgnoreCase))) return original;
+        return new UriBuilder(uri) { Scheme = "https", Port = -1 }.Uri.AbsoluteUri;
+    }
     private static readonly (string Source, string Mirror)[] BmclRules =
     {
         ("https://launchermeta.mojang.com", "https://bmclapi2.bangbang93.com"),

@@ -32,18 +32,25 @@ public partial class DangerousConfirmDialog : OverlayDialogControl
     public DangerousConfirmDialog(string title, string message, string requiredCode)
     {
         InitializeComponent();
+        if (Application.Current?.MainWindow is { } owner)
+            OverlayViewportSizing.Observe(this, owner, available =>
+            {
+                Width = Math.Min(420, available.Width);
+                MaxHeight = available.Height;
+                ConfirmationBody.Margin = new Thickness(Width < 360 ? 12 : 20);
+            });
         _requiredCode = requiredCode;
         TitleText.Text = title;
         MessageText.Text = message;
-        ConfirmCodeHintText.Text = $"请输入确认码 {_requiredCode} 以继续：";
+        ConfirmCodeHintText.Text = XCL2.App.Services.Loc.F("Str_Legacy_0c460f3516045fc8", "请输入确认码 {0} 以继续：", (_requiredCode));
         Loaded += (_, _) => ConfirmCodeBox.Focus();
-        if (NeedsHold) { OkBtn.Content = "按住确认"; HoldHint.Visibility = Visibility.Visible; }
+        if (NeedsHold) { OkBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_efc075b1dbe70951", "按住确认"); HoldHint.Visibility = Visibility.Visible; }
         _holdTimer.Tick += (_, _) =>
         {
             if (_holdingWithMouse ? !OkBtn.IsMouseOver || Mouse.LeftButton != MouseButtonState.Pressed : !OkBtn.IsKeyboardFocused || !Keyboard.IsKeyDown(Key.Space))
             { ResetHold(); return; }
             var progress = Math.Clamp(_heldFor.Elapsed.TotalMilliseconds / 1200, 0, 1);
-            OkBtn.Content = $"按住 {progress:P0}";
+            OkBtn.Content = XCL2.App.Services.Loc.F("Str_Legacy_078cc2892f839d5d", "按住 {0:P0}", (progress));
             if (progress < 1) return;
             _holdAccepted = true; _holdTimer.Stop();
             Ok_Click(OkBtn, new RoutedEventArgs());
@@ -62,14 +69,14 @@ public partial class DangerousConfirmDialog : OverlayDialogControl
     {
         if (ConfirmCodeBox.Text.Trim() != _requiredCode)
         {
-            ErrorText.Text = $"确认码不正确，请原样输入 {_requiredCode}。";
+            ErrorText.Text = XCL2.App.Services.Loc.F("Str_Legacy_00fc68504a6cc1be", "确认码不正确，请原样输入 {0}。", (_requiredCode));
             ErrorText.Visibility = Visibility.Visible;
             return;
         }
 
         if (NeedsHold && !_holdAccepted)
         {
-            ErrorText.Text = "确认码已通过。请按住按钮 1.2 秒，或聚焦按钮后按住空格键。";
+            ErrorText.Text = XCL2.App.Services.Loc.T("Str_Legacy_20490d4784227d4d", "确认码已通过。请按住按钮 1.2 秒，或聚焦按钮后按住空格键。");
             ErrorText.Visibility = Visibility.Visible;
             return;
         }
@@ -88,7 +95,7 @@ public partial class DangerousConfirmDialog : OverlayDialogControl
     private void ResetHold()
     {
         _holdTimer.Stop(); _heldFor.Reset(); _holdAccepted = false;
-        if (NeedsHold) OkBtn.Content = "按住确认";
+        if (NeedsHold) OkBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_efc075b1dbe70951", "按住确认");
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e)

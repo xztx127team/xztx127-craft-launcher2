@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><LangVersion>latest</LangVersion></PropertyGroup>
+ <ItemGroup>
+  <Compile Include="../../Models/AiToolPreference.cs;../../Models/AiAssistantActivity.cs;../../Models/AiFileDiff.cs" LinkBase="Production/Models"/>
+  <Compile Include="../../Services/Toolbox/AiToolRegistry.cs;../../Services/Toolbox/AiToolContext.cs;../../Services/Toolbox/AiPracticalTools*.cs" LinkBase="Production/Toolbox"/>
+  <Compile Include="../../Services/AiToolPreferences.cs;../../Services/AiToolboxProtocol.cs;../../Services/AiNativeReplay.cs;../../Services/AiProviderToolCalls.cs;../../Services/AiStreamingCompletion.cs;../../Services/AiReasoningSegment.cs;../../Services/AiPublicContentSplitter.cs;../../Services/AiCompletionContentParser.cs;../../Services/AiResponseLimits.cs;../../Services/AiProviderJson.cs;../../Services/AiLauncherToolBatch.cs;../../Services/AiControlProtocol.cs;../../Services/AiPlanProtocol.cs;../../Services/AiToolActionBudget.cs;../../Services/AiVisibleReplyText.cs;../../Services/AiLookupExchange.cs" LinkBase="Production/Services"/>
+  <Compile Include="../../Views/AiActivityVm.cs;../../Views/AiReplyTimeline.cs" LinkBase="Production/Views"/>
+ </ItemGroup>
+</Project>

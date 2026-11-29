@@ -27,7 +27,7 @@ public partial class MainWindow
             {
                 AiAssistantConfig.AcceptedTermsVersion = previousTerms;
                 ErrorPresenter.LogFallback("保存 AI 协议撤回状态失败", ex);
-                AiTermsRevocationConfirmation.ShowError(owner, "撤回协议未能保存，请检查配置目录后重试。");
+                AiTermsRevocationConfirmation.ShowError(owner, XCL2.App.Services.Loc.T("Str_Legacy_34b739e51e4ab0f9", "撤回协议未能保存，请检查配置目录后重试。"));
                 return;
             }
             revoked = true;
@@ -63,15 +63,15 @@ public partial class MainWindow
             await Task.WhenAll(stopping);
             if (closeViewFailed)
                 AiTermsRevocationConfirmation.ShowError(owner.IsVisible ? owner : this,
-                    "协议已撤回，AI 请求已停止，但设置界面未能自动关闭，请手动关闭该界面。再次打开 AI 助手时需要重新阅读协议。");
-            else ToastService.ShowInfo("已关闭 AI 助手。再次打开时请重新阅读协议。");
+                    XCL2.App.Services.Loc.T("Str_Legacy_f97cef80b7778446", "协议已撤回，AI 请求已停止，但设置界面未能自动关闭，请手动关闭该界面。再次打开 AI 助手时需要重新阅读协议。"));
+            else ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_6e63dbdd768c90e0", "已关闭 AI 助手。再次打开时请重新阅读协议。"));
         }
         catch (Exception ex)
         {
             ErrorPresenter.LogFallback("停止 AI 助手失败", ex);
             AiTermsRevocationConfirmation.ShowError(owner.IsVisible ? owner : this, revoked
-                ? "协议已撤回，但关闭 AI 助手时遇到问题。请重新启动启动器；再次打开 AI 助手时需要重新阅读协议。"
-                : "未能关闭 AI 助手，协议状态未更改，请重试。");
+                ? XCL2.App.Services.Loc.T("Str_Legacy_f97684a85e9dc3e0", "协议已撤回，但关闭 AI 助手时遇到问题。请重新启动启动器；再次打开 AI 助手时需要重新阅读协议。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_cf816dbf089e36d2", "未能关闭 AI 助手，协议状态未更改，请重试。"));
         }
         finally { _revokingAiTerms = false; }
     }

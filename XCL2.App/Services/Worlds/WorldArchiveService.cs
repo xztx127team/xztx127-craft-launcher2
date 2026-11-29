@@ -4,9 +4,17 @@ using System.IO;
 namespace XCL2.App.Services.Worlds;
 
 public sealed record WorldPlayerSettings(float? Health, int? FoodLevel, float? FoodSaturation, int? XpLevel,
-    int? XpTotal, float? XpProgress, double? X, double? Y, double? Z, int? GameMode, string? Dimension);
+    int? XpTotal, float? XpProgress, double? X, double? Y, double? Z, int? GameMode, string? Dimension)
+{
+    public int? Score { get; init; }
+    public int? SelectedItemSlot { get; init; }
+    public float? FoodExhaustion { get; init; }
+}
 public sealed record WorldPlayerEdit
 {
+    public int? Score { get; init; }
+    public int? SelectedItemSlot { get; init; }
+    public float? FoodExhaustion { get; init; }
     public float? Health { get; init; }
     public int? FoodLevel { get; init; }
     public float? FoodSaturation { get; init; }
@@ -37,6 +45,8 @@ public sealed record WorldSettings(string Name, int GameMode, int Difficulty, bo
     public double? BorderCenterX { get; init; }
     public double? BorderCenterZ { get; init; }
     public double? BorderSize { get; init; }
+    public double? BorderSafeZone { get; init; }
+    public double? BorderDamagePerBlock { get; init; }
     public IReadOnlyDictionary<string, string> GameRules { get; init; } = new Dictionary<string, string>();
     public WorldPlayerSettings? Player { get; init; }
 }
@@ -64,10 +74,12 @@ public sealed record WorldEdit(string Name, int GameMode, int Difficulty, bool A
     public double? BorderCenterX { get; init; }
     public double? BorderCenterZ { get; init; }
     public double? BorderSize { get; init; }
+    public double? BorderSafeZone { get; init; }
+    public double? BorderDamagePerBlock { get; init; }
     public IReadOnlyDictionary<string, string>? GameRules { get; init; }
     public WorldPlayerEdit? Player { get; init; }
 }
-public sealed record WorldEditField(string Key, string Label, string Type, double? Minimum = null, double? Maximum = null, string? Note = null);
+public sealed record WorldEditField(string Key, string Label, string Type, double? Minimum = null, double? Maximum = null, string? Note = null, bool RequiresExistingTag = false);
 
 public static partial class WorldArchiveService
 {
@@ -88,6 +100,11 @@ public static partial class WorldArchiveService
         new("borderCenterX", "世界边界中心 X", "double", -30000000, 30000000),
         new("borderCenterZ", "世界边界中心 Z", "double", -30000000, 30000000),
         new("borderSize", "世界边界直径", "double", 1, 59999968),
+        new("borderSafeZone", "世界边界伤害缓冲距离（格）", "double", 0, 30000000, RequiresExistingTag: true),
+        new("borderDamagePerBlock", "超出边界后每格每秒的伤害", "double", 0, double.MaxValue, RequiresExistingTag: true),
+        new("player.score", "玩家分数", "int", int.MinValue, int.MaxValue, RequiresExistingTag: true),
+        new("player.selectedItemSlot", "选中的快捷栏槽位（0–8）", "int", 0, 8, RequiresExistingTag: true),
+        new("player.foodExhaustion", "玩家饥饿消耗值", "float", 0, 40, RequiresExistingTag: true),
         new("gameRules", "游戏规则", "dictionary", Note: "规则名称区分大小写，值为 true/false 或非负 32 位整数；未提交的规则保留"),
         new("player.health", "玩家生命", "float", 0, 1024), new("player.foodLevel", "饥饿值", "int", 0, 20),
         new("player.foodSaturation", "饱和度", "float", 0, 20), new("player.xpLevel", "经验等级", "int", 0, int.MaxValue),
@@ -156,11 +173,15 @@ public static partial class WorldArchiveService
             DifficultyLocked = OptionalBool("DifficultyLocked"),
             MapFeatures = data.Get("WorldGenSettings")?.Get("generate_features") is { } features ? features.Number != 0 : OptionalBool("MapFeatures"),
             BorderCenterX = Real(data.Get("BorderCenterX")), BorderCenterZ = Real(data.Get("BorderCenterZ")), BorderSize = Real(data.Get("BorderSize")),
+            BorderSafeZone = data.Get("BorderSafeZone")?.Value as double?,
+            BorderDamagePerBlock = data.Get("BorderDamagePerBlock")?.Value as double?,
             GameRules = rules,
             Player = player == null ? null : new((float?)Real(player.Get("Health")), (int?)player.Get("foodLevel")?.Number,
                 (float?)Real(player.Get("foodSaturationLevel")), (int?)player.Get("XpLevel")?.Number, (int?)player.Get("XpTotal")?.Number,
                 (float?)Real(player.Get("XpP")), Position(0), Position(1), Position(2), (int?)player.Get("playerGameType")?.Number,
                 player.Get("Dimension")?.Value.ToString())
+            { Score = player.Get("Score")?.Value as int?, SelectedItemSlot = player.Get("SelectedItemSlot")?.Value as int?,
+              FoodExhaustion = player.Get("foodExhaustionLevel")?.Value as float? }
         }, File.GetLastWriteTimeUtc(level));
     }
     private static double? Real(NbtTag? tag) => tag?.Value switch
@@ -179,6 +200,8 @@ public static partial class WorldArchiveService
         Range(edit.ThunderTime, 0, int.MaxValue, "雷暴计时"); Range(edit.ClearWeatherTime, 0, int.MaxValue, "晴天计时");
         Range(edit.BorderCenterX, -30000000, 30000000, "边界中心 X"); Range(edit.BorderCenterZ, -30000000, 30000000, "边界中心 Z");
         Range(edit.BorderSize, 1, 59999968, "边界直径");
+        Range(edit.BorderSafeZone, 0, 30000000, "BorderSafeZone");
+        Range(edit.BorderDamagePerBlock, 0, double.MaxValue, "BorderDamagePerBlock");
         if (edit.GameRules is { Count: > 1024 }) throw new ArgumentException("一次最多修改 1024 条游戏规则。");
         foreach (var rule in edit.GameRules ?? new Dictionary<string, string>())
         {
@@ -189,6 +212,7 @@ public static partial class WorldArchiveService
         }
         if (edit.Player is { } player)
         {
+            Range(player.SelectedItemSlot, 0, 8, "SelectedItemSlot"); Range(player.FoodExhaustion, 0, 40, "foodExhaustionLevel");
             Range(player.Health, 0, 1024, "玩家生命"); Range(player.FoodLevel, 0, 20, "饥饿值"); Range(player.FoodSaturation, 0, 20, "饱和度");
             Range(player.XpLevel, 0, int.MaxValue, "经验等级"); Range(player.XpTotal, 0, int.MaxValue, "总经验"); Range(player.XpProgress, 0, 1, "经验进度");
             Range(player.X, -30000000, 30000000, "玩家 X"); Range(player.Y, -2048, 2048, "玩家 Y"); Range(player.Z, -30000000, 30000000, "玩家 Z");
@@ -210,7 +234,7 @@ public static partial class WorldArchiveService
         }
         return string.Join("\n", lines);
     }
-    private static FileStream LockWorld(string path)
+    internal static FileStream LockWorld(string path)
     {
         var file = System.IO.Path.Combine(path, "session.lock"); RejectLinks(file);
         var handle = new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -240,6 +264,7 @@ public static partial class WorldArchiveService
         Set(data, "raining", edit.Raining, 1); Set(data, "thundering", edit.Thundering, 1); Set(data, "DifficultyLocked", edit.DifficultyLocked, 1);
         Set(data, "rainTime", edit.RainTime, 3); Set(data, "thunderTime", edit.ThunderTime, 3); Set(data, "clearWeatherTime", edit.ClearWeatherTime, 3);
         Set(data, "BorderCenterX", edit.BorderCenterX, 6); Set(data, "BorderCenterZ", edit.BorderCenterZ, 6); Set(data, "BorderSize", edit.BorderSize, 6);
+        SetExisting(data, "BorderSafeZone", edit.BorderSafeZone, 6); SetExisting(data, "BorderDamagePerBlock", edit.BorderDamagePerBlock, 6);
         // A pending border transition would immediately override the newly chosen size in-game.
         if (edit.BorderSize.HasValue) { Set(data, "BorderSizeLerpTarget", edit.BorderSize, 6); Set(data, "BorderSizeLerpTime", 0L, 4); }
         if (data.TryGetValue("WorldGenSettings", out var worldgen))
@@ -270,6 +295,8 @@ public static partial class WorldArchiveService
         {
             if (!data.TryGetValue("Player", out var playerTag)) throw new InvalidDataException("此存档没有 level.dat 内的单人玩家数据，不能创建或修改外部 playerdata 玩家。");
             var p = playerTag.Compound;
+            SetExisting(p, "Score", player.Score, 3); SetExisting(p, "SelectedItemSlot", player.SelectedItemSlot, 3);
+            SetExisting(p, "foodExhaustionLevel", player.FoodExhaustion, 5);
             Set(p, "Health", player.Health, 5); Set(p, "foodLevel", player.FoodLevel, 3); Set(p, "foodSaturationLevel", player.FoodSaturation, 5);
             Set(p, "XpLevel", player.XpLevel, 3); Set(p, "XpTotal", player.XpTotal, 3); Set(p, "XpP", player.XpProgress, 5); Set(p, "playerGameType", player.GameMode, 3);
             if (player.X.HasValue || player.Y.HasValue || player.Z.HasValue)
@@ -306,6 +333,12 @@ public static partial class WorldArchiveService
             }
             finally { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
         }
+    }
+    private static void SetExisting(Dictionary<string, NbtTag> tags, string key, object? value, byte type)
+    {
+        if (value == null) return;
+        if (!tags.TryGetValue(key, out var old) || old.Type != type) throw new InvalidDataException($"NBT: {key}");
+        Set(tags, key, value, type);
     }
     private static void Set(Dictionary<string, NbtTag> data, string key, object? value, byte type)
     {

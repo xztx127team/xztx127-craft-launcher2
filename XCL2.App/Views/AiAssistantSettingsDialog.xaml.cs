@@ -19,8 +19,8 @@ public partial class AiAssistantSettingsDialog : Window
 
         var panel = new AiAssistantSettingsPanel(current);
         PanelHost.Content = panel;
-        panel.UnsavedChangesPrompt = () => OwnedMessageDialog.Show(this, "AI 助手设置尚未保存，是否保存本次修改？",
-            "保存 AI 助手设置", MessageBoxButton.YesNoCancel, MessageBoxImage.Question) switch
+        panel.UnsavedChangesPrompt = () => OwnedMessageDialog.Show(this, XCL2.App.Services.Loc.T("Str_Legacy_b2f3309ea2a61d26", "AI 助手设置尚未保存，是否保存本次修改？"),
+            XCL2.App.Services.Loc.T("Str_Legacy_3d4eaa1bb6bd0699", "保存 AI 助手设置"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question) switch
         {
             MessageBoxResult.Yes => XclMessageResult.Yes,
             MessageBoxResult.No => XclMessageResult.No,

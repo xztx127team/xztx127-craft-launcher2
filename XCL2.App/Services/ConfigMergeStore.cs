@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -46,10 +47,83 @@ internal static class ConfigMergeStore
     }
 
     internal static string Commit(string path, string local, string previousLocal, string previousDisk, bool recoverInvalid = false,
-        Action<string>? publishMirror = null, Action<Exception>? onMirrorError = null, Action<string>? validate = null)
+        Action<string>? publishMirror = null, Action<Exception>? onMirrorError = null, Action<string>? validate = null,
+        Func<string, bool>? isValidBackup = null)
+    {
+        return UnderLock(path, () => CommitLocked(path, local, previousLocal, previousDisk, recoverInvalid,
+            publishMirror, onMirrorError, validate, isValidBackup));
+    }
+
+    private static string CommitLocked(string path, string local, string previousLocal, string previousDisk, bool recoverInvalid = false,
+        Action<string>? publishMirror = null, Action<Exception>? onMirrorError = null, Action<string>? validate = null,
+        Func<string, bool>? isValidBackup = null)
     {
         var full = Path.GetFullPath(path);
-        var identity = OperatingSystem.IsWindows() ? full.ToUpperInvariant() : full;
+        string disk;
+        var usablePrimary = File.Exists(full);
+        if (!usablePrimary) disk = previousDisk;
+        else
+        {
+            disk = File.ReadAllText(full);
+            try
+            {
+                if (JsonNode.Parse(disk) is not JsonObject) throw new JsonException("配置必须是对象。");
+                // Load may have recovered a mirror because valid JSON contains a bad
+                // known field type. Preserve that unusable primary too, then restore
+                // the already loaded snapshot instead of making every save fail forever.
+                if (recoverInvalid) validate?.Invoke(disk);
+            }
+            catch (JsonException) when (recoverInvalid)
+            {
+                File.Copy(full, full + ".corrupt-" + Guid.NewGuid().ToString("N"), false);
+                disk = previousDisk;
+                usablePrimary = false;
+            }
+        }
+        var merged = Merge(previousLocal, previousDisk, local, disk);
+        // Schema validation belongs before the durable commit. A JSON object with an invalid
+        // known field type must not silently poison the primary configuration on an unrelated save.
+        validate?.Invoke(merged);
+        WriteWithBackup(full, merged, usablePrimary ? disk : null, recoverInvalid && previousDisk != "{}" ? previousDisk : null, isValidBackup ?? (text =>
+        {
+            try { return JsonNode.Parse(text) is JsonObject; }
+            catch (JsonException) { return false; }
+        }));
+        // A primary commit remains successful if an optional mirror is unwritable or a
+        // mirror observer fails. Callers can advance snapshots and notify Saved exactly once.
+        try { publishMirror?.Invoke(merged); }
+        catch (Exception ex)
+        {
+            try { onMirrorError?.Invoke(ex); } catch { /* A diagnostic observer cannot undo a commit. */ }
+        }
+        return merged;
+    }
+
+    internal static T UnderLock<T>(string path, Func<T> operation)
+    {
+        var full = Path.GetFullPath(path);
+        if (!OperatingSystem.IsWindows())
+        {
+            // Headless tools also use the store. Keep a stable lock inode so a waiter and a
+            // new writer can never lock two different files for the same configuration.
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            var wait = Stopwatch.StartNew();
+            FileStream held;
+            while (true)
+            {
+                try
+                {
+                    held = new FileStream(full + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                    break;
+                }
+                catch (IOException ex) when ((ex.HResult & 0xffff) is 11 or 32 or 33 && wait.Elapsed < TimeSpan.FromSeconds(5))
+                {
+                    Thread.Sleep(25);
+                }
+            }
+            using (held) return operation();
+        }
+        var identity = full.ToUpperInvariant();
         using var gate = new Mutex(false, "XCL2.Config." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))));
         var acquired = false;
         try
@@ -57,40 +131,23 @@ internal static class ConfigMergeStore
             try { acquired = gate.WaitOne(TimeSpan.FromSeconds(5)); }
             catch (AbandonedMutexException) { acquired = true; }
             if (!acquired) throw new IOException("另一份启动器正在保存设置，请稍后重试。本次没有覆盖配置。");
-            string disk;
-            if (!File.Exists(full)) disk = previousDisk;
-            else
-            {
-                disk = File.ReadAllText(full);
-                try
-                {
-                    if (JsonNode.Parse(disk) is not JsonObject) throw new JsonException("配置必须是对象。");
-                    // Load may have recovered a mirror because valid JSON contains a bad
-                    // known field type. Preserve that unusable primary too, then restore
-                    // the already loaded snapshot instead of making every save fail forever.
-                    if (recoverInvalid) validate?.Invoke(disk);
-                }
-                catch (JsonException) when (recoverInvalid)
-                {
-                    File.Copy(full, full + ".corrupt-" + Guid.NewGuid().ToString("N"), false);
-                    disk = previousDisk;
-                }
-            }
-            var merged = Merge(previousLocal, previousDisk, local, disk);
-            // Schema validation belongs before the durable commit. A JSON object with an invalid
-            // known field type must not silently poison the primary configuration on an unrelated save.
-            validate?.Invoke(merged);
-            WriteAtomically(full, merged);
-            // A primary commit remains successful if an optional mirror is unwritable or a
-            // mirror observer fails. Callers can advance snapshots and notify Saved exactly once.
-            try { publishMirror?.Invoke(merged); }
-            catch (Exception ex)
-            {
-                try { onMirrorError?.Invoke(ex); } catch { /* A diagnostic observer cannot undo a commit. */ }
-            }
-            return merged;
+            return operation();
         }
         finally { if (acquired) gate.ReleaseMutex(); }
+    }
+
+    // The backup is durable before the new primary replaces its predecessor. A corrupt
+    // primary never becomes a backup, and saving an unchanged UI does not rotate history.
+    internal static void WriteWithBackup(string path, string content, string? previous, string? recovered,
+        Func<string, bool> isValid)
+    {
+        var backup = path + ".bak";
+        if (previous != null && !string.Equals(previous, content, StringComparison.Ordinal))
+            WriteAtomically(backup, previous);
+        else if (!File.Exists(backup) || !isValid(File.ReadAllText(backup)))
+            WriteAtomically(backup, previous ?? recovered ?? content);
+        if (!string.Equals(previous, content, StringComparison.Ordinal))
+            WriteAtomically(path, content);
     }
 
     internal static void WriteAtomically(string path, string content)

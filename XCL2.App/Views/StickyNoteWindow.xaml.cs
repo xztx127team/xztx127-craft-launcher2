@@ -59,7 +59,7 @@ public partial class StickyNoteWindow : Window, IGlobalWindowTreatmentExempt
         _sizeTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(120) };
         _sizeTimer.Tick += (_, _) => { _sizeTimer.Stop(); FitToText(); };
         try { _options = StickyNoteOptions.Load(filePath); }
-        catch (Exception ex) { ToastService.ShowWarning("便签布局读取失败，暂用默认布局：" + ex.Message); }
+        catch (Exception ex) { ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_0c3a5dea8503981b", "便签布局读取失败，暂用默认布局：{0}", (ex.Message))); }
         ApplyLayout(_options, persist: false);
 
         // 便签独立渲染：跳过全局材质/整窗透明，避免驱动合成失败显示黑块。
@@ -91,16 +91,16 @@ public partial class StickyNoteWindow : Window, IGlobalWindowTreatmentExempt
         {
             ContentBox.Text = "";
             ContentBox.IsReadOnly = true;
-            TitleText.ToolTip = "便签读取失败，已暂停编辑以保护原文件：" + ex.Message;
-            ToastService.ShowWarning("便签读取失败，未覆盖原文件：" + ex.Message);
+            TitleText.ToolTip = XCL2.App.Services.Loc.F("Str_Legacy_d0f29e9a24367a19", "便签读取失败，已暂停编辑以保护原文件：{0}", (ex.Message));
+            ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_c25abbab3738966a", "便签读取失败，未覆盖原文件：{0}", (ex.Message)));
         }
         _suppressSave = false;
 
         ApplyStyle(string.IsNullOrWhiteSpace(styleKey) ? ReadStyleKey(filePath) : styleKey!, persist: false);
         NoteCard.ContextMenu = CreateNoteMenu(includeEditing: false);
         ContentBox.ContextMenu = CreateNoteMenu(includeEditing: true);
-        TitleBar.ToolTip = "按住标题栏拖动；右键可直接选择便签配色、设置置顶或保存。正文输入会自动保存。";
-        ContentBox.ToolTip = "停笔后自动保存。右键可剪切、复制、粘贴，或在同一菜单中配置便签外观。";
+        TitleBar.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_db4ef1cac51090ef", "按住标题栏拖动；右键可直接选择便签配色、设置置顶或保存。正文输入会自动保存。");
+        ContentBox.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_3bb2d0f39c5ee868", "停笔后自动保存。右键可剪切、复制、粘贴，或在同一菜单中配置便签外观。");
         ToolTipService.SetShowDuration(ContentBox, 10000);
         UpdatePinHint();
 
@@ -120,14 +120,14 @@ public partial class StickyNoteWindow : Window, IGlobalWindowTreatmentExempt
             {
                 foreach (var (title, command) in new[]
                 {
-                    ("撤销", ApplicationCommands.Undo), ("剪切", ApplicationCommands.Cut),
-                    ("复制", ApplicationCommands.Copy), ("粘贴", ApplicationCommands.Paste),
-                    ("全选", ApplicationCommands.SelectAll)
+                    (XCL2.App.Services.Loc.T("Str_Legacy_5743a6a193da56c4", "撤销"), ApplicationCommands.Undo), (XCL2.App.Services.Loc.T("Str_Legacy_308b8407070e5038", "剪切"), ApplicationCommands.Cut),
+                    (XCL2.App.Services.Loc.T("Str_Legacy_363201971d6658d8", "复制"), ApplicationCommands.Copy), (XCL2.App.Services.Loc.T("Str_Legacy_ced4a09aa9b719cd", "粘贴"), ApplicationCommands.Paste),
+                    (XCL2.App.Services.Loc.T("Str_Legacy_d42ecc95d01c10e4", "全选"), ApplicationCommands.SelectAll)
                 })
                     menu.Items.Add(new MenuItem { Header = title, Command = command, CommandTarget = ContentBox });
                 menu.Items.Add(new Separator());
             }
-            var styles = new MenuItem { Header = "便签配色", ToolTip = "选择后立即应用，并随这份便签保存。" };
+            var styles = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_c33becd4fa4d1ce3", "便签配色"), ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_30f436f3075f5286", "选择后立即应用，并随这份便签保存。") };
             foreach (var palette in Palettes)
             {
                 var item = new MenuItem { Header = GetStyleDisplayName(palette.Key), IsCheckable = true,
@@ -136,23 +136,23 @@ public partial class StickyNoteWindow : Window, IGlobalWindowTreatmentExempt
                 styles.Items.Add(item);
             }
             menu.Items.Add(styles);
-            var align = new MenuItem { Header = "文字靠左上角显示", IsCheckable = true, IsChecked = _options.AlignTopLeft };
+            var align = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_99577105492cbfee", "文字靠左上角显示"), IsCheckable = true, IsChecked = _options.AlignTopLeft };
             align.Click += (_, _) => ApplyLayout(_options with { AlignTopLeft = align.IsChecked });
             menu.Items.Add(align);
-            var size = new MenuItem { Header = "便签根据文字调整大小", IsCheckable = true, IsChecked = _options.SizeToText,
-                ToolTip = "默认关闭。开启后随正文调整宽高；超过屏幕可用区域时仍可滚动查看。" };
+            var size = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_84b90c378f0f52a0", "便签根据文字调整大小"), IsCheckable = true, IsChecked = _options.SizeToText,
+                ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_c8556e7d0dae6a75", "默认关闭。开启后随正文调整宽高；超过屏幕可用区域时仍可滚动查看。") };
             size.Click += (_, _) => ApplyLayout(_options with { SizeToText = size.IsChecked });
             menu.Items.Add(size);
-            var pin = new MenuItem { Header = "固定在最上层", IsCheckable = true, IsChecked = Topmost,
-                ToolTip = "控制当前便签是否显示在其他普通窗口上方。" };
+            var pin = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_8544456ee79ecc2b", "固定在最上层"), IsCheckable = true, IsChecked = Topmost,
+                ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_3728f5f45d3a666e", "控制当前便签是否显示在其他普通窗口上方。") };
             pin.Click += PinBtn_Click;
             menu.Items.Add(pin);
             menu.Items.Add(new Separator());
-            var save = new MenuItem { Header = "立即保存", IsEnabled = !ContentBox.IsReadOnly,
-                ToolTip = "将正文保存到本地便签文件；保存失败时保留窗口和内容。" };
-            save.Click += (_, _) => { if (Save()) ToastService.ShowSuccess("便签已保存。"); };
+            var save = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_17e2945565600108", "立即保存"), IsEnabled = !ContentBox.IsReadOnly,
+                ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_7de4f9b476a470f7", "将正文保存到本地便签文件；保存失败时保留窗口和内容。") };
+            save.Click += (_, _) => { if (Save()) ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_57a3f97bd3a96dd3", "便签已保存。")); };
             menu.Items.Add(save);
-            var close = new MenuItem { Header = "保存并关闭便签", ToolTip = "先保存正文，再关闭窗口。保存失败时会保留便签供你处理。" };
+            var close = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_8a21c39bb8183750", "保存并关闭便签"), ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_957bb8b494e85eec", "先保存正文，再关闭窗口。保存失败时会保留便签供你处理。") };
             close.Click += CloseBtn_Click;
             menu.Items.Add(close);
         }
@@ -206,7 +206,7 @@ public partial class StickyNoteWindow : Window, IGlobalWindowTreatmentExempt
         catch (Exception ex)
         {
             LauncherLogService.AppendLine("[桌面便签] 保存配色失败：" + ex.Message);
-            ToastService.ShowWarning("便签配色暂未保存：" + ex.Message);
+            ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_4ed13f531d95e63a", "便签配色暂未保存：{0}", (ex.Message)));
         }
     }
 
@@ -243,25 +243,25 @@ public partial class StickyNoteWindow : Window, IGlobalWindowTreatmentExempt
 
         if (persist) WriteStyleKey(_filePath, _styleKey);
         FitToText();
-        StyleBtn.ToolTip = $"点击切换下一种配色；右键可直接选择。当前：{GetStyleDisplayName(_styleKey)}。";
+        StyleBtn.ToolTip = XCL2.App.Services.Loc.F("Str_Legacy_1fcc00f657d6adec", "点击切换下一种配色；右键可直接选择。当前：{0}。", (GetStyleDisplayName(_styleKey)));
     }
 
     private static string GetStyleDisplayName(string key) => key switch
     {
-        "Blue" => "天空蓝",
-        "Mint" => "薄荷绿",
-        "Pink" => "樱花粉",
-        "Purple" => "紫晶",
-        "Paper" => "纸白",
-        "Midnight" => "深夜",
-        "Peach" => "蜜桃",
-        "Ocean" => "海洋",
-        "Sage" => "鼠尾草",
-        "Sand" => "牛皮纸",
-        "Graphite" => "石墨",
-        "Terminal" => "终端绿字",
-        "Notebook" => "横线笔记纸",
-        _ => "经典黄纸"
+        "Blue" => XCL2.App.Services.Loc.T("Str_Legacy_374f60f19fc162cf", "天空蓝"),
+        "Mint" => XCL2.App.Services.Loc.T("Str_Legacy_3cbee226b0b34d30", "薄荷绿"),
+        "Pink" => XCL2.App.Services.Loc.T("Str_Legacy_1b3e64ac80eceded", "樱花粉"),
+        "Purple" => XCL2.App.Services.Loc.T("Str_Legacy_f23b9135b7af6140", "紫晶"),
+        "Paper" => XCL2.App.Services.Loc.T("Str_Legacy_f87ca5a304a20a4c", "纸白"),
+        "Midnight" => XCL2.App.Services.Loc.T("Str_Legacy_a2bdfea9d8f33b9a", "深夜"),
+        "Peach" => XCL2.App.Services.Loc.T("Str_Legacy_2694e68da6d6dc08", "蜜桃"),
+        "Ocean" => XCL2.App.Services.Loc.T("Str_Legacy_1c85ff861fb2b3f3", "海洋"),
+        "Sage" => XCL2.App.Services.Loc.T("Str_Legacy_47f239e69c585ac4", "鼠尾草"),
+        "Sand" => XCL2.App.Services.Loc.T("Str_Legacy_3a4b8887b8572944", "牛皮纸"),
+        "Graphite" => XCL2.App.Services.Loc.T("Str_Legacy_804f66e1d8f4d6cc", "石墨"),
+        "Terminal" => XCL2.App.Services.Loc.T("Str_Legacy_9690fbe782d48279", "终端绿字"),
+        "Notebook" => XCL2.App.Services.Loc.T("Str_Legacy_dcbd026ee950235b", "横线笔记纸"),
+        _ => XCL2.App.Services.Loc.T("Str_Legacy_7131d35b1f3355b3", "经典黄纸")
     };
 
     public void ApplyLayout(StickyNoteOptions options, bool persist = true)
@@ -271,7 +271,7 @@ public partial class StickyNoteWindow : Window, IGlobalWindowTreatmentExempt
             try { options.Save(_filePath); }
             catch (Exception ex)
             {
-                ToastService.ShowWarning("便签布局未保存：" + ex.Message);
+                ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_9fec9d8295bbe9d8", "便签布局未保存：{0}", (ex.Message)));
                 return;
             }
         }
@@ -339,7 +339,7 @@ public partial class StickyNoteWindow : Window, IGlobalWindowTreatmentExempt
     private void UpdatePinHint()
     {
         PinBtn.Content = Topmost ? "📌" : "📍";
-        PinBtn.ToolTip = Topmost ? "当前便签已置顶。点击后允许其他窗口覆盖便签。" : "点击让当前便签保持在其他普通窗口上方。";
+        PinBtn.ToolTip = Topmost ? XCL2.App.Services.Loc.T("Str_Legacy_754654c8374fc63c", "当前便签已置顶。点击后允许其他窗口覆盖便签。") : XCL2.App.Services.Loc.T("Str_Legacy_db2775e10940e2ae", "点击让当前便签保持在其他普通窗口上方。");
     }
 
     private void CloseBtn_Click(object sender, RoutedEventArgs e)
@@ -376,7 +376,7 @@ public partial class StickyNoteWindow : Window, IGlobalWindowTreatmentExempt
         catch (Exception ex)
         {
             LauncherLogService.AppendLine("[桌面便签] 保存失败：" + ex.Message);
-            ToastService.ShowWarning("便签未能保存，内容仍保留在窗口中：" + ex.Message);
+            ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_a21fd2198e7dbc61", "便签未能保存，内容仍保留在窗口中：{0}", (ex.Message)));
             return false;
         }
     }

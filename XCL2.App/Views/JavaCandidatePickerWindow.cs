@@ -31,13 +31,13 @@ public class JavaCandidatePickerWindow : OverlayDialogControl
         {
             _list.Items.Add(new ListBoxItem
             {
-                Content = (c.Version != null ? $"[Java {c.Version}]  " : "[版本未知]  ") + c.JavawPath,
+                Content = (c.Version != null ? $"[Java {c.Version}]  " : XCL2.App.Services.Loc.T("Str_Legacy_07a8d728c4fd53bd", "[版本未知]  ")) + c.JavawPath,
                 Tag = c.JavawPath
             });
         }
         if (_list.Items.Count > 0) _list.SelectedIndex = 0;
 
-        var okButton = new Button { Content = "使用该", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(12, 0, 12, 12), HorizontalAlignment = HorizontalAlignment.Right };
+        var okButton = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_7f879880e46719c4", "使用该"), Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(12, 0, 12, 12), HorizontalAlignment = HorizontalAlignment.Right };
         okButton.Click += (_, _) =>
         {
             if (_list.SelectedItem is ListBoxItem item && item.Tag is string path)
@@ -47,7 +47,7 @@ public class JavaCandidatePickerWindow : OverlayDialogControl
             }
         };
 
-        var cancelButton = new Button { Content = "取消", Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(0, 0, 12, 12), HorizontalAlignment = HorizontalAlignment.Right };
+        var cancelButton = new Button { Content = XCL2.App.Services.Loc.T("Str_Common_Cancel", "取消"), Padding = new Thickness(16, 6, 16, 6), Margin = new Thickness(0, 0, 12, 12), HorizontalAlignment = HorizontalAlignment.Right };
         cancelButton.Click += (_, _) => CloseWith(false);
 
         var buttonRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
@@ -57,7 +57,7 @@ public class JavaCandidatePickerWindow : OverlayDialogControl
         // Overlay 没有标题栏，原来写在 Window.Title 里的文字改成内容顶部的一行标题。
         var title = new TextBlock
         {
-            Text = "选择要使用的 Java",
+            Text = XCL2.App.Services.Loc.T("Str_Legacy_dd1bf14ef566e662", "选择要使用的 Java"),
             FontSize = 16,
             FontWeight = FontWeights.Bold,
             Margin = new Thickness(12, 12, 12, 0),

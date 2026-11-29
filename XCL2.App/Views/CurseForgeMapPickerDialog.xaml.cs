@@ -20,7 +20,7 @@ public partial class CurseForgeMapPickerDialog : OverlayDialogControl
         _minecraftDir = minecraftDir;
         InitializeComponent();
 
-        TitleText.Text = $"「{mapName}」的可下载文件";
+        TitleText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1368f422f9f1cd66", "「{0}」的可下载文件", (mapName));
         FileListBox.ItemsSource = _files;
         foreach (var f in files) _files.Add(new MapFileDisplayItem(f));
     }
@@ -29,17 +29,17 @@ public partial class CurseForgeMapPickerDialog : OverlayDialogControl
     {
         if (sender is not Button btn || btn.Tag is not MapFileDisplayItem item) return;
 
-        var progressWin = new ProgressDialog($"正在下载 {item.File.FileName} ...");
+        var progressWin = new ProgressDialog(XCL2.App.Services.Loc.F("Str_Legacy_5b020b39a0a6f3aa", "正在下载 {0} ...", (item.File.FileName)));
         progressWin.Show();
         try
         {
             var progress = new Progress<string>(msg => progressWin.Progress.Report(new ProgressInfo(Loc.T("Str_Cs_Downloading", "下载中"), 0, 1, msg)));
             var path = await _svc.DownloadMapAsync(_minecraftDir, item.File, progress);
-            MessageBoxDialog.ShowInfo($"地图已安装到：\n{path}\n\n启动游戏后应该能在存档列表看到。", "成功");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_4ae976f243fb33c3", "地图已安装到：\n{0}\n\n启动游戏后应该能在存档列表看到。", (path)), XCL2.App.Services.Loc.T("Str_Status_Success", "成功"));
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Download_Failed_This_Is_Usually_A_Networ", "下载失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[下载失败] {ex}", "下载失败");
+            ErrorPresenter.ShowDownloadFailure(Loc.T("Str_Cs_Download_Failed_This_Is_Usually_A_Networ", "下载失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_d60382a53cf6620c", "[下载失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Download_Failed", "下载失败"));
         }
         finally
         {

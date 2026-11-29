@@ -9,25 +9,21 @@
     -->
     <Grid>
         <Button x:Name="MainButton" Width="48" Height="48" Click="MainButton_Click"
-                ToolTip="点击打开 AI助手聊天；右键选择模型、调整悬浮球外观和显示方式，或关闭入口。"
-                ToolTipService.ShowDuration="12000" AutomationProperties.Name="AI助手" Cursor="Hand">
+                ToolTip="{DynamicResource Str_Legacy_ae60e1a481e73f05}"
+                ToolTipService.ShowDuration="12000" AutomationProperties.Name="{DynamicResource Str_Nav_AiAssistant}" Cursor="Hand">
             <Button.Template>
                 <ControlTemplate TargetType="Button">
                     <Grid>
-                        <Ellipse x:Name="Circle">
-                            <Ellipse.Fill>
-                                <SolidColorBrush Color="#3B82F6"/>
-                            </Ellipse.Fill>
-                        </Ellipse>
+                        <Ellipse x:Name="Circle" Fill="{DynamicResource AccentBrush}" Stroke="{DynamicResource AccentTextBrush}"/>
                         <Viewbox Width="36" Height="21" Stretch="Uniform" StretchDirection="DownOnly"
                                  HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="AI" FontWeight="SemiBold" FontSize="15" Foreground="White"
+                            <TextBlock Text="AI" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource AccentTextBrush}"
                                        TextWrapping="NoWrap"/>
                         </Viewbox>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Circle" Property="Opacity" Value="0.85"/>
+                            <Setter TargetName="Circle" Property="StrokeThickness" Value="2"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

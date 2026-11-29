@@ -43,7 +43,7 @@ internal static class ArchiveImportSafety
         }
     }
 
-    internal static string Resolve(string root, string relative)
+    internal static string[] ValidateRelative(string relative)
     {
         if (string.IsNullOrWhiteSpace(relative) || relative.Contains(':') || relative.Contains('\0') || Path.IsPathRooted(relative))
             throw new InvalidDataException("整合包包含无效路径。");
@@ -51,6 +51,12 @@ internal static class ArchiveImportSafety
         if (parts.Any(p => p.Length == 0 || p is "." or ".." || p.TrimEnd(' ', '.') != p ||
             p.Any(c => c < 32) || p.IndexOfAny(new[] { '<', '>', '"', '|', '?', '*' }) >= 0 || IsDeviceName(p)))
             throw new InvalidDataException("整合包包含不安全路径。");
+        return parts;
+    }
+
+    internal static string Resolve(string root, string relative)
+    {
+        var parts = ValidateRelative(relative);
         var normalized = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var full = Path.GetFullPath(Path.Combine(normalized, Path.Combine(parts)));
         if (!full.StartsWith(normalized + Path.DirectorySeparatorChar, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))

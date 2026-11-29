@@ -1,17 +1,17 @@
 namespace XCL2.App.Services;
 
-internal sealed record PreviewNavigationCategory(string Id, string Title, string DefaultPage);
+internal sealed record PreviewNavigationCategory(string Id, string DefaultPage);
 
 /// <summary>两级导航的页面归属和分组记忆；页面仍由启动器原有入口创建。</summary>
 internal sealed class PreviewNavigationState
 {
-    internal static readonly IReadOnlyList<PreviewNavigationCategory> Categories = Array.AsReadOnly(new[]
+    private static readonly IReadOnlyList<PreviewNavigationCategory> Categories = Array.AsReadOnly(new[]
     {
-        new PreviewNavigationCategory("launch", "启动", "home"),
-        new PreviewNavigationCategory("downloads", "下载", "downloads"),
-        new PreviewNavigationCategory("multiplayer", "联机", "multiplayer"),
-        new PreviewNavigationCategory("tools", "工具", "toolbox"),
-        new PreviewNavigationCategory("settings", "设置", "settings")
+        new PreviewNavigationCategory("launch", "home"),
+        new PreviewNavigationCategory("downloads", "downloads"),
+        new PreviewNavigationCategory("multiplayer", "multiplayer"),
+        new PreviewNavigationCategory("tools", "toolbox"),
+        new PreviewNavigationCategory("settings", "settings")
     });
     private readonly Dictionary<string, string> _lastPages = new(StringComparer.Ordinal);
     internal string Category { get; private set; } = "launch";
@@ -38,8 +38,9 @@ internal sealed class PreviewNavigationState
     {
         var definition = Categories.FirstOrDefault(item => item.Id == category);
         if (definition == null) return null;
+        var available = availablePages.Where(page => CategoryForPage(page) == category).Distinct(StringComparer.Ordinal).ToArray();
+        if (available.Length == 0) return null;
         Category = category;
-        var available = availablePages.Where(page => CategoryForPage(page) == category).ToArray();
         if (_lastPages.TryGetValue(category, out var last) && available.Contains(last, StringComparer.Ordinal)) return last;
         return available.Contains(definition.DefaultPage, StringComparer.Ordinal) ? definition.DefaultPage : available.FirstOrDefault();
     }

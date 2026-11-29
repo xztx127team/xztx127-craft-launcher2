@@ -15,33 +15,33 @@
                 services:ScrollWheelBehavior.EnableFastWheel="True">
    <StackPanel>
     <StackPanel Margin="0,0,0,10">
-     <TextBlock Text="插件管理" FontSize="18" FontWeight="Bold" Margin="0,0,0,4"/>
-     <TextBlock Text="拖入 XCL / DLL / EXE / .xclplugin 自动安装；也可使用下方按钮选择文件。导入前会提示确认来源。"
+     <TextBlock Text="{DynamicResource Str_Nav_Plugins}" FontSize="18" FontWeight="Bold" Margin="0,0,0,4"/>
+     <TextBlock Text="{DynamicResource Str_Plugin_Review_SandboxOnly}"
                 Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap"/>
     </StackPanel>
 
     <!-- 开发命令工具条：都是这次新增的“开发命令”。 -->
     <WrapPanel Margin="0,0,0,10">
-     <Button x:Name="RescanButton" Content="🔄 重新扫描 / 重新加载插件" Padding="10,6" Margin="0,0,8,8" Click="Rescan_Click"/>
-     <Button Content="导入插件" ToolTip="支持 XCL、DLL、EXE 和 .xclplugin" Padding="10,6" Margin="0,0,8,8" Click="Import_Click"/>
-     <Button x:Name="OpenDirButton" Content="📂 打开插件目录" Padding="10,6" Margin="0,0,8,8" Click="OpenDir_Click"/>
-     <Button x:Name="GenerateTemplateButton" Content="生成插件项目模板" Padding="10,6" Margin="0,0,8,8" Click="GenerateTemplate_Click"/>
-     <Button Content="API 设置" Padding="10,6" Margin="0,0,8,8" Click="ApiSettings_Click"/>
-     <Button Content="打开升级备份" Padding="10,6" Margin="0,0,8,8" Click="OpenBackups_Click"/>
-     <Button Content="恢复升级备份" Padding="10,6" Margin="0,0,8,8" Click="RestoreBackup_Click"/>
-     <Button x:Name="OpenGuideButton" Content="一键打开查看插件开发指南" Padding="10,6" Margin="0,0,8,8" Click="OpenGuide_Click"/>
-     <Button x:Name="OpenApiReferenceButton" Content="📘 查看 API 开发文件" Padding="10,6" Margin="0,0,8,8" Click="OpenApiReference_Click"/>
-     <Button x:Name="OpenExeProtocolButton" Content="EXE 插件协议" Padding="10,6" Margin="0,0,8,8" Click="OpenExeProtocol_Click"/>
+     <Button x:Name="RescanButton" Content="{DynamicResource Str_Legacy_20a7a7dfae69b17b}" ToolTip="{DynamicResource Str_Plugin_Review_SandboxOnly}" Padding="10,6" Margin="0,0,8,8" Click="Rescan_Click"/>
+     <Button Content="{DynamicResource Str_Legacy_9b0769ab7bfc6e58}" ToolTip="{DynamicResource Str_Legacy_7cfa8b2a3c194288}" Padding="10,6" Margin="0,0,8,8" Click="Import_Click"/>
+     <Button x:Name="OpenDirButton" Content="{DynamicResource Str_Legacy_1ad7c6a41680a582}" Padding="10,6" Margin="0,0,8,8" Click="OpenDir_Click"/>
+     <Button x:Name="GenerateTemplateButton" Content="{DynamicResource Str_Legacy_a1462f1c21ed20f9}" Padding="10,6" Margin="0,0,8,8" Click="GenerateTemplate_Click"/>
+     <Button Content="{DynamicResource Str_Legacy_def42343eb183f2f}" Padding="10,6" Margin="0,0,8,8" Click="ApiSettings_Click"/>
+     <Button Content="{DynamicResource Str_Legacy_d969542f2ecc32dc}" Padding="10,6" Margin="0,0,8,8" Click="OpenBackups_Click"/>
+     <Button Content="{DynamicResource Str_Legacy_5db42129f2adf620}" Padding="10,6" Margin="0,0,8,8" Click="RestoreBackup_Click"/>
+     <Button x:Name="OpenGuideButton" Content="{DynamicResource Str_Legacy_5bde0baf71e033a7}" Padding="10,6" Margin="0,0,8,8" Click="OpenGuide_Click"/>
+     <Button x:Name="OpenApiReferenceButton" Content="{DynamicResource Str_Legacy_7b2fe10871789c31}" Padding="10,6" Margin="0,0,8,8" Click="OpenApiReference_Click"/>
+     <Button x:Name="OpenExeProtocolButton" Content="{DynamicResource Str_Legacy_c3128dd46cc5533c}" Padding="10,6" Margin="0,0,8,8" Click="OpenExeProtocol_Click"/>
     </WrapPanel>
 
     <WrapPanel Margin="0,0,0,8">
-     <CheckBox x:Name="SelectAllBox" Content="全选" IsThreeState="True" VerticalAlignment="Center" Margin="0,0,12,6" Click="SelectAll_Click"/>
-     <Button x:Name="EnableSelectedButton" Content="启用所选" Margin="0,0,8,6" Padding="10,6" Click="EnableSelected_Click"/>
-     <Button x:Name="DisableSelectedButton" Content="禁用所选" Margin="0,0,8,6" Padding="10,6" Click="DisableSelected_Click"/>
-     <Button x:Name="DeleteSelectedButton" Content="删除所选" Margin="0,0,8,6" Padding="10,6" Click="DeleteSelected_Click"/>
+     <CheckBox x:Name="SelectAllBox" Content="{DynamicResource Str_Legacy_d42ecc95d01c10e4}" IsThreeState="True" VerticalAlignment="Center" Margin="0,0,12,6" Click="SelectAll_Click"/>
+     <Button x:Name="EnableSelectedButton" Content="{DynamicResource Str_Legacy_037c6ce4f71cef69}" Margin="0,0,8,6" Padding="10,6" Click="EnableSelected_Click"/>
+     <Button x:Name="DisableSelectedButton" Content="{DynamicResource Str_Legacy_8ea3bfa2915d5bfe}" Margin="0,0,8,6" Padding="10,6" Click="DisableSelected_Click"/>
+     <Button x:Name="DeleteSelectedButton" Content="{DynamicResource Str_Legacy_b5d9ffedcba71511}" Margin="0,0,8,6" Padding="10,6" Click="DeleteSelected_Click"/>
      <TextBlock x:Name="SelectionText" VerticalAlignment="Center" Margin="0,0,0,6"/>
     </WrapPanel>
-    <TextBlock Text="全选后可批量操作。启用/禁用点“保存”生效；删除经确认后立即生效。" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+    <TextBlock Text="{DynamicResource Str_Legacy_727f4a3635943485}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10" Foreground="{DynamicResource TextSecondaryBrush}"/>
     <StackPanel x:Name="PluginListPanel"/>
    </StackPanel>
   </ScrollViewer>
@@ -54,8 +54,8 @@
    </Grid.ColumnDefinitions>
    <TextBlock x:Name="SummaryText" Grid.Column="0" Foreground="{DynamicResource TextSecondaryBrush}"
               FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"/>
-   <Button Grid.Column="1" Content="保存" Margin="0,0,8,0" Style="{StaticResource PrimaryButton}" Click="Save_Click"/>
-   <Button Grid.Column="2" Content="取消" Click="Cancel_Click"/>
+   <Button Grid.Column="1" Content="{DynamicResource Str_Common_Save}" Margin="0,0,8,0" Style="{StaticResource PrimaryButton}" Click="Save_Click"/>
+   <Button Grid.Column="2" Content="{DynamicResource Str_Lang_Cancel}" Click="Cancel_Click"/>
   </Grid>
  </Grid>
 </local:OverlayDialogControl>

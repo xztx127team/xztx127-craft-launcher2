@@ -17,11 +17,17 @@ public partial class MainWindow
         };
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && LauncherFeatureSearch.CancelEditGesture()) { e.Handled = true; return; }
+            if (!e.Handled && e.Key == Key.Escape && LauncherFeatureSearch.CancelEditGesture()) { e.Handled = true; return; }
             if (e.Handled || Keyboard.Modifiers != ModifierKeys.Control || e.Key is not (Key.K or Key.F)) return;
+            if (OverlayRoot.Visibility == Visibility.Visible) return;
+            if (e.Key == Key.F && MainContent.Content is SettingsPage settings)
+            {
+                settings.FocusSettingsSearch();
+                e.Handled = true;
+                return;
+            }
             // Ctrl+F 在编辑框内仍交给文本/网页控件；Ctrl+K 始终是功能搜索快捷键。
             if (e.Key == Key.F && (Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase)) return;
-            if (OverlayRoot.Visibility == Visibility.Visible) return;
             e.Handled = true;
             OpenFeatureSearch();
         };

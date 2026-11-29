@@ -32,7 +32,7 @@ public class ClientLoaderInstallService : IDisposable
         var entry = manifest.Versions.FirstOrDefault(version => version.Id == mcVersion)
             ?? throw new InvalidDataException($"在版本清单中找不到 Minecraft {mcVersion}，无法补全加载器依赖。");
         var json = await DownloadEndpoints.GetStringWithFallbackAsync(_http, entry.Url, _preferMirror,
-            $"无法获取 Minecraft {mcVersion} 的完整版本信息。", ct);
+            $"无法获取 Minecraft {mcVersion} 的完整版本信息。", ct, expectedSha1: entry.Sha1);
         var detail = JsonSerializer.Deserialize<VersionDetail>(json)
             ?? throw new InvalidDataException("原版版本信息为空。");
         if (detail.Id != mcVersion || !string.IsNullOrWhiteSpace(detail.InheritsFrom) || !string.IsNullOrWhiteSpace(detail.Jar))
@@ -92,26 +92,11 @@ public class ClientLoaderInstallService : IDisposable
         if (target == null) return false;
         InstallationTargetResolved?.Invoke(versionId);
         progress?.Report(new ProgressInfo("补全旧加载器实例的原版依赖", 0, 1, versionId));
+        _vanillaDownloader.ReuseExistingFiles = true;
         await InstallStandaloneLoaderProfileAsync(minecraftDir, versionId, target.MinecraftVersion,
             target.Loader, target.LoaderVersion, profile!, progress, ct, architecture, jsonPath);
         ct.ThrowIfCancellationRequested();
         return true;
-    }
-
-    private static VersionDetail ReadForgeInstallerProfile(string installerPath)
-    {
-        using var archive = ZipFile.OpenRead(installerPath);
-        var entry = archive.GetEntry("version.json") ?? archive.GetEntry("install_profile.json")
-            ?? throw new InvalidDataException("安装器缺少客户端版本信息，无法安全确定安装目标。");
-        if (entry.Length > 2 * 1024 * 1024) throw new InvalidDataException("安装器版本信息过大。");
-        using var document = JsonDocument.Parse(ArchiveImportSafety.ReadManifest(entry));
-        var root = document.RootElement;
-        if (root.TryGetProperty("versionInfo", out var legacy)) root = legacy;
-        var detail = root.Deserialize<VersionDetail>()
-            ?? throw new InvalidDataException("安装器版本信息为空。");
-        VersionInheritanceResolver.ValidateId(detail.Id);
-        if (!string.IsNullOrWhiteSpace(detail.InheritsFrom)) VersionInheritanceResolver.ValidateId(detail.InheritsFrom);
-        return detail;
     }
 
     private async Task CompleteInheritedInstallationAsync(string minecraftDir, string versionId,
@@ -220,7 +205,7 @@ public class ClientLoaderInstallService : IDisposable
     /// <summary>Fabric：客户端支持的 MC 版本列表（与服务端是同一份数据源）。</summary>
     public async Task<List<string>> GetFabricMcVersionsAsync(CancellationToken ct = default)
     {
-        var json = await _http.GetStringAsync($"{FabricMetaBase}/versions/game", ct);
+        var json = await GetLoaderMetadataAsync($"{FabricMetaBase}/versions/game", ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<string>();
         foreach (var v in doc.RootElement.EnumerateArray())
@@ -240,7 +225,7 @@ public class ClientLoaderInstallService : IDisposable
         string json;
         try
         {
-            json = await _http.GetStringAsync(url, ct);
+            json = await GetLoaderMetadataAsync(url, ct);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -279,7 +264,7 @@ public class ClientLoaderInstallService : IDisposable
     /// (只保留 stable=true 的正式版)，Quilt Meta 的 /versions/game 返回结构跟 Fabric Meta 一致。</summary>
     public async Task<List<string>> GetQuiltMcVersionsAsync(CancellationToken ct = default)
     {
-        var json = await _http.GetStringAsync($"{QuiltMetaBase}/versions/game", ct);
+        var json = await GetLoaderMetadataAsync($"{QuiltMetaBase}/versions/game", ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<string>();
         foreach (var v in doc.RootElement.EnumerateArray())
@@ -299,7 +284,7 @@ public class ClientLoaderInstallService : IDisposable
         string json;
         try
         {
-            json = await _http.GetStringAsync(url, ct);
+            json = await GetLoaderMetadataAsync(url, ct);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -346,7 +331,7 @@ public class ClientLoaderInstallService : IDisposable
     /// <summary>Legacy Fabric：客户端支持的 MC 版本列表。</summary>
     public async Task<List<string>> GetLegacyFabricMcVersionsAsync(CancellationToken ct = default)
     {
-        var json = await _http.GetStringAsync($"{LegacyFabricMetaBase}/versions/game", ct);
+        var json = await GetLoaderMetadataAsync($"{LegacyFabricMetaBase}/versions/game", ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<string>();
         foreach (var v in doc.RootElement.EnumerateArray())
@@ -365,7 +350,7 @@ public class ClientLoaderInstallService : IDisposable
         string json;
         try
         {
-            json = await _http.GetStringAsync(url, ct);
+            json = await GetLoaderMetadataAsync(url, ct);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -453,7 +438,7 @@ public class ClientLoaderInstallService : IDisposable
         string json;
         try
         {
-            json = await _http.GetStringAsync(
+            json = await GetLoaderMetadataAsync(
                 $"{BmclApiBase}/optifine/{Uri.EscapeDataString(mcVersion.Trim())}", ct);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
@@ -497,11 +482,17 @@ public class ClientLoaderInstallService : IDisposable
     /// ErrorPresenter.ShowFriendlyError 统一按"网络问题"处理，这里只专门处理 404，
     /// 因为只有 404 才明确对应"该组合不存在"这一种业务含义。
     /// </summary>
+    private Task<string> GetLoaderMetadataAsync(string url, CancellationToken ct)
+        => DownloadEndpoints.GetStringWithFallbackAsync(_http, url, _preferMirror,
+            "无法读取加载器版本资料，请重试或切换下载源。", ct,
+            root => { if (root.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array))
+                throw new InvalidDataException("加载器服务返回的资料格式不正确。"); });
+
     private async Task<string> GetStringWithFriendly404Async(string url, string friendlyMessage, CancellationToken ct)
     {
         try
         {
-            return await _http.GetStringAsync(url, ct);
+            return await GetLoaderMetadataAsync(url, ct);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -516,7 +507,7 @@ public class ClientLoaderInstallService : IDisposable
         string json;
         try
         {
-            json = await _http.GetStringAsync(url, ct);
+            json = await GetLoaderMetadataAsync(url, ct);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -694,7 +685,7 @@ public class ClientLoaderInstallService : IDisposable
 
     public async Task<string> InstallForgeOrNeoForgeClientAsync(string minecraftDir, ServerCoreType coreType,
         string fullVersion, string javaExePath, IProgress<ProgressInfo>? progress, CancellationToken ct = default,
-        string? customInstanceName = null)
+        string? customInstanceName = null, bool repairFilesOnly = false)
     {
         if (coreType is not (ServerCoreType.Forge or ServerCoreType.NeoForge))
             throw new ArgumentException("只支持 Forge/NeoForge。", nameof(coreType));
@@ -702,8 +693,12 @@ public class ClientLoaderInstallService : IDisposable
         if (!File.Exists(javaExePath))
             throw new FileNotFoundException("找不到可用的 Java，无法运行加载器安装器。", javaExePath);
 
-        var mavenBase = coreType == ServerCoreType.Forge ? ForgeMavenBase : NeoForgeMavenBase;
-        var prefix = coreType == ServerCoreType.Forge ? "forge" : "neoforge";
+        VersionInheritanceResolver.ValidateId(fullVersion);
+        // NeoForge's original 1.20.1 line was published as net.neoforged:forge.
+        var legacyNeoForge = coreType == ServerCoreType.NeoForge && fullVersion.StartsWith("1.20.1-", StringComparison.Ordinal);
+        var mavenBase = coreType == ServerCoreType.Forge ? ForgeMavenBase : legacyNeoForge
+            ? "https://maven.neoforged.net/releases/net/neoforged/forge" : NeoForgeMavenBase;
+        var prefix = coreType == ServerCoreType.Forge || legacyNeoForge ? "forge" : "neoforge";
         var fileName = $"{prefix}-{fullVersion}-installer.jar";
         var url = $"{mavenBase}/{fullVersion}/{fileName}";
 
@@ -719,18 +714,41 @@ public class ClientLoaderInstallService : IDisposable
         // 生成过的档案数据。
         EnsureLauncherProfilesJson(minecraftDir);
 
-        var tempDir = Path.Combine(Path.GetTempPath(), "xcl2-loader-installer", Guid.NewGuid().ToString("N"));
+        var installerCache = ArchiveImportSafety.Resolve(minecraftDir, ".xcl2/loader-installers/" + prefix + "/" + fullVersion);
+        Directory.CreateDirectory(installerCache);
+        var installerPath = Path.Combine(installerCache, fileName);
+        // Cache the original installer for retries; a failed processor must not redownload it.
+        progress?.Report(new ProgressInfo($"准备 {coreType} 安装器", 0, 2, fileName));
+        ForgeInstallerPreparation.Plan? preparation = null;
+        if (RequiredFileProbe.IsUsable(installerPath, inspectArchive: true))
+        {
+            try { preparation = ForgeInstallerPreparation.Read(installerPath); }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException) { }
+        }
+        if (preparation == null)
+        {
+            await DownloadFileNoHashCheckAsync(url, installerPath, ct);
+            preparation = ForgeInstallerPreparation.Read(installerPath);
+        }
+        var installerProfile = preparation.Profile;
+        var tempDir = Path.Combine(installerCache, "run-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
-        var installerPath = Path.Combine(tempDir, fileName);
-
-        progress?.Report(new ProgressInfo($"下载 {coreType} 安装器", 0, 2, fileName));
-        await DownloadFileNoHashCheckAsync(url, installerPath, ct);
-        var installerProfile = ReadForgeInstallerProfile(installerPath);
         InstallationTargetResolved?.Invoke(installerProfile.Id);
         if (!string.IsNullOrWhiteSpace(installerProfile.InheritsFrom))
             InstallationTargetResolved?.Invoke(installerProfile.InheritsFrom);
 
-        progress?.Report(new ProgressInfo("正在运行安装器（首次运行可能需要下载额外库文件）", 1, 2, fileName));
+        // Prepare the official base and declared processor libraries with the same mirrors,
+        // bounded concurrency, retries and atomic downloads as ordinary game installation.
+        var vanilla = await GetVanillaDetailAsync(preparation.MinecraftVersion, progress, ct);
+        InstallationTargetResolved?.Invoke(preparation.MinecraftVersion);
+        var parentDirectory = ResourceDownloadPath.ResolveChild(Path.Combine(minecraftDir, "versions"), preparation.MinecraftVersion);
+        var parentJson = FolderService.ResolveVersionJson(parentDirectory, preparation.MinecraftVersion);
+        if (parentJson == null)
+            await DownloadTargetLock.WriteTextAsync(Path.Combine(parentDirectory, preparation.MinecraftVersion + ".json"), JsonSerializer.Serialize(vanilla), ct);
+        await _vanillaDownloader.DownloadClientJarOnlyAsync(minecraftDir, vanilla, progress, ct);
+        await ForgeInstallerPreparation.ExtractEmbeddedLibrariesAsync(installerPath, minecraftDir, ct);
+        await _vanillaDownloader.DownloadLibrariesOnlyAsync(minecraftDir, preparation.DownloadableLibraries, progress, ct);
+        progress?.Report(new ProgressInfo("正在运行官方安装器处理补丁", 1, 2, fileName));
         var psi = new ProcessStartInfo
         {
             FileName = javaExePath,
@@ -749,21 +767,48 @@ public class ClientLoaderInstallService : IDisposable
             CreateNoWindow = true
         };
 
-        using var process = new Process { StartInfo = psi };
-        ct.ThrowIfCancellationRequested();
-        process.Start();
-
-        var captured = await InstallerOutputCapture.WaitForExitAsync(process, TimeSpan.FromMinutes(10),
-            $"{coreType} 客户端安装器", minecraftDir, null, ct);
-        var outputLines = captured.Snapshot();
-
-        if (process.ExitCode != 0)
+        // A repair may regenerate Forge outputs in the official canonical folder,
+        // but must preserve an existing customized launch descriptor verbatim.
+        string? preservedJsonPath = null, preservedJson = null;
+        if (repairFilesOnly)
         {
-            var tail = string.Join('\n', outputLines.TakeLast(20));
-            var fullOutput = string.Join('\n', outputLines);
-            var hint = DiagnoseForgeInstallerFailure(fullOutput);
-            throw new InvalidOperationException(
-                $"{coreType} 客户端安装器执行失败（退出码 {process.ExitCode}）。{hint}最后输出：\n{tail}");
+            var canonicalDirectory = ResourceDownloadPath.ResolveChild(Path.Combine(minecraftDir, "versions"), installerProfile.Id);
+            preservedJsonPath = FolderService.ResolveVersionJson(canonicalDirectory, installerProfile.Id);
+            if (preservedJsonPath != null)
+            {
+                ArchiveImportSafety.CheckLinks(preservedJsonPath);
+                preservedJson = await File.ReadAllTextAsync(preservedJsonPath, ct);
+            }
+        }
+        try
+        {
+            using var process = new Process { StartInfo = psi };
+            ct.ThrowIfCancellationRequested();
+            process.Start();
+
+            var captured = await InstallerOutputCapture.WaitForExitAsync(process, TimeSpan.FromMinutes(10),
+                $"{coreType} 客户端安装器", minecraftDir, null, ct);
+            var outputLines = captured.Snapshot();
+
+            if (process.ExitCode != 0)
+            {
+                var tail = string.Join('\n', outputLines.TakeLast(20));
+                var fullOutput = string.Join('\n', outputLines);
+                var hint = DiagnoseForgeInstallerFailure(fullOutput);
+                throw new InvalidOperationException(
+                    $"{coreType} 客户端安装器执行失败（退出码 {process.ExitCode}）。{hint}安装器及诊断目录已保留：{installerCache}\n最后输出：\n{tail}");
+            }
+
+        }
+        finally
+        {
+            if (preservedJsonPath != null && preservedJson != null)
+                await DownloadTargetLock.WriteTextAsync(preservedJsonPath, preservedJson, CancellationToken.None);
+        }
+        if (repairFilesOnly)
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            return installerProfile.Id;
         }
 
         try { Directory.Delete(tempDir, recursive: true); } catch { /* 清理失败不影响安装已经完成该事实 */ }

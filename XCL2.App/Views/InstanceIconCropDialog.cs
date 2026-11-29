@@ -23,11 +23,11 @@ internal sealed class InstanceIconCropDialog : OverlayDialogControl
         MaxHeight = Math.Max(180, Math.Min(600, (owner?.ActualHeight ?? 640) - 100));
         using (var input = File.OpenRead(file))
         {
-            if (input.Length > 32 * 1024 * 1024) throw new InvalidOperationException("请选择小于 32 MB 的图片。");
+            if (input.Length > 32 * 1024 * 1024) throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_3b81d928aa74cd28", "请选择小于 32 MB 的图片。"));
             var decoder = BitmapDecoder.Create(input, BitmapCreateOptions.DelayCreation, BitmapCacheOption.OnDemand);
             var frame = decoder.Frames[0];
             if (frame.PixelWidth <= 0 || frame.PixelHeight <= 0 || frame.PixelWidth > 20000 || frame.PixelHeight > 20000 ||
-                (long)frame.PixelWidth * frame.PixelHeight > 100_000_000) throw new InvalidOperationException("图片尺寸过大，请先缩小图片。");
+                (long)frame.PixelWidth * frame.PixelHeight > 100_000_000) throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_3b0ebd8adca22f49", "图片尺寸过大，请先缩小图片。"));
             input.Position = 0;
             var bitmap = new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad;
             if (frame.PixelWidth > 2048 || frame.PixelHeight > 2048)
@@ -38,16 +38,16 @@ internal sealed class InstanceIconCropDialog : OverlayDialogControl
             bitmap.StreamSource = input; bitmap.EndInit(); bitmap.Freeze(); _source = bitmap;
         }
         var panel = new StackPanel { Margin = new Thickness(20) };
-        panel.Children.Add(new TextBlock { Text = "裁剪实例图标", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14) });
+        panel.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_78edeb63b8ec28d2", "裁剪实例图标"), FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 14) });
         _preview = new Image { Width = 230, Height = 230, Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Center };
         var border = new Border { Child = _preview, BorderThickness = new Thickness(1), Padding = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center };
         border.SetResourceReference(Border.BorderBrushProperty, "DividerBrush"); panel.Children.Add(border);
-        AddSlider(panel, "缩放", _zoom); AddSlider(panel, "水平位置", _horizontal); AddSlider(panel, "垂直位置", _vertical);
+        AddSlider(panel, XCL2.App.Services.Loc.T("Str_Legacy_5f8f221fc5b3b586", "缩放"), _zoom); AddSlider(panel, XCL2.App.Services.Loc.T("Str_Legacy_e2fbb061a27794e3", "水平位置"), _horizontal); AddSlider(panel, XCL2.App.Services.Loc.T("Str_Legacy_af711b462b623444", "垂直位置"), _vertical);
         foreach (var slider in new[] { _zoom, _horizontal, _vertical }) slider.ValueChanged += (_, _) => UpdatePreview();
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
-        var cancel = new Button { Content = "取消", MinWidth = 80, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6), IsCancel = true };
+        var cancel = new Button { Content = XCL2.App.Services.Loc.T("Str_Common_Cancel", "取消"), MinWidth = 80, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(12, 6, 12, 6), IsCancel = true };
         cancel.Click += (_, _) => CloseWith(false);
-        var save = new Button { Content = "使用图标", MinWidth = 90, Padding = new Thickness(12, 6, 12, 6) };
+        var save = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_2e5766265ee4fab9", "使用图标"), MinWidth = 90, Padding = new Thickness(12, 6, 12, 6) };
         save.SetResourceReference(StyleProperty, "PrimaryButton");
         save.Click += (_, _) => { Result = RenderCrop(); CloseWith(true); };
         buttons.Children.Add(cancel); buttons.Children.Add(save); panel.Children.Add(buttons);

@@ -57,6 +57,8 @@ public partial class SettingsPage
         ("FixedMemoryMbBox", "FixedMemoryAllocationMb"),
         ("GameConsoleWindowCheck", "EnableGameConsoleWindow"),
         ("GameLanguageCombo", "GameLanguage"),
+        ("GameProcessPriorityCombo", "GameProcessPriority"),
+        ("GameWindowTitleBox", "GameWindowTitle"),
         ("GameVersionTypeLabelBox", "GameVersionTypeLabel"),
         ("BackgroundRotationFixedTimeBox", "BackgroundRotationFixedTime"),
         ("SkinApiRootBox", "SkinApiRoot"),
@@ -67,13 +69,13 @@ public partial class SettingsPage
         ("HighPerformanceGpuLaunchCheck", "UseHighPerformanceGpuForGame"),
         ("HighPerformanceModeCheck", "EnableHighPerformanceMode"),
         ("InjectionScanCheck", "EnableInjectionScan"),
-        ("IsolateResourcePacksCheck", "IsolateResourcePacksByDefault"),
         ("IsolateVersionsCheck", "IsolateVersionsByDefault"),
         ("JavaArchCombo", "PreferredJavaArch"),
         ("JavaInstallModeCombo", "PreferredJavaInstallMode"),
         ("JavaVersionCombo", "PreferredJavaMajorVersion"),
         ("LaunchHealthCheck", "EnableLaunchHealthCheck"),
         ("LaunchHealthModeCombo", "IntegrityCheckMode"),
+        ("LauncherWindowTitleBox", "LauncherWindowTitle"),
         ("LifecycleBackupTargetModeCombo", "LifecycleBackupTargetMode"),
         ("LifecycleBackupVersionIdsBox", "LifecycleBackupVersionIds"),
         ("LowPerformanceModeCheck", "LowPerformanceMode"),
@@ -209,13 +211,13 @@ public partial class SettingsPage
             if (saved != null) { InstanceUxService.ClearRecent(saved); saved.RecentToolTabs.Clear(); _preAutoSaveSnapshotJson = JsonSerializer.Serialize(saved); }
         }
         _owner.ConfigService.Save();
-        ToastService.ShowInfo("最近使用记录已清空。");
+        ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_470fae021809c9aa", "最近使用记录已清空。"));
     }
 
     private void UxClearResults_Click(object sender, RoutedEventArgs e)
     {
         TaskResultHistoryService.Clear();
-        ToastService.ShowInfo("本次任务结果已清空。");
+        ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_af63e6f6eeb8fc81", "本次任务结果已清空。"));
     }
 
     private void UxResetLayout_Click(object sender, RoutedEventArgs e)
@@ -331,6 +333,8 @@ public partial class SettingsPage
         RegisterUxReset(DownloadNotifyModeCombo, () => DownloadNotifyModeCombo.SelectedIndex = defaults.DownloadNotifyMode);
         RegisterUxReset(DownloadPopupSizeModeCombo, () => DownloadPopupSizeModeCombo.SelectedIndex = defaults.DownloadPopupSizeDisplayMode);
         RegisterUxReset(LaunchHealthModeCombo, () => SelectComboByTag(LaunchHealthModeCombo, defaults.IntegrityCheckMode == IntegrityCheckMode.Strict ? "Strict" : "Simple"));
+        RegisterUxReset(LaunchCheckNetworkCombo, () => SelectComboByTag(LaunchCheckNetworkCombo, defaults.LaunchCheckNetworkMode.ToString()));
+        RegisterUxReset(ExpandedCheckAfterCrashCheck, () => ExpandedCheckAfterCrashCheck.IsChecked = defaults.OfferExpandedCheckAfterCrash);
         RegisterHardwarePerformanceResets(defaults);
         RegisterUxReset(PerformanceOverlayScopeCombo, () => SelectComboByTag(PerformanceOverlayScopeCombo, defaults.PerformanceOverlayAllInstances ? "All" : "Selected"));
         RegisterUxReset(UiZoomWheelCheck, () => UiZoomWheelCheck.IsChecked = defaults.UiZoomShortcutBindings.Contains(UiZoomShortcutMode.CtrlWheel));
@@ -396,10 +400,10 @@ public partial class SettingsPage
         }
         foreach (var old in context.Items.OfType<FrameworkElement>().Where(item => Equals(item.Tag, "UxDefaultAction")).ToArray()) context.Items.Remove(old);
         if (context.Items.Count > 0) context.Items.Add(new Separator { Tag = "UxDefaultAction" });
-        var single = new MenuItem { Header = "恢复此项默认值", Tag = "UxDefaultAction" };
+        var single = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_01b77202e0b01d82", "恢复此项默认值"), Tag = "UxDefaultAction" };
         single.Click += (_, _) => ResetUxEntries(new[] { entry });
         context.Items.Add(single);
-        var group = new MenuItem { Header = $"恢复“{entry.Group}”组默认值…", Tag = "UxDefaultAction" };
+        var group = new MenuItem { Header = XCL2.App.Services.Loc.F("Str_Legacy_3c6052799235a012", "恢复“{0}”组默认值…", (entry.Group)), Tag = "UxDefaultAction" };
         group.Click += (_, _) => ConfirmUxGroupReset(entry.Group);
         context.Items.Add(group);
         control.ContextMenu = context;
@@ -411,7 +415,7 @@ public partial class SettingsPage
         {
             var group = header.Text;
             if (!_uxResetEntries.Values.Any(entry => entry.Group == group)) continue;
-            var reset = new MenuItem { Header = "恢复此组默认值…" };
+            var reset = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_165f6943c39d35ba", "恢复此组默认值…") };
             reset.Click += (_, _) => ConfirmUxGroupReset(group);
             header.ContextMenu = new ContextMenu();
             header.ContextMenu.Items.Add(reset);
@@ -420,7 +424,7 @@ public partial class SettingsPage
         {
             var group = expander.Header as string;
             if (string.IsNullOrWhiteSpace(group) || !_uxResetEntries.Values.Any(entry => entry.Group == group)) continue;
-            var reset = new MenuItem { Header = "恢复此组默认值…" };
+            var reset = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_165f6943c39d35ba", "恢复此组默认值…") };
             reset.Click += (_, _) => ConfirmUxGroupReset(group);
             expander.ContextMenu = new ContextMenu();
             expander.ContextMenu.Items.Add(reset);
@@ -434,7 +438,7 @@ public partial class SettingsPage
         var labels = entries.Select(entry => entry.Label).Distinct(StringComparer.Ordinal).ToArray();
         var preview = string.Join("\n", labels.Take(10).Select(label => "• " + label));
         if (labels.Length > 10) preview += $"\n…共 {labels.Length} 项";
-        if (!MessageBoxDialog.ShowConfirm($"将恢复“{group}”组内以下设置的默认值：\n\n{preview}\n\n遵循当前的保存方式；不会删除账号、实例或文件。", "恢复本组默认值")) return;
+        if (!MessageBoxDialog.ShowConfirm(XCL2.App.Services.Loc.F("Str_Legacy_5fdc984edcdb28c8", "将恢复“{0}”组内以下设置的默认值：\n\n{1}\n\n遵循当前的保存方式；不会删除账号、实例或文件。", (group), (preview)), XCL2.App.Services.Loc.T("Str_Legacy_4485728b45e49839", "恢复本组默认值"))) return;
         ResetUxEntries(entries);
     }
 
@@ -469,6 +473,7 @@ public partial class SettingsPage
             case TextBox text:
                 text.Text = value is IEnumerable<string> lines ? string.Join(Environment.NewLine, lines) : Convert.ToString(value, CultureInfo.CurrentCulture) ?? "";
                 break;
+            case Slider { Name: "WindowOpacitySlider" } panel when value is int opacity: panel.Value = 100 - opacity; break;
             case Slider slider when value != null: slider.Value = Convert.ToDouble(value, CultureInfo.InvariantCulture); break;
             case ComboBox combo:
                 var expected = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
@@ -491,22 +496,25 @@ public partial class SettingsPage
     {
         var explicitLabel = control.Name switch
         {
-            nameof(WidthBox) => "游戏窗口宽度",
-            nameof(HeightBox) => "游戏窗口高度",
-            nameof(FeatureSearchWidthSlider) => "搜索框宽度",
-            nameof(FeatureSearchHeightSlider) => "搜索框高度",
-            nameof(FeatureSearchOpacitySlider) => "搜索框不透明度",
-            nameof(FeatureSearchOffsetXBox) => "搜索框水平偏移",
-            nameof(FeatureSearchOffsetYBox) => "搜索框垂直偏移",
-            nameof(UiZoomSlider) => "界面缩放比例",
-            nameof(ScheduledBackupIntervalBox) => "自动备份间隔",
-            nameof(ScheduledBackupRetentionBox) => "自动备份保留数量",
-            nameof(TouchScaleBox) => "触屏按钮大小",
-            nameof(TouchOpacityBox) => "触屏按钮不透明度",
-            nameof(TouchSensitivityBox) => "触屏视角灵敏度",
-            nameof(SidebarPlacementCombo) => "侧边栏显示位置",
-            nameof(SidebarWidthSlider) => "侧边栏展开宽度",
-            nameof(SidebarFontSizeSlider) => "导航文字大小",
+            nameof(WidthBox) => XCL2.App.Services.Loc.T("Str_Legacy_8722cb5d95377b9c", "游戏窗口宽度"),
+            nameof(HeightBox) => XCL2.App.Services.Loc.T("Str_Legacy_49daec8247cab5d1", "游戏窗口高度"),
+            nameof(LauncherWindowTitleBox) => XCL2.App.Services.Loc.T("Str_Legacy_b73885b1ba4e2430", "启动器标题"),
+            nameof(GameWindowTitleBox) => XCL2.App.Services.Loc.T("Str_Legacy_22da474bf8f75814", "游戏窗口标题"),
+            nameof(GameProcessPriorityCombo) => XCL2.App.Services.Loc.T("Str_Legacy_7a2de7951dcb368e", "MC 进程优先级"),
+            nameof(FeatureSearchWidthSlider) => XCL2.App.Services.Loc.T("Str_Legacy_e03e4b57a22e83fc", "搜索框宽度"),
+            nameof(FeatureSearchHeightSlider) => XCL2.App.Services.Loc.T("Str_Legacy_03cc8c6158df3954", "搜索框高度"),
+            nameof(FeatureSearchOpacitySlider) => XCL2.App.Services.Loc.T("Str_Legacy_2e76481d09b612c7", "搜索框不透明度"),
+            nameof(FeatureSearchOffsetXBox) => XCL2.App.Services.Loc.T("Str_Legacy_313f9c0dad9daaec", "搜索框水平偏移"),
+            nameof(FeatureSearchOffsetYBox) => XCL2.App.Services.Loc.T("Str_Legacy_2757427bbd05fa03", "搜索框垂直偏移"),
+            nameof(UiZoomSlider) => XCL2.App.Services.Loc.T("Str_Legacy_1ce206097f7b2d86", "界面缩放比例"),
+            nameof(ScheduledBackupIntervalBox) => XCL2.App.Services.Loc.T("Str_Legacy_4755282d827bf281", "自动备份间隔"),
+            nameof(ScheduledBackupRetentionBox) => XCL2.App.Services.Loc.T("Str_Legacy_6b5adbdd80ad4e51", "自动备份保留数量"),
+            nameof(TouchScaleBox) => XCL2.App.Services.Loc.T("Str_Legacy_5985523560a5ff92", "触屏按钮大小"),
+            nameof(TouchOpacityBox) => XCL2.App.Services.Loc.T("Str_Legacy_b20b0ff039a9c77d", "触屏按钮不透明度"),
+            nameof(TouchSensitivityBox) => XCL2.App.Services.Loc.T("Str_Legacy_51cda6a17acad167", "触屏视角灵敏度"),
+            nameof(SidebarPlacementCombo) => XCL2.App.Services.Loc.T("Str_Legacy_f82d3f4f3e31bfd2", "侧边栏显示位置"),
+            nameof(SidebarWidthSlider) => XCL2.App.Services.Loc.T("Str_Legacy_bcbc4ac42dd1ab22", "侧边栏展开宽度"),
+            nameof(SidebarFontSizeSlider) => XCL2.App.Services.Loc.T("Str_Legacy_2856b48a3ecdcb5a", "导航文字大小"),
             _ => null
         };
         if (explicitLabel != null) return explicitLabel;
@@ -560,7 +568,7 @@ public partial class SettingsPage
             if (key.Length > 0) result[key] = new(CompactUxLabel(UxSettingLabel(control)), JsonSerializer.Serialize(value), display);
         }
         foreach (var text in FindSettingsControls<TextBox>(SettingsRootPanel))
-            if ((!text.IsReadOnly || Equals(text.Tag, LauncherCloseShortcut.RecordingTag)) && !InputExperienceService.GetIsAuxiliary(text) && !ReferenceEquals(text, SettingsSearchBox) && !ReferenceEquals(text, CustomAccentColorBox)) Add(text, MeaningfulInputValue(text), "文本已修改");
+            if ((!text.IsReadOnly || Equals(text.Tag, LauncherCloseShortcut.RecordingTag) || ReferenceEquals(text, TitleBarImagePathBox)) && !InputExperienceService.GetIsAuxiliary(text) && !ReferenceEquals(text, SettingsSearchBox) && !ReferenceEquals(text, CustomAccentColorBox)) Add(text, MeaningfulInputValue(text), "文本已修改");
         foreach (var check in FindSettingsControls<CheckBox>(SettingsRootPanel))
             if (!ReferenceEquals(check, FeatureSearchEditCheck)) Add(check, check.IsChecked, check.IsChecked == true ? "开启" : "关闭");
         foreach (var radio in FindSettingsControls<RadioButton>(SettingsRootPanel)) Add(radio, radio.IsChecked, radio.IsChecked == true ? "选中" : "未选中");
@@ -608,7 +616,7 @@ public partial class SettingsPage
         _uxSummaryIsLatestSave = changes.Count == 0 && _uxLastSavedChanges.Count > 0;
         var count = _uxSummaryIsLatestSave ? _uxLastSavedChanges.Count : changes.Count;
         UxChangeSummaryButton.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        UxChangeSummaryButton.Content = _uxSummaryIsLatestSave ? $"最近保存的修改（{count}）" : $"查看本次修改（{count}）";
+        UxChangeSummaryButton.Content = _uxSummaryIsLatestSave ? XCL2.App.Services.Loc.F("Str_Legacy_ab051bd4f2238ec6", "最近保存的修改（{0}）", (count)) : XCL2.App.Services.Loc.F("Str_Legacy_82b6bdd2b3d5fdab", "查看本次修改（{0}）", (count));
     }
 
     private void MarkUxValuesAsSaved()
@@ -625,7 +633,7 @@ public partial class SettingsPage
         UpdateUxChangeSummary();
         var changes = _uxSummaryIsLatestSave ? _uxLastSavedChanges : GetUxPendingChanges();
         if (changes.Count == 0) return;
-        MessageBoxDialog.ShowInfo(string.Join("\n\n", changes.Select(change => "• " + change)), _uxSummaryIsLatestSave ? "最近保存的设置修改" : "本次待保存的设置修改");
+        MessageBoxDialog.ShowInfo(string.Join("\n\n", changes.Select(change => "• " + change)), _uxSummaryIsLatestSave ? XCL2.App.Services.Loc.T("Str_Legacy_e064d2b4c76d4e62", "最近保存的设置修改") : XCL2.App.Services.Loc.T("Str_Legacy_4a30f26dfdba5a20", "本次待保存的设置修改"));
     }
 
     private void UxSettings_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -635,7 +643,8 @@ public partial class SettingsPage
         else if (SettingsSearchBox.IsKeyboardFocusWithin && e.Key == Key.Enter)
         {
             _searchDebounceTimer?.Stop();
-            if (_searchMatches.Count == 0) RunSettingsSearch(SettingsSearchBox.Text?.Trim() ?? "");
+            if (_searchMatches.Count == 0 || !string.Equals(_lastSettingsSearchKeyword, SettingsSearchBox.Text?.Trim() ?? "", StringComparison.Ordinal))
+                RunSettingsSearch(SettingsSearchBox.Text?.Trim() ?? "");
             else StepSettingsSearchMatch(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1);
             e.Handled = true;
         }

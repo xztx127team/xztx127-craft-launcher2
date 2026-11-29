@@ -72,7 +72,7 @@ public static partial class UpdateCheckService
                     active?.Config.Ux50UpdateReminderSnoozes?.Remove(version); active?.Save();
                     ReminderCenterService.AllowAgain(key); ReminderCenterService.Remove(key);
                     PublishUpdateReminder(remote, local, enabled, instructions); return Task.CompletedTask;
-                }, initiallyRead: true);
+                }, initiallyRead: true, showToast: false);
             _snoozeTimer?.Stop();
             var delay = until - DateTimeOffset.UtcNow;
             // Imported hand-edited dates must not overflow WPF's millisecond timer range.
@@ -96,7 +96,8 @@ public static partial class UpdateCheckService
                 if (!enabled()) { ToastService.ShowInfo("启动器更新已在设置中关闭。"); return; }
                 var result = await CheckForUpdateAsync(enabled);
                 if (result.Status is CheckStatus.Failed or CheckStatus.Busy) ToastService.ShowWarning(result.Message);
-            }, "稍后提醒…", () => { ShowSnoozeOptions(remote, local, enabled, instructions); return Task.CompletedTask; });
+            }, "稍后提醒…", () => { ShowSnoozeOptions(remote, local, enabled, instructions); return Task.CompletedTask; },
+            showToast: global.EffectiveMode(DateTimeOffset.Now) != LauncherReminderMode.BadgeOnly);
     }
 
     public static void RefreshGlobalReminderPreference()

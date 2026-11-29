@@ -25,7 +25,8 @@ public class ModSearchService
     }
 
     public async Task<ModSearchOutcome> SearchAsync(ModSource source, string query, string? gameVersion,
-        string? modLoader, int pageIndex = 0, int pageSize = 20, CancellationToken ct = default, int? startOffset = null)
+        string? modLoader, int pageIndex = 0, int pageSize = 20, CancellationToken ct = default, int? startOffset = null,
+        Action<ModSource, IReadOnlyList<UnifiedModItem>>? firstSource = null)
     {
         var outcome = new ModSearchOutcome();
 
@@ -90,7 +91,18 @@ public class ModSearchService
         // 一目了然，不需要读者靠"C# async 方法调用即执行"该隐含知识才能确认这里是并发的。
         // 用 Task（非泛型）的 WhenAll 重载而不是把两个不同调用点的具名元组类型硬塞进同一个
         // 数组，避免匿名元组类型推断在某些编译器版本上出现意外的隐式转换问题。
-        if (modrinthTask != null && curseForgeTask != null) await Task.WhenAll(modrinthTask, curseForgeTask);
+        if (modrinthTask != null && curseForgeTask != null)
+        {
+            var ready = await Task.WhenAny(modrinthTask, curseForgeTask);
+            ct.ThrowIfCancellationRequested();
+            if (firstSource != null && !(modrinthTask.IsCompleted && curseForgeTask.IsCompleted))
+            {
+                var page = await ready;
+                if (page.Error == null && page.Items.Count > 0)
+                    firstSource(ready == modrinthTask ? ModSource.Modrinth : ModSource.CurseForge, page.Items);
+            }
+            await Task.WhenAll(modrinthTask, curseForgeTask);
+        }
         else if (modrinthTask != null) await modrinthTask;
         else if (curseForgeTask != null) await curseForgeTask;
 
@@ -109,7 +121,7 @@ public class ModSearchService
             else outcome.Items.AddRange(cr.Items);
             if (cr.Notice != null) outcome.Warnings.Add(cr.Notice);
             outcome.CurseForgeTotal = cr.Total;
-            outcome.CurseForgeFailed = cr.Error != null;
+            outcome.CurseForgeFailed = cr.Error != null || cr.Notice != null;
         }
 
         return outcome;
@@ -121,7 +133,8 @@ public class ModSearchService
 
     public async Task<ModSearchOutcome<UnifiedResourceItem>> SearchResourcesAsync(ModSource source,
         ModrinthResourceType type, string query, string? gameVersion, int pageIndex = 0, int pageSize = 20,
-        CancellationToken ct = default, string? modLoader = null, int? startOffset = null)
+        CancellationToken ct = default, string? modLoader = null, int? startOffset = null,
+        Action<ModSource, IReadOnlyList<UnifiedResourceItem>>? firstSource = null)
     {
         var outcome = new ModSearchOutcome<UnifiedResourceItem>();
 
@@ -173,7 +186,18 @@ public class ModSearchService
         var modrinthTask = searchModrinth ? SearchModrinthResourceSafe(type, effectiveModrinthQuery, gameVersion, offset, pageSize, ct, modLoader) : null;
         var curseForgeTask = searchCurseForge ? SearchCurseForgeResourceSafe(type, effectiveCurseForgeQuery, gameVersion, offset, pageSize, ct, modLoader) : null;
 
-        if (modrinthTask != null && curseForgeTask != null) await Task.WhenAll(modrinthTask, curseForgeTask);
+        if (modrinthTask != null && curseForgeTask != null)
+        {
+            var ready = await Task.WhenAny(modrinthTask, curseForgeTask);
+            ct.ThrowIfCancellationRequested();
+            if (firstSource != null && !(modrinthTask.IsCompleted && curseForgeTask.IsCompleted))
+            {
+                var page = await ready;
+                if (page.Error == null && page.Items.Count > 0)
+                    firstSource(ready == modrinthTask ? ModSource.Modrinth : ModSource.CurseForge, page.Items);
+            }
+            await Task.WhenAll(modrinthTask, curseForgeTask);
+        }
         else if (modrinthTask != null) await modrinthTask;
         else if (curseForgeTask != null) await curseForgeTask;
 
@@ -192,7 +216,7 @@ public class ModSearchService
             else outcome.Items.AddRange(cr.Items);
             if (cr.Notice != null) outcome.Warnings.Add(cr.Notice);
             outcome.CurseForgeTotal = cr.Total;
-            outcome.CurseForgeFailed = cr.Error != null;
+            outcome.CurseForgeFailed = cr.Error != null || cr.Notice != null;
         }
 
         return outcome;

@@ -31,15 +31,11 @@ public static class BedrockExtractWorkerProcess
         if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath))
             throw new InvalidOperationException("无法定位启动器自身可执行文件，解压子进程启动失败。");
 
-        var psi = new ProcessStartInfo
-        {
-            FileName = exePath,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = AppContext.BaseDirectory,
-        };
+        var psi = LauncherRestartCommand.CreateInvocation(exePath,
+            System.Reflection.Assembly.GetEntryAssembly()?.Location, AppContext.BaseDirectory, Array.Empty<string>());
+        psi.CreateNoWindow = true;
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
         psi.ArgumentList.Add(WorkerArgMarker);
         psi.ArgumentList.Add(packagePath);
         psi.ArgumentList.Add(extractDir);

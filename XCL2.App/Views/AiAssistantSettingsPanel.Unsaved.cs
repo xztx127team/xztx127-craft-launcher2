@@ -19,7 +19,7 @@ public partial class AiAssistantSettingsPanel
 
     private void ShowSettingsWarning(string message, string title)
     {
-        if (_autoSaving) { AutoSaveStatusText.Text = "尚未保存：" + message; return; }
+        if (_autoSaving) { AutoSaveStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_c9c2ca6a7856ced0", "尚未保存：{0}", (message)); return; }
         if (SettingsWarningPrompt is { } prompt) prompt(message, title);
         else MessageBoxDialog.ShowWarning(message, title);
     }
@@ -32,10 +32,10 @@ public partial class AiAssistantSettingsPanel
         _promptingToClose = true;
         try
         {
-            if (!string.Equals(_savedDraftFingerprint, CreateDraftFingerprint(), StringComparison.Ordinal))
+            if (HasUnsavedSettings())
             {
                 var choice = UnsavedChangesPrompt?.Invoke() ?? MessageBoxDialog.ShowThreeChoice(
-                    "AI 助手设置尚未保存，是否保存本次修改？", "保存 AI 助手设置", "取消", "不保存", "保存");
+                    XCL2.App.Services.Loc.T("Str_Legacy_b2f3309ea2a61d26", "AI 助手设置尚未保存，是否保存本次修改？"), XCL2.App.Services.Loc.T("Str_Legacy_3d4eaa1bb6bd0699", "保存 AI 助手设置"), XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), XCL2.App.Services.Loc.T("Str_Legacy_728fbf118ec46f78", "不保存"), XCL2.App.Services.Loc.T("Str_Common_Save", "保存"));
                 if (choice == XclMessageResult.Cancel) return;
                 if (choice == XclMessageResult.Yes)
                 {
@@ -61,11 +61,17 @@ public partial class AiAssistantSettingsPanel
         return (!hasModel && !hasStandaloneDraft) || TryAddCustomModel();
     }
 
+    private bool HasUnsavedSettings() => DraftFloating != _committedFloating ||
+        !string.Equals(_savedDraftFingerprint, CreateDraftFingerprint(), StringComparison.Ordinal);
+
     private string CreateDraftFingerprint()
     {
         // Do not move pending key fields into a collection just to inspect the draft.
         var config = CaptureUiAsConfig(commitPendingKeys: false);
+        // Independently committed button preferences must never mark an unrelated draft as saved.
+        config.ShowFloatingButton = config.FloatingBetaOptIn = config.FloatingBetaAcknowledged = false;
         config.AutoSaveSettings = false; // The toggle persists independently of incomplete editor drafts.
+        config.TokenSaverMode = false; // This preference also saves independently of provider/key drafts.
         config.PanelWidth = 0;
         config.PanelWasOpen = false;
         config.LastSessionId = null;

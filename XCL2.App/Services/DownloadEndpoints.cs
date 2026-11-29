@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Text;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -23,18 +25,24 @@ public static class DownloadEndpoints
 
     private static readonly SemaphoreSlim RangeConnections = AdaptiveDownloadConcurrency.RangeConnections;
     private static readonly ConcurrentDictionary<string, HostHealth> Health = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, DateTimeOffset> RateLimits = new(StringComparer.OrdinalIgnoreCase);
     private sealed class SourceProbe
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
         public DateTime ExpiresUtc;
-        public double ResponseMilliseconds = double.MaxValue;
+        public double ResponseMilliseconds = double.NaN;
     }
     private static readonly SemaphoreSlim ProbeConnections = new(4, 4);
     private static readonly ConcurrentDictionary<string, SourceProbe> SourceProbes = new(StringComparer.OrdinalIgnoreCase);
     public static bool PreferMirror => ConfigService.Active?.Config.Source == DownloadSource.BMCLAPI;
 
-    public static void ReportFailure(string url)
+    public static void ReportFailure(string url, Exception? error = null)
     {
+        // A per-file rejection is not evidence that every file on this host is broken.
+        if (error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound or
+            System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Unauthorized or
+            System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.MethodNotAllowed or
+            System.Net.HttpStatusCode.RequestedRangeNotSatisfiable }) return;
         if (HostOf(url) is not { } host) return;
         var health = Health.GetOrAdd(host, _ => new HostHealth());
         lock (health)
@@ -54,6 +62,7 @@ public static class DownloadEndpoints
 
     public static IReadOnlyList<string> Candidates(string officialUrl, bool preferMirror)
     {
+        officialUrl = DownloadMirrorPolicy.UpgradeLegacyOfficialUrl(officialUrl);
         var mirrors = DownloadMirrorPolicy.Mirrors(officialUrl, ConfigService.Active?.Config.DownloadMirrors);
         var official = new[] { officialUrl }.Concat(DownloadMirrorPolicy.OfficialCdnAlternatives(officialUrl));
         return OrderCandidates(preferMirror ? mirrors.Concat(official) : official.Concat(mirrors));
@@ -78,6 +87,7 @@ public static class DownloadEndpoints
     public static void ResetHealth()
     {
         Health.Clear();
+        RateLimits.Clear();
         SourceProbes.Clear();
     }
 
@@ -93,6 +103,7 @@ public static class DownloadEndpoints
         using var probing = DownloadTransferPolicy.BeginPhase("探测下载源");
         var results = await Task.WhenAll(candidates.Take(8).Select(async url =>
         {
+            if (IsRateLimited(url)) return (Url: url, Delay: double.MaxValue);
             var authority = new Uri(url).GetLeftPart(UriPartial.Authority);
             var state = SourceProbes.GetOrAdd(authority, _ => new SourceProbe());
             await state.Gate.WaitAsync(ct).ConfigureAwait(false);
@@ -107,10 +118,25 @@ public static class DownloadEndpoints
                     using var request = new HttpRequestMessage(HttpMethod.Head, url);
                     var timer = Stopwatch.StartNew();
                     using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-                    // A missing file or a server without HEAD support remains a GET fallback;
-                    // neither proves that the entire Maven/assets host is broken.
-                    state.ResponseMilliseconds = response.IsSuccessStatusCode ? timer.Elapsed.TotalMilliseconds : double.MaxValue;
-                    state.ExpiresUtc = DateTime.UtcNow.AddMinutes(2);
+                    // Only a successful HEAD measures host latency. A missing artifact is
+                    // local to this URL; 405/501 can cache unsupported HEAD without labelling
+                    // the host slow. Neither response is a network health failure.
+                    if (response.IsSuccessStatusCode)
+                    {
+                        state.ResponseMilliseconds = timer.Elapsed.TotalMilliseconds;
+                        state.ExpiresUtc = DateTime.UtcNow.AddMinutes(2);
+                    }
+                    else if (response.StatusCode is System.Net.HttpStatusCode.MethodNotAllowed or System.Net.HttpStatusCode.NotImplemented)
+                    {
+                        state.ResponseMilliseconds = double.NaN;
+                        state.ExpiresUtc = DateTime.UtcNow.AddMinutes(2);
+                    }
+                    else
+                    {
+                        RecordResponse(url, response);
+                        // Do not cache 404 from one unsynchronised version for other files.
+                        return (Url: url, Delay: double.NaN);
+                    }
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
@@ -125,12 +151,32 @@ public static class DownloadEndpoints
             finally { state.Gate.Release(); }
         })).ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
-        var measured = results.ToDictionary(result => result.Url, result => result.Delay, StringComparer.Ordinal);
+        var measured = results.GroupBy(result => result.Url, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First().Delay, StringComparer.Ordinal);
+        var unknownLatency = results.Any(result => double.IsNaN(result.Delay));
         return candidates.OrderBy(url => Health.TryGetValue(HostOf(url) ?? "", out var health) ? health.Penalty : 0)
             .ThenBy(url => IsPreferredOfficialCdn(url) ? 0 : 1)
             // Preserve the API-supplied file host ahead of its official sibling when
             // both are healthy. A fast third-party mirror must not undo the CDN setting.
-            .ThenBy(url => IsPreferredOfficialCdn(url) ? 0 : measured.GetValueOrDefault(url, double.MaxValue)).ToArray();
+            // Unknown HEAD support is neutral: preserve configured order rather than
+            // treating a healthy GET-only endpoint as the slowest host for two minutes.
+            .ThenBy(url => unknownLatency || IsPreferredOfficialCdn(url) ? 0 : measured.GetValueOrDefault(url, double.MaxValue)).ToArray();
+    }
+
+    internal static bool IsRateLimited(string url) => HostOf(url) is { } host &&
+        RateLimits.TryGetValue(host, out var until) && until > DateTimeOffset.UtcNow;
+
+    internal static void RecordResponse(string url, HttpResponseMessage response)
+    {
+        if (response.StatusCode is not (System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.ServiceUnavailable) ||
+            response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable && response.Headers.RetryAfter == null ||
+            HostOf(url) is not { } host) return;
+        var now = DateTimeOffset.UtcNow;
+        var until = response.Headers.RetryAfter?.Date ?? now + (response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(5));
+        if (until <= now) until = now.AddSeconds(1);
+        // Never hammer a rate-limited server from each small-file/chunk worker. Other
+        // hosts remain available immediately; cancellation never waits for this cooldown.
+        RateLimits.AddOrUpdate(host, until, (_, previous) => previous > until ? previous : until);
     }
 
     private static bool HasCredentialHeaders(HttpClient http) => http.DefaultRequestHeaders.Any(header =>
@@ -144,8 +190,11 @@ public static class DownloadEndpoints
     internal static async Task<IReadOnlyList<string>> ResolveCandidatesAsync(HttpClient http, string officialUrl,
         bool preferMirror, string name, string? sha1, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         // 不把认证头或可能含签名的 URL 转交给公共/自定义镜像。
-        if (HasCredentialHeaders(http) || !DownloadMirrorPolicy.MayMirror(officialUrl)) return new[] { officialUrl };
+        if (HasCredentialHeaders(http)) return new[] { officialUrl };
+        officialUrl = DownloadMirrorPolicy.UpgradeLegacyOfficialUrl(officialUrl);
+        if (!DownloadMirrorPolicy.MayMirror(officialUrl)) return new[] { officialUrl };
         var candidates = Candidates(officialUrl, preferMirror);
         if (ConfigService.Active?.Config.DownloadMirrors?.PreferCurseForgeCdn != false)
         {
@@ -153,8 +202,17 @@ public static class DownloadEndpoints
             if (!string.IsNullOrWhiteSpace(cdn))
                 candidates = OrderCandidates(Candidates(cdn, preferMirror).Concat(candidates));
         }
-        return OrderCandidates(await Plugins.PluginProviderRegistry.AddMirrorAsync(
-            officialUrl, name, sha1, candidates, ct));
+        try
+        {
+            return OrderCandidates(await Plugins.PluginProviderRegistry.AddMirrorAsync(
+                officialUrl, name, sha1, candidates, ct));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // An optional provider's own deadline must not discard official candidates.
+            // User cancellation and explicit plugin cancellation still propagate.
+            return candidates;
+        }
     }
 
     internal static Task<string> PrepareRequestUrlAsync(HttpClient http, string url,
@@ -168,31 +226,126 @@ public static class DownloadEndpoints
     }
 
     public static async Task<string> GetStringWithFallbackAsync(HttpClient http, string officialUrl,
-        bool preferMirror, string friendlyMessage, CancellationToken ct = default)
+        bool preferMirror, string friendlyMessage, CancellationToken ct = default,
+        Action<JsonElement>? validateJson = null, string? expectedSha1 = null)
     {
-        var candidates = await ResolveCandidatesAsync(http, officialUrl, preferMirror, "metadata.json", null, ct);
+        var candidates = await ResolveCandidatesAsync(http, officialUrl, preferMirror, "metadata.json", expectedSha1, ct);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var pending = new List<Task<string>>();
+        var started = new List<Task<string>>();
+        var next = 0;
         Exception? lastError = null;
-        foreach (var url in candidates)
+        void StartNext()
         {
-            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            attempt.CancelAfter(TimeSpan.FromSeconds(30));
-            try
+            while (next < candidates.Count)
             {
-                var resolved = await PrepareRequestUrlAsync(http, url, "metadata.json", null, attempt.Token);
-                var result = await http.GetStringAsync(resolved, attempt.Token);
-                // 镜像的 200 HTML 错误页不能阻断后续官方候选。
-                using var document = JsonDocument.Parse(result);
-                ReportSuccess(url);
-                return result;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-            catch (Exception ex) when (ex is not Plugins.PluginFlowCanceledException)
-            {
-                ReportFailure(url);
-                lastError = ex;
+                var url = candidates[next++];
+                if (IsRateLimited(url)) { lastError = new HttpRequestException("下载源正在限流，请稍后重试。"); continue; }
+                var task = FetchMetadataCandidateAsync(http, url, expectedSha1, validateJson, lifetime.Token);
+                pending.Add(task); started.Add(task); return;
             }
         }
-        throw new InvalidOperationException(friendlyMessage, lastError);
+        StartNext();
+        try
+        {
+            while (pending.Count > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                // One preferred request first; hedge only if it is still waiting.
+                // At most two live requests, including body/schema validation.
+                if (pending.Count == 1 && next < candidates.Count)
+                {
+                    var first = pending[0];
+                    if (await Task.WhenAny(first, Task.Delay(350, lifetime.Token)).ConfigureAwait(false) != first)
+                        StartNext();
+                }
+                var finished = await Task.WhenAny(pending).ConfigureAwait(false);
+                pending.Remove(finished);
+                try
+                {
+                    var result = await finished.ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    return result;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex) when (ex is not Plugins.PluginFlowCanceledException) { lastError = ex; }
+                if (next < candidates.Count) StartNext();
+            }
+            ct.ThrowIfCancellationRequested();
+            throw new InvalidOperationException(friendlyMessage, lastError);
+        }
+        finally
+        {
+            // Drain losers before returning so no response/client outlives its owner.
+            await lifetime.CancelAsync().ConfigureAwait(false);
+            foreach (var task in started)
+                try { await task.ConfigureAwait(false); } catch { }
+        }
+    }
+
+    private static async Task<string> FetchMetadataCandidateAsync(HttpClient http, string url, string? expectedSha1,
+        Action<JsonElement>? validateJson, CancellationToken ct)
+    {
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var resolved = await PrepareRequestUrlAsync(http, url, "metadata.json", expectedSha1, attempt.Token);
+            using var response = await http.GetAsync(resolved, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
+            RecordResponse(resolved, response);
+            response.EnsureSuccessStatusCode();
+            if (response.StatusCode == System.Net.HttpStatusCode.PartialContent)
+                throw new InvalidDataException("元数据响应不完整。");
+            var bytes = await ReadMetadataBytesAsync(response.Content, attempt.Token);
+            if (!string.IsNullOrWhiteSpace(expectedSha1) &&
+                !Convert.ToHexString(SHA1.HashData(bytes)).Equals(expectedSha1, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("版本信息 SHA-1 校验失败，正在尝试其他下载源。");
+            var charset = response.Content.Headers.ContentType?.CharSet?.Trim('"');
+            var encoding = string.IsNullOrWhiteSpace(charset) ? new UTF8Encoding(false, true) : Encoding.GetEncoding(charset);
+            using var reader = new StreamReader(new MemoryStream(bytes), encoding, detectEncodingFromByteOrderMarks: true);
+            var result = await reader.ReadToEndAsync(attempt.Token);
+            using var document = JsonDocument.Parse(result);
+            validateJson?.Invoke(document.RootElement);
+            ReportSuccess(url);
+            return result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is not Plugins.PluginFlowCanceledException)
+        { ReportFailure(url, ex); throw; }
+    }
+
+    private static async Task<byte[]> ReadMetadataBytesAsync(HttpContent content, CancellationToken ct)
+    {
+        // Some mirrors encode metadata even when the caller did not request compression.
+        // AutomaticDecompression removes handled encodings; decode only those still present.
+        const int maximumBytes = 32 * 1024 * 1024;
+        await using var source = await content.ReadAsStreamAsync(ct);
+        Stream decoded = source;
+        try
+        {
+            foreach (var encoding in content.Headers.ContentEncoding.Reverse())
+                decoded = encoding.ToLowerInvariant() switch
+                {
+                    "identity" => decoded,
+                    "gzip" => new GZipStream(decoded, CompressionMode.Decompress),
+                    "deflate" => new ZLibStream(decoded, CompressionMode.Decompress),
+                    "br" => new BrotliStream(decoded, CompressionMode.Decompress),
+                    _ => throw new InvalidDataException("元数据使用了无法识别的压缩格式。")
+                };
+            using var memory = new MemoryStream();
+            using var bufferLease = new DownloadBuffer();
+            var buffer = bufferLease.Bytes;
+            while (true)
+            {
+                var read = await decoded.ReadAsync(buffer, ct);
+                if (read == 0) break;
+                if (memory.Length + read > maximumBytes) throw new InvalidDataException("元数据超过允许的大小。");
+                memory.Write(buffer, 0, read);
+            }
+            ct.ThrowIfCancellationRequested();
+            return memory.ToArray();
+        }
+        finally { if (!ReferenceEquals(decoded, source)) await decoded.DisposeAsync(); }
     }
 
     public static Task<string> DownloadFileWithFallbackAsync(HttpClient http, string officialUrl, bool preferMirror,
@@ -229,13 +382,35 @@ public static class DownloadEndpoints
         // 首轮迅速换源，全部失败后再进行一次有限重试；不对同一个坏源连续请求三次。
         for (var round = 0; round < 2; round++)
         {
-            if (round > 0) await DownloadTransferPolicy.WaitRetryAsync(TimeSpan.FromMilliseconds(500), ct, lastError?.Message);
+            if (round > 0)
+            {
+                var retryDelay = TimeSpan.FromMilliseconds(500);
+                var availableAt = candidates.Select(url =>
+                    RateLimits.TryGetValue(HostOf(url) ?? "", out var until) ? until : DateTimeOffset.MinValue).Min();
+                if (availableAt > DateTimeOffset.UtcNow)
+                {
+                    var cooldown = availableAt - DateTimeOffset.UtcNow;
+                    // Honor short Retry-After values without spinning or immediately
+                    // declaring failure. Long server cooldowns stay visible and retryable.
+                    if (cooldown > TimeSpan.FromSeconds(30))
+                        throw new IOException(friendlyMessage + "（下载来源要求稍后重试，约 " + Math.Ceiling(cooldown.TotalSeconds) + " 秒）", lastError);
+                    retryDelay = cooldown + TimeSpan.FromMilliseconds(100);
+                }
+                await DownloadTransferPolicy.WaitRetryAsync(retryDelay, ct, lastError?.Message);
+            }
             foreach (var url in OrderCandidates(candidates))
             {
+                ct.ThrowIfCancellationRequested();
+                if (IsRateLimited(url))
+                {
+                    lastError ??= new HttpRequestException("下载源正在限流，请稍后重试。");
+                    continue;
+                }
                 var temporary = destPath + ".fbpart-" + Guid.NewGuid().ToString("N");
                 DownloadTransferPolicy.TrackTemporary(temporary, resumable: false, targetPath: destPath);
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                attempt.CancelAfter(TimeSpan.FromSeconds(45));
+                var fastFallback = round == 0 && candidates.Count > 1;
+                attempt.CancelAfter(TimeSpan.FromSeconds(fastFallback ? 12 : 45));
                 try
                 {
                     var resolved = await PrepareRequestUrlAsync(http, url, name, expectedSha1, attempt.Token);
@@ -244,6 +419,7 @@ public static class DownloadEndpoints
                     using var connecting = DownloadTransferPolicy.BeginPhase("连接");
                     using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
                     connecting.Dispose();
+                    RecordResponse(resolved, response);
                     response.EnsureSuccessStatusCode();
                     if (response.StatusCode == System.Net.HttpStatusCode.PartialContent)
                         throw new InvalidDataException("服务端返回了未请求的部分文件，正在尝试其他下载源。");
@@ -271,7 +447,7 @@ public static class DownloadEndpoints
                         try
                         {
                             await DownloadRangesAsync(http, resolved, temporary, length.Value, parallel, userAgent,
-                                tag, modified, reporter, ct).ConfigureAwait(false);
+                                tag, modified, reporter, ct, fastFallback).ConfigureAwait(false);
                         }
                         catch (UnsupportedRangeException)
                         {
@@ -282,18 +458,19 @@ public static class DownloadEndpoints
                             if (!string.IsNullOrWhiteSpace(userAgent)) singleRequest.Headers.TryAddWithoutValidation("User-Agent", userAgent);
                             attempt.CancelAfter(TimeSpan.FromSeconds(45));
                             using var single = await http.SendAsync(singleRequest, HttpCompletionOption.ResponseHeadersRead, attempt.Token).ConfigureAwait(false);
+                            RecordResponse(resolved, single);
                             single.EnsureSuccessStatusCode();
                             if (single.StatusCode == System.Net.HttpStatusCode.PartialContent)
                                 throw new InvalidDataException("服务端返回了未请求的部分文件。");
                             if (single.Content.Headers.ContentLength is { } singleLength && singleLength != length)
                                 throw new InvalidDataException("回退时服务端文件大小已改变。");
-                            await CopySingleAsync(single, temporary, reporter, attempt, ct).ConfigureAwait(false);
+                            await CopySingleAsync(single, temporary, reporter, attempt, ct, fastFallback).ConfigureAwait(false);
                         }
                     }
                     else
                     {
                         parallel = 1;
-                        await CopySingleAsync(response, temporary, reporter, attempt, ct).ConfigureAwait(false);
+                        await CopySingleAsync(response, temporary, reporter, attempt, ct, fastFallback).ConfigureAwait(false);
                     }
                     attempt.CancelAfter(Timeout.InfiniteTimeSpan);
                     ct.ThrowIfCancellationRequested();
@@ -312,7 +489,7 @@ public static class DownloadEndpoints
                 catch (Exception ex) when (ex is not (Plugins.PluginFlowCanceledException or DownloadDiskSpaceException))
                 {
                     if (ex is HttpRequestException or TimeoutException or OperationCanceledException) AdaptiveDownloadConcurrency.Failed(url);
-                    ReportFailure(url);
+                    ReportFailure(url, ex);
                     lastError = ex;
                     DownloadTransferPolicy.ReportIssue($"{name} 下载失败，正在尝试其他下载源：{ex.Message}");
                 }
@@ -322,6 +499,7 @@ public static class DownloadEndpoints
                 }
             }
         }
+        ct.ThrowIfCancellationRequested();
         throw new IOException(friendlyMessage + "（已尝试所有可用下载源）", lastError);
     }
 
@@ -348,19 +526,24 @@ public static class DownloadEndpoints
     }
 
     private static async Task CopySingleAsync(HttpResponseMessage response, string path, TransferProgress progress,
-        CancellationTokenSource attempt, CancellationToken ct)
+        CancellationTokenSource attempt, CancellationToken ct, bool fastFallback = false)
     {
         using var phase = DownloadTransferPolicy.BeginPhase("传输");
         await using var input = await response.Content.ReadAsStreamAsync(attempt.Token).ConfigureAwait(false);
         await using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None,
             128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var buffer = new byte[128 * 1024];
+        using var bufferLease = new DownloadBuffer();
+        var buffer = bufferLease.Bytes;
         long done = 0;
+        var readWindow = new DownloadReadWindow(fastFallback);
         while (true)
         {
-            attempt.CancelAfter(TimeSpan.FromSeconds(45));
+            attempt.CancelAfter(TimeSpan.FromSeconds(fastFallback ? 12 : 45));
+            var readStarted = Stopwatch.GetTimestamp();
             var read = await input.ReadAsync(buffer, attempt.Token).ConfigureAwait(false);
             if (read == 0) break;
+            if (response.Content.Headers.ContentLength is not { } expected || done + read < expected)
+                readWindow.Observe(read, Stopwatch.GetElapsedTime(readStarted));
             // 限速等待和磁盘写入不计作服务器无响应；用户取消仍立即生效。
             attempt.CancelAfter(Timeout.InfiniteTimeSpan);
             await DownloadTransferPolicy.ConsumeAsync(read, ct).ConfigureAwait(false);
@@ -375,7 +558,7 @@ public static class DownloadEndpoints
 
     private static async Task DownloadRangesAsync(HttpClient http, string url, string path, long total, int count,
         string? userAgent, System.Net.Http.Headers.EntityTagHeaderValue? etag, DateTimeOffset? modified,
-        TransferProgress progress, CancellationToken ct)
+        TransferProgress progress, CancellationToken ct, bool fastFallback = false)
     {
         await using (var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None)) output.SetLength(total);
         using var batch = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -399,6 +582,9 @@ public static class DownloadEndpoints
                 using var connecting = DownloadTransferPolicy.BeginPhase("连接");
                 using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token).ConfigureAwait(false);
                 connecting.Dispose();
+                RecordResponse(url, response);
+                if (response.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable)
+                    throw new UnsupportedRangeException();
                 response.EnsureSuccessStatusCode();
                 var range = response.Content.Headers.ContentRange;
                 if (response.StatusCode != System.Net.HttpStatusCode.PartialContent || range?.From != from || range.To != to || range.Length != total ||
@@ -409,13 +595,18 @@ public static class DownloadEndpoints
                 await using var output = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite,
                     128 * 1024, FileOptions.Asynchronous);
                 output.Position = from;
-                var buffer = new byte[128 * 1024];
+                using var bufferLease = new DownloadBuffer();
+                var buffer = bufferLease.Bytes;
                 long done = 0;
+                var readWindow = new DownloadReadWindow(fastFallback);
                 while (true)
                 {
-                    attempt.CancelAfter(TimeSpan.FromSeconds(45));
+                    attempt.CancelAfter(TimeSpan.FromSeconds(fastFallback ? 12 : 45));
+                    var readStarted = Stopwatch.GetTimestamp();
                     var read = await input.ReadAsync(buffer, attempt.Token).ConfigureAwait(false);
                     if (read == 0) break;
+                    if (done + read < to - from + 1)
+                        readWindow.Observe(read, Stopwatch.GetElapsedTime(readStarted));
                     if (read > to - from + 1 - done) throw new UnsupportedRangeException();
                     attempt.CancelAfter(Timeout.InfiniteTimeSpan);
                     await DownloadTransferPolicy.ConsumeAsync(read, batch.Token).ConfigureAwait(false);
@@ -447,20 +638,57 @@ public static class DownloadEndpoints
 
     internal static void VerifyFile(string path, string? sha1, string? sha512, string? md5, long? expectedSize, string? sha256 = null, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         var length = new FileInfo(path).Length;
         if (length == 0 || expectedSize is > 0 && expectedSize != length)
             throw new InvalidDataException("下载文件为空或大小不匹配。");
-        foreach (var (expected, algorithm) in new[] { (sha512, HashAlgorithmName.SHA512), (sha256, HashAlgorithmName.SHA256), (sha1, HashAlgorithmName.SHA1), (md5, HashAlgorithmName.MD5) })
+        var verifiers = new List<(string Expected, IncrementalHash Hash)>();
+        try
         {
-            if (string.IsNullOrWhiteSpace(expected)) continue;
-            using var hash = IncrementalHash.CreateHash(algorithm);
+            foreach (var (expected, algorithm) in new[] { (sha512, HashAlgorithmName.SHA512), (sha256, HashAlgorithmName.SHA256), (sha1, HashAlgorithmName.SHA1), (md5, HashAlgorithmName.MD5) })
+                if (!string.IsNullOrWhiteSpace(expected))
+                    verifiers.Add((expected.Trim(), IncrementalHash.CreateHash(algorithm)));
+            if (verifiers.Count == 0) return;
+            // Multiple publisher digests are checked in one disk pass. Large modpacks
+            // often supply SHA1 and SHA512 together; rereading doubles disk traffic.
             using var stream = File.OpenRead(path);
-            var buffer = new byte[81920];
+            using var bufferLease = new DownloadBuffer();
+            var buffer = bufferLease.Bytes;
             int count;
             while ((count = stream.Read(buffer, 0, buffer.Length)) > 0)
-            { ct.ThrowIfCancellationRequested(); hash.AppendData(buffer, 0, count); }
-            if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(expected.Trim(), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"文件校验失败（{algorithm.Name} 不匹配），正在尝试其他下载源。");
+            {
+                ct.ThrowIfCancellationRequested();
+                foreach (var verifier in verifiers) verifier.Hash.AppendData(buffer, 0, count);
+            }
+            ct.ThrowIfCancellationRequested();
+            foreach (var verifier in verifiers)
+                if (!Convert.ToHexString(verifier.Hash.GetHashAndReset()).Equals(verifier.Expected, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"文件校验失败（{verifier.Hash.AlgorithmName.Name} 不匹配），正在尝试其他下载源。");
         }
+        finally { foreach (var verifier in verifiers) verifier.Hash.Dispose(); }
+    }
+}
+
+/// <summary>Bound sustained trickle responses using network-read time only, not user throttling or disk I/O.</summary>
+internal sealed class DownloadReadWindow
+{
+    private readonly TimeSpan _window;
+    private readonly int _minimumBytesPerSecond;
+    internal DownloadReadWindow(bool fastFallback = false)
+    {
+        _window = TimeSpan.FromSeconds(fastFallback ? 12 : 30);
+        _minimumBytesPerSecond = fastFallback ? 16 * 1024 : 1024;
+    }
+    private TimeSpan _networkTime;
+    private long _bytes;
+    internal void Observe(int bytes, TimeSpan networkTime)
+    {
+        _bytes += bytes;
+        _networkTime += networkTime;
+        if (_networkTime < _window) return;
+        if (_bytes / _networkTime.TotalSeconds < _minimumBytesPerSecond)
+            throw new TimeoutException($"下载源持续低于 {_minimumBytesPerSecond / 1024} KiB/s，正在尝试其他下载源。");
+        _bytes = 0;
+        _networkTime = TimeSpan.Zero;
     }
 }

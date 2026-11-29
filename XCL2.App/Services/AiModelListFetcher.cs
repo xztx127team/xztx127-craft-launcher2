@@ -111,82 +111,109 @@ public static class AiModelListFetcher
         var empty = new List<AiModelDefinition>();
         try
         {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
             var url = AiEndpointRouting.BuildModelsUrl(baseUrl, protocol);
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            AiEndpointRouting.ApplyAuthentication(request, apiKey, protocol);
-
-            using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
-            var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-
-            if (!response.IsSuccessStatusCode)
+            var list = new List<AiModelDefinition>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var cursors = new HashSet<string>(StringComparer.Ordinal);
+            int skipped = 0;
+            for (var page = 0; page < 100; page++)
             {
-                var safeBody = string.IsNullOrWhiteSpace(apiKey) ? body : body.Replace(apiKey.Trim(), "[已隐藏密钥]", StringComparison.Ordinal);
-                var snippet = safeBody.Length > 200 ? safeBody[..200] + "…" : safeBody;
-                var hint = (int)response.StatusCode switch
+                linked.Token.ThrowIfCancellationRequested();
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                AiEndpointRouting.ApplyAuthentication(request, apiKey, protocol);
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
+                await using var stream = await response.Content.ReadAsStreamAsync(linked.Token).ConfigureAwait(false);
+                var body = await AiResponseLimits.ReadResponseTextAsync(stream, linked.Token).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
                 {
-                    301 or 302 or 303 or 307 or 308 => "为保护数据，AI 请求不会自动跳转；请在设置中填写服务商的最终接口地址。",
-                    401 or 403 => "API Key 无效或没有权限。",
-                    404 => "该接口没有提供模型列表（/models）。请确认接口地址（通常以 /v1 结尾），或手动添加模型。",
-                    402 or 429 => "请求太频繁或额度不足，请检查额度或稍后再试。",
-                    _ => ""
-                };
-                return new(false, $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}。{hint}\n{snippet}".Trim(), empty, 0)
-                {
-                    StatusCode = (int)response.StatusCode,
-                    CanRetryWithNextKey = AiEndpointRouting.ShouldRetryWithNextKey((int)response.StatusCode, body)
-                };
-            }
-
-            JsonDocument doc;
-            try { doc = JsonDocument.Parse(body); }
-            catch (JsonException)
-            {
-                return new(false, "接口返回的内容不是 JSON，请检查接口地址是否正确（通常需要以 /v1 结尾，而不是网站首页）。", empty, 0);
-            }
-
-            using (doc)
-            {
-                var list = new List<AiModelDefinition>();
-                int skipped = 0;
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var item in EnumerateItems(doc.RootElement))
-                {
-                    var (id, name, isChat) = ReadItem(item);
-                    if (string.IsNullOrWhiteSpace(id) || !seen.Add(id)) continue;
-                    if (!isChat || NonChatMarkers.Any(m => id.Contains(m, StringComparison.OrdinalIgnoreCase)))
+                    var safeBody = string.IsNullOrWhiteSpace(apiKey) ? body : body.Replace(apiKey.Trim(), "[已隐藏密钥]", StringComparison.Ordinal);
+                    var snippet = safeBody.Length > 200 ? safeBody[..200] + "…" : safeBody;
+                    var hint = (int)response.StatusCode switch
                     {
-                        skipped++;
+                        301 or 302 or 303 or 307 or 308 => "为保护数据，AI 请求不会自动跳转；请在设置中填写服务商的最终接口地址。",
+                        401 or 403 => "API Key 无效或没有权限。",
+                        404 => "该接口没有提供模型列表（/models）。请确认接口地址（通常以 /v1 结尾），或手动添加模型。",
+                        402 or 429 => "请求太频繁或额度不足，请检查额度或稍后再试。",
+                        _ => ""
+                    };
+                    return new(false, $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}。{hint}\n{snippet}".Trim(), empty, 0)
+                    {
+                        StatusCode = (int)response.StatusCode,
+                        CanRetryWithNextKey = AiEndpointRouting.ShouldRetryWithNextKey((int)response.StatusCode, body)
+                    };
+                }
+                JsonDocument doc;
+                try { doc = JsonDocument.Parse(body); }
+                catch (JsonException)
+                {
+                    return new(false, "接口返回的内容不是 JSON，请检查接口地址是否正确（通常需要以 /v1 结尾，而不是网站首页）。", empty, 0);
+                }
+                using (doc)
+                {
+                    foreach (var item in EnumerateItems(doc.RootElement))
+                    {
+                        var (id, name, isChat) = ReadItem(item);
+                        if (string.IsNullOrWhiteSpace(id) || !seen.Add(id)) continue;
+                        if (seen.Count > 10_000)
+                            return new(false, Loc.T("Str_AiProvider_ModelListLimit", "模型列表过大，未导入不完整列表。请手动添加所需模型。"), empty, 0);
+                        if (!isChat || NonChatMarkers.Any(m => id.Contains(m, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            skipped++;
+                            continue;
+                        }
+                        list.Add(new AiModelDefinition
+                        {
+                            Id = id,
+                            DisplayName = string.IsNullOrWhiteSpace(name) ? id : name,
+                            Tier = GuessTier(id)
+                        });
+                    }
+                    // Anthropic's Models API returns a cursor, never a trusted next URL.
+                    // Keep authentication on the original endpoint and reject cyclic/incomplete pages.
+                    var root = doc.RootElement;
+                    if (protocol == AiApiProtocol.Anthropic && root.ValueKind == JsonValueKind.Object
+                        && root.TryGetProperty("has_more", out var more) && more.ValueKind == JsonValueKind.True)
+                    {
+                        var cursor = root.TryGetProperty("last_id", out var last) && last.ValueKind == JsonValueKind.String
+                            ? last.GetString() : null;
+                        if (string.IsNullOrWhiteSpace(cursor) || cursor.Length > 4096 || !cursors.Add(cursor))
+                            return new(false, Loc.T("Str_AiProvider_ModelListCursor", "接口返回了无效或重复的模型分页游标，未导入不完整列表。请重试或手动添加模型。"), empty, 0);
+                        url = WithAfterId(url, cursor);
                         continue;
                     }
-                    list.Add(new AiModelDefinition
-                    {
-                        Id = id,
-                        DisplayName = string.IsNullOrWhiteSpace(name) ? id : name,
-                        Tier = GuessTier(id)
-                    });
+                    if (list.Count == 0 && skipped == 0)
+                        return new(false, "接口返回成功，但没有解析到任何模型。该供应商的模型列表格式可能不是 OpenAI 兼容格式，请手动添加。", empty, 0);
+                    return new(true, "", list, skipped);
                 }
-
-                if (list.Count == 0 && skipped == 0)
-                    return new(false, "接口返回成功，但没有解析到任何模型。该供应商的模型列表格式可能不是 OpenAI 兼容格式，请手动添加。", empty, 0);
-
-                return new(true, "", list, skipped);
             }
+            return new(false, Loc.T("Str_AiProvider_ModelListLimit", "模型列表过大，未导入不完整列表。请手动添加所需模型。"), empty, 0);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             return new(false, "请求超时（30 秒）。请检查网络或接口地址是否可访问。", empty, 0);
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
+        catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             // 供应商可能在异常/响应中回显鉴权信息；不记录原始异常。
             var message = string.IsNullOrWhiteSpace(apiKey) ? ex.Message : ex.Message.Replace(apiKey.Trim(), "[已隐藏密钥]", StringComparison.Ordinal);
             return new(false, "拉取失败：" + message, empty, 0);
         }
+    }
+
+    private static string WithAfterId(string url, string cursor)
+    {
+        var uri = new Uri(url);
+        var query = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Where(part =>
+            {
+                var key = Uri.UnescapeDataString(part.Split('=', 2)[0]);
+                return !key.Equals("after_id", StringComparison.OrdinalIgnoreCase)
+                    && !key.Equals("before_id", StringComparison.OrdinalIgnoreCase);
+            });
+        return uri.GetLeftPart(UriPartial.Path) + "?" + string.Join("&", query.Append("after_id=" + Uri.EscapeDataString(cursor)));
     }
 
     private static IEnumerable<JsonElement> EnumerateItems(JsonElement root)

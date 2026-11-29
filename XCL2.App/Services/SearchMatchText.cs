@@ -28,7 +28,7 @@ public static class SearchMatchText
             {
                 if (range.Start > offset) block.Inlines.Add(new Run(text[offset..range.Start]));
                 var run = new Run(text.Substring(range.Start, range.Length)) { FontWeight = FontWeights.Bold };
-                run.SetResourceReference(TextElement.ForegroundProperty, "AccentBrush");
+                // Bold marks the match; the run inherits its candidate row’s current foreground.
                 block.Inlines.Add(run);
                 offset = range.Start + range.Length;
             }

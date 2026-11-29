@@ -15,8 +15,8 @@
             <local:MarkdownViewer x:Name="DocumentViewer"/>
         </ScrollViewer>
         <WrapPanel Grid.Row="2" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="导出 MD…" Padding="12,6" Margin="0,0,10,0" Click="Export_Click"/>
-            <Button Content="关闭" Style="{StaticResource PrimaryButton}" Padding="12,6" Click="Close_Click"/>
+            <Button Content="{DynamicResource Str_Legacy_fb6fdd276b09185e}" Padding="12,6" Margin="0,0,10,0" Click="Export_Click"/>
+            <Button Content="{DynamicResource Str_Common_Close}" Style="{StaticResource PrimaryButton}" Padding="12,6" Click="Close_Click"/>
         </WrapPanel>
     </Grid>
 </local:OverlayDialogControl>

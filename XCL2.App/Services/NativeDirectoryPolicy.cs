@@ -3,9 +3,11 @@ using XCL2.App.Models;
 
 namespace XCL2.App.Services;
 
-/// <summary>Keep a non-default Java architecture's extracted DLLs separate from the default runtime.</summary>
 internal static class NativeDirectoryPolicy
 {
+    internal sealed record DirectoryInspection(bool HasCompatibleDll, bool HasDllFiles,
+        bool HasUnverifiedFiles, IReadOnlyList<string> Warnings);
+
     internal static string Resolve(string clientDirectory, string? architecture = null)
     {
         var nativeRoot = Path.Combine(clientDirectory, "natives");
@@ -17,10 +19,33 @@ internal static class NativeDirectoryPolicy
     }
 
     internal static bool HasCompatibleDll(string directory, string? architecture = null)
+        => Inspect(directory, architecture).HasCompatibleDll;
+
+    internal static DirectoryInspection Inspect(string directory, string? architecture = null)
     {
-        if (!Directory.Exists(directory)) return false;
+        ArchiveImportSafety.CheckLinks(directory);
+        var warnings = new List<string>();
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(directory); }
+        catch (FileNotFoundException) { return new(false, false, false, warnings); }
+        catch (DirectoryNotFoundException) { return new(false, false, false, warnings); }
+        if ((attributes & FileAttributes.Directory) == 0) return new(false, false, false, warnings);
         var arch = architecture ?? MinecraftPlatformRulePolicy.CurrentArchitecture;
-        return Directory.EnumerateFiles(directory, "*.dll", SearchOption.TopDirectoryOnly)
-            .Any(file => JavaExecutableArchitecture.TryReadArchitecture(file) == arch);
+        var compatible = false; var files = false; var unverified = false;
+        foreach (var file in Directory.EnumerateFiles(directory, "*.dll", SearchOption.TopDirectoryOnly))
+        {
+            files = true;
+            try
+            {
+                ArchiveImportSafety.CheckLinks(file);
+                var actual = JavaExecutableArchitecture.TryReadArchitecture(file);
+                if (actual == arch) compatible = true;
+                else if (actual == null) { unverified = true; warnings.Add("现有 DLL 架构未能识别：" + file); }
+            }
+            catch (InvalidDataException) { throw; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { unverified = true; warnings.Add("现有 DLL 未能读取：" + file + "（" + ex.Message + "）"); }
+        }
+        return new(compatible, files, unverified, warnings);
     }
 }

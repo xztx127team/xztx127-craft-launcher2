@@ -1,19 +1,21 @@
 # XCL2 EXE 插件协议（Protocol 1）
 
-本协议用于需要独立进程隔离的插件。EXE 不加载到 XCL2 进程内，但带 `plugin.json`、完成用户授权后，可以通过当前会话的命名管道访问受权限控制的宿主能力。
+本协议用于独立进程插件。EXE 与 DLL worker 只能在 AppContainer 沙盒内运行，通过当前会话命名管道访问受权限控制的宿主能力。普通用户与管理员运行模式已停用。沙盒创建或令牌验证失败时拒绝执行，不会回退为直接启动。
 
 ## 1. 启动环境
 
-宿主使用 `UseShellExecute=false` 启动插件，不附加命令行参数，并设置：
+宿主只在 AppContainer 中建立进程，并在恢复主线程之前绑定受限制的 Job、核对沙盒身份。EXE 的业务协议不附加插件命令行参数，提供以下环境变量：
 
 - `XCL2_PLUGIN_DATA_DIR`：该插件实例专属数据目录。
 - `XCL2_PLUGIN_PIPE`：本次启动专属命名管道名称。
 - `XCL2_PLUGIN_SESSION_TOKEN`：256-bit 随机会话令牌。
 - `XCL2_PLUGIN_PROTOCOL_VERSION`：当前为 `1`。
 
-管道只允许当前 Windows 用户连接；握手后宿主还会核对实际客户端 PID 是否等于它刚启动的 EXE PID。令牌只对本次进程有效，重载插件后旧令牌和旧管道立即失效。
+管道按当前用户与具体 AppContainer SID 控制访问，并核对内核报告的客户端 PID 是否等于本次受托管进程。令牌只对当前会话有效；重载、撤销授权或升级会停止旧会话。客户端应直接使用 `XCL2_PLUGIN_PIPE` 的完整值，不自行拼接名称前缀。
 
-没有 `plugin.json` 的旧 EXE 仍可按兼容模式作为独立进程运行，但不会获得新增业务权限，因此不能把“进程已启动”理解成“已拥有完整插件 API”。
+没有完整 `plugin.json` 的旧 EXE 不会自动获得宿主权限或非沙盒运行权。静态扫描不能推断所有原生／动态请求；应由作者补充声明。进程创建、管道握手与插件初始化是不同状态，不能把“进程已创建”视为已完成注册。
+
+沙盒没有直接网络能力；需要网络时使用声明并获批的 `network.getText` 等宿主 API。原始启动参数修改 `launch.modify`、外部安装程序 `process.install`、下载拦截 `downloads.intercept`、自定义版本来源 `providers.download`、加载器来源 `providers.loader`、资源安装 `resources.install`、实例/外部文件写入 `files.instances.write` / `files.external.write`、实例修改 `instances.write`、模组切换 `mods.write` 和 Java 选择 `java.select` 均不可用；`ui.components` 的任意控件树／渲染委托在所有进程外模式都不支持。沙盒创建失败会保留失败状态，不自动改为普通用户或管理员进程。
 
 ## 2. 帧格式与握手
 
@@ -82,13 +84,13 @@ EXE 的 Dialog、Panel、Page 使用声明式 `content` 数组，不传 WPF 对�
 
 ### Provider 与安装工作区
 
-- `providers.register`：`download` / `mod` / `loader` / `login`
+- `providers.register`：当前支持经授权的只读 `mod` 查询和 `login`；`download` / `loader` 因后续请求链不能保持沙盒来源验证而拒绝注册。
 - `workspace.writeVersionJson`
 - `workspace.downloadFile`
-- `workspace.runJavaInstaller`
+- `workspace.runJavaInstaller`：协议名称保留，但当前策略拒绝执行。
 - `auth.authorize`
 
-Provider 回调同样使用 `callbacks.invoke`。Loader 工作区和登录 broker 的 ID 只在对应回调期间有效，不能缓存到下一次操作。
+Provider 回调同样使用 `callbacks.invoke`。网络请求与插件指定资源下载使用受限公共网络通道，拒绝本机、私网及 DNS 重绑定到内部地址。任务、变更记录、下载暂存和用户导入图片保存在插件不可写的宿主 broker 目录；图片路径与工作区 ID 是 API 引用，不能据此推测或直接写入宿主路径。Loader 工作区和登录 broker 的 ID 只在对应回调期间有效，不能缓存到下一次操作。
 
 ## 4. 不能跨进程等价映射的能力
 
@@ -98,7 +100,7 @@ Provider 回调同样使用 `callbacks.invoke`。Loader 工作区和登录 broke
 - `RegisterAvatarRenderer` / `RegisterSkinModelRenderer` 的进程内渲染对象；
 - 旧版 `RegisterLaunchMiddleware` 的同步 `next()` 内核替换。
 
-EXE 对启动修改应使用 `events.interceptLaunch`；UI 应使用声明式 Page/Dialog/Panel/Button/Option/Setting。需要任意 WPF 控件树或原生实时渲染后端时使用 DLL 插件。
+`events.interceptLaunch` 在严格沙盒策略中拒绝授权。UI 应使用受支持的声明式 Page/Dialog/Panel/Button/Option/Setting。DLL 也在独立 worker 内运行，改用 DLL 不会恢复任意 WPF 控件树、原生渲染对象或同步委托的跨进程传递；此类插件需要作者调整实现。
 
 ## 5. 生命周期与错误
 
@@ -130,7 +132,7 @@ preview 方法需要 `ui.preview`；worlds 方法分别需要 `worlds.read` / `w
 | launcher.snapshot | {} | launcher.control | 控制状态快照 |
 | launcher.selectAccount | {accountId} | launcher.control | true |
 | launcher.selectInstance | {instanceId} | launcher.control | true |
-| launcher.launch | {} | launcher.control | {accepted,code} |
+| launcher.launch | {} | 始终拒绝 | SandboxCodeExecutionBlocked |
 | launcher.cancelLaunch | {} | launcher.control | 是否取消了启动准备 |
 | window.snapshot | {} | ui.window | 窗口快照 |
 | window.update | {patch} | ui.window | 更新后的窗口快照 |
@@ -174,3 +176,7 @@ JSON 字段为 camelCase。window.setState 的 action 为 Activate、Minimize、
 DTO 字段和完整帧示例见 `API_LAUNCHER_COMPOSITION.md`。下载 ID 是 Guid 字符串。query.kind 使用 `Mod`、`ResourcePack` 或 `Shader`；搜索带 sourceId、query、可选 gameVersion/loader、offset 和 limit，文件查询带 sourceId、kind、projectId、可选 gameVersion/loader。install 的 request 为 token、instanceId、replaceExisting（默认 false）。
 
 不要提交自造路径、下载 URL 或跨会话文件令牌。查询得到的文件 token 仅在当前插件上下文中限时使用。接受排队结果不表示安装完成；沿用 downloads.list/get 与下载通知跟踪任务。取消、撤权和插件停止会中止进行中的资源操作。
+
+## 严格沙盒的宿主写入边界
+
+`launcher.launch` 始终拒绝，不会利用宿主账户运行游戏。`projects.write` 只允许受保护 broker 项目草稿；用户选择的外部项目只读，不能覆盖可执行文件或启动配置。设置更新不能改变游戏隔离目录，Java 路径、JVM 参数和环境变量也不向插件开放。安装工作区的文件、版本 JSON 与安装器调用保留名称，但其依赖的写入/安装权限不可授予。上述限制不能用长期授权或重新勾选权限解除。

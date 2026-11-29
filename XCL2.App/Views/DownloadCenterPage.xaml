@@ -328,12 +328,20 @@
                         <TextBlock Text="{DynamicResource Str_Ui_Game_Version}" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                 </RadioButton>
+                <RadioButton x:Name="CatJava" Style="{StaticResource DownloadCategoryButton}"
+                             Checked="Category_Checked" Tag="java">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource DownloadLegacyGlyph}" Text="☕" VerticalAlignment="Center"/>
+                        <Path Style="{StaticResource DownloadCategoryGlyph}" Data="M 3,7 L 15,7 L 15,14 Q 15,18 9,18 Q 3,18 3,14 Z M 15,8 L 18,8 Q 21,12 15,13 M 1,20 L 18,20 M 7,4 L 7,1 M 11,4 L 11,1"/>
+                        <TextBlock Text="Java" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </RadioButton>
                 <RadioButton x:Name="CatBedrock" Style="{StaticResource DownloadCategoryButton}"
                              Checked="Category_Checked" Tag="bedrock">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource DownloadLegacyGlyph}" Text="▦" VerticalAlignment="Center"/>
                         <Path Style="{StaticResource DownloadCategoryGlyph}" Data="M 1,1 L 8,1 L 8,8 L 1,8 Z M 12,1 L 19,1 L 19,8 L 12,8 Z M 1,12 L 8,12 L 8,19 L 1,19 Z M 12,12 L 19,12 L 19,19 L 12,19 Z"/>
-                        <TextBlock Text="基岩版" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{DynamicResource Str_Nav_Bedrock}" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                 </RadioButton>
                 <RadioButton x:Name="CatMod" Style="{StaticResource DownloadCategoryButton}"
@@ -437,7 +445,7 @@
                          选完立即进入对应安装流程，见 InstallVersion_Click。 -->
                     <Border Grid.Row="1" Style="{StaticResource DownloadCompactFilterSurface}">
                     <Grid x:Name="VersionFilterGrid">
-                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition x:Name="VersionFilterTypeColumn" Width="220"/>
@@ -451,6 +459,10 @@
                             <ComboBoxItem Content="{DynamicResource Str_Ui_Legacy_Versions}" Tag="Legacy"/>
                             <ComboBoxItem Content="{DynamicResource Str_Ui_April_Fools_Versions}" Tag="AprilFools"/>
                         </ComboBox>
+                        <TextBlock x:Name="VersionCatalogStatus" Grid.Row="2" Grid.ColumnSpan="2"
+                                   Visibility="Collapsed" Margin="0,8,0,0" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   AutomationProperties.LiveSetting="Polite"/>
                     </Grid>
                     </Border>
 
@@ -489,10 +501,10 @@
                                          两个按钮必须包在 StackPanel 里而不是各占一个 Grid.Column——
                                          同一列放两个控件会直接重叠。 -->
                                     <StackPanel Style="{StaticResource DownloadVersionRowActions}">
-                                        <Button Content="MC中文wiki" Margin="0,0,8,0" Padding="10,6"
+                                        <Button Content="{DynamicResource Str_Legacy_0927546507f65969}" Margin="0,0,8,0" Padding="10,6"
                                                 Style="{StaticResource SideNavButton}" Tag="{Binding}"
                                                 Click="ViewVersionOnWiki_Click"
-                                                ToolTip="在中文 Minecraft Wiki 上查看该版本的介绍和更新内容"/>
+                                                ToolTip="{DynamicResource Str_Legacy_b89d2610c58b6e8a}"/>
                                         <Button Content="{Binding FavoriteLabel}" Margin="0,0,8,0" Padding="10,6"
                                                 Style="{StaticResource SideNavButton}" Tag="{Binding}" Click="FavoriteVersion_Click"/>
                                     </StackPanel>
@@ -518,12 +530,12 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <CheckBox x:Name="VersionContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,6"
-                                  Content="不分页加载（实验性）" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
-                                  ToolTip="首次最多显示 20 条，向下滚动时继续加载。每批数量可在下载设置中调整。"/>
+                                  Content="{DynamicResource Str_Legacy_72690000abcc7dc8}" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
+                                  ToolTip="{DynamicResource Str_Legacy_e6769d87eaa1a4e8}"/>
                         <StackPanel Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Center" Orientation="Horizontal">
                             <StackPanel x:Name="VersionIncrementalLoading" Orientation="Horizontal" Visibility="Collapsed" Margin="0,2,0,8">
                                 <ProgressBar Width="72" Height="4" IsIndeterminate="True" VerticalAlignment="Center"/>
-                                <TextBlock Text="正在加载…" Margin="8,0,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{DynamicResource Str_Common_Loading}" Margin="8,0,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             </StackPanel>
                         </StackPanel>
                         <Button Grid.Row="2" Grid.Column="0" x:Name="VersionPrevPageButton" Content="{DynamicResource Str_Ui_Previous}" Style="{StaticResource SecondaryButton}"
@@ -552,7 +564,7 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" x:Name="ResourcePanelTitle" Text="{DynamicResource Str_Ui_Resource_Pack_Downloads}" FontSize="18" FontWeight="Bold" Margin="0,0,0,10"/>
+                    <TextBlock Grid.Row="0" x:Name="ResourcePanelTitle" Text="{DynamicResource Str_Ui_Resource_Pack_Downloads}" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,10"/>
 
                     
                     <Border Grid.Row="1" Style="{StaticResource DownloadFilterSurface}">
@@ -617,7 +629,7 @@
                         </Grid>
                     </Border>
 
-                    <ListBox x:Name="ResourceListBox" Grid.Row="2" BorderThickness="0" Background="Transparent"
+                    <ListBox x:Name="ResourceListBox" KeyDown="OpenSelectedResource_KeyDown" Grid.Row="2" BorderThickness="0" Background="Transparent"
                              ItemContainerStyle="{StaticResource DownloadListItem}" SelectionChanged="ResourceListBox_SelectionChanged" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
                              ScrollViewer.ScrollChanged="ContinuousList_ScrollChanged"
@@ -625,7 +637,7 @@
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <!-- 整页跳转：同 Mod 面板，点击后跳到 ModDetailPage，不再原地展开。 -->
-                                <Grid Margin="4,8" Cursor="Hand" Background="Transparent" Tag="{Binding}"
+                                <Grid Margin="8,10" Cursor="Hand" Background="Transparent" Tag="{Binding}"
                                       MouseLeftButtonUp="ResourceListItem_Click" ToolTip="{DynamicResource Str_Ui_Click_For_Details_And_Downloadable_Versi}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -656,7 +668,7 @@
                                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         <TextBlock Style="{StaticResource DownloadResultMetadata}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}">
                                             <Run Text="{DynamicResource Str_Ui_Author}"/><Run Text="{Binding Author}"/>
-                                            <Run Text="{DynamicResource Str_Ui_Downloads}"/><Run Text="{Binding Downloads}"/>
+                                            <Run Text="{DynamicResource Str_Ui_Downloads}"/><Run Text="{Binding Downloads, Mode=OneWay, StringFormat={}{0:N0}}"/>
                                         </TextBlock>
                                     </StackPanel>
                                     <Button Grid.Column="2" Content="{Binding FavoriteLabel}" Padding="8,5" FontSize="11"
@@ -676,14 +688,14 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <CheckBox x:Name="ResourceContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,6"
-                                  Content="不分页加载（实验性）" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
-                                  ToolTip="首次最多显示 20 条，向下滚动时继续加载。每批数量可在下载设置中调整。"/>
+                                  Content="{DynamicResource Str_Legacy_72690000abcc7dc8}" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
+                                  ToolTip="{DynamicResource Str_Legacy_e6769d87eaa1a4e8}"/>
                         <StackPanel Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Center" Orientation="Horizontal">
                             <StackPanel x:Name="ResourceIncrementalLoading" Orientation="Horizontal" Visibility="Collapsed" Margin="0,2,0,8">
                                 <ProgressBar Width="72" Height="4" IsIndeterminate="True" VerticalAlignment="Center"/>
-                                <TextBlock Text="正在加载…" Margin="8,0,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{DynamicResource Str_Common_Loading}" Margin="8,0,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             </StackPanel>
-                            <Button x:Name="ResourceIncrementalRetry" Tag="resources" Content="重试加载" Click="IncrementalRetry_Click"
+                            <Button x:Name="ResourceIncrementalRetry" Tag="resources" Content="{DynamicResource Str_Common_Retry}" Click="IncrementalRetry_Click"
                                     Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Padding="10,4" Margin="8,0,0,6"/>
                         </StackPanel>
                         <Button Grid.Row="2" Grid.Column="0" x:Name="ResourcePrevPageButton" Content="{DynamicResource Str_Ui_Previous}" Style="{StaticResource SecondaryButton}"
@@ -768,7 +780,7 @@
                                                            Foreground="{DynamicResource TextSecondaryBrush}"/>
                                                 <TextBlock Style="{StaticResource DownloadResultMetadata}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}">
                                                     <Run Text="{DynamicResource Str_Ui_Author}"/><Run Text="{Binding Author}"/>
-                                                    <Run Text="{DynamicResource Str_Ui_Downloads}"/><Run Text="{Binding Downloads}"/>
+                                                    <Run Text="{DynamicResource Str_Ui_Downloads}"/><Run Text="{Binding Downloads, Mode=OneWay, StringFormat={}{0:N0}}"/>
                                                 </TextBlock>
                                             </StackPanel>
                                             <Button Grid.Column="2" Content="{DynamicResource Str_Ui_Unfavorite}" Padding="8,5" FontSize="11"
@@ -814,7 +826,7 @@
                                                            Foreground="{DynamicResource TextSecondaryBrush}"/>
                                                 <TextBlock Style="{StaticResource DownloadResultMetadata}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}">
                                                     <Run Text="{DynamicResource Str_Ui_Author}"/><Run Text="{Binding Author}"/>
-                                                    <Run Text="{DynamicResource Str_Ui_Downloads}"/><Run Text="{Binding Downloads}"/>
+                                                    <Run Text="{DynamicResource Str_Ui_Downloads}"/><Run Text="{Binding Downloads, Mode=OneWay, StringFormat={}{0:N0}}"/>
                                                 </TextBlock>
                                             </StackPanel>
                                             <Button Grid.Column="2" Content="{DynamicResource Str_Ui_Unfavorite}" Padding="8,5" FontSize="11"
@@ -848,7 +860,7 @@
                                                            Foreground="{DynamicResource TextSecondaryBrush}"/>
                                                 <TextBlock Style="{StaticResource DownloadResultMetadata}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}">
                                                     <Run Text="{DynamicResource Str_Ui_Author}"/><Run Text="{Binding Author}"/>
-                                                    <Run Text="{DynamicResource Str_Ui_Downloads}"/><Run Text="{Binding Downloads}"/>
+                                                    <Run Text="{DynamicResource Str_Ui_Downloads}"/><Run Text="{Binding Downloads, Mode=OneWay, StringFormat={}{0:N0}}"/>
                                                 </TextBlock>
                                             </StackPanel>
                                             <Button Grid.Column="2" Content="{DynamicResource Str_Ui_Unfavorite}" Padding="8,5" FontSize="11"
@@ -859,13 +871,13 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
                             <StackPanel x:Name="BedrockFavoritesPanel" Margin="0,16,0,0" Visibility="Collapsed">
-                                <TextBlock Text="基岩版版本" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_a26dfb8f681147d0}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
                                 <ItemsControl x:Name="BedrockFavoritesList">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <Border Style="{StaticResource DownloadBedrockFavoriteSurface}">
                                                 <DockPanel>
-                                                    <Button DockPanel.Dock="Right" Content="选择版本" Tag="{Binding}" Click="OpenBedrockFavorite_Click"
+                                                    <Button DockPanel.Dock="Right" Content="{DynamicResource Str_Ui_Version_Select}" Tag="{Binding}" Click="OpenBedrockFavorite_Click"
                                                             Style="{StaticResource SecondaryButton}" Margin="12,0,0,0"/>
                                                     <StackPanel>
                                                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
@@ -885,6 +897,92 @@
                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
                 </Grid>
 
+                <Border x:Name="JavaPanel" DockPanel.Dock="Top" Style="{StaticResource DownloadSurface}" Visibility="Collapsed"
+                        services:PageTransitionBehavior.AnimateOnVisible="True">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid Margin="0,0,0,16">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Str_Legacy_0cf11a2255ea1050}" FontSize="22" FontWeight="SemiBold"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_aa03f4de45ffa2d6}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="{DynamicResource Str_Legacy_087731d69fa76220}" Style="{StaticResource SecondaryButton}" Padding="12,6" VerticalAlignment="Top"
+                                    Click="JavaHelp_Click" AutomationProperties.Name="{DynamicResource Str_Legacy_7bab27f83d75bb9d}" ToolTip="{DynamicResource Str_Legacy_1a6d56647132f5c2}"/>
+                        </Grid>
+                        <Border Grid.Row="1" Style="{StaticResource DownloadFilterSurface}">
+                            <WrapPanel>
+                                <StackPanel Margin="0,0,14,8">
+                                    <TextBlock Text="{DynamicResource Str_Legacy_24a59278cded385c}" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="JavaMajorCombo" Width="160" DisplayMemberPath="Label"
+                                              SelectionChanged="JavaFilter_Changed" AutomationProperties.Name="{DynamicResource Str_Legacy_163d461d314cf9f8}"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,14,8">
+                                    <TextBlock Text="{DynamicResource Str_Legacy_c7fec06c6fc16b22}" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="JavaArchCombo" Width="110" SelectedIndex="0" SelectionChanged="JavaFilter_Changed"
+                                              AutomationProperties.Name="{DynamicResource Str_Legacy_2abe55233af1e74d}">
+                                        <ComboBoxItem Content="Windows x64" Tag="x64"/>
+                                        <ComboBoxItem Content="Windows x86" Tag="x86"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,14,8">
+                                    <TextBlock Text="{DynamicResource Str_Ui_Type}" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="JavaKindCombo" Width="130" SelectedIndex="0" SelectionChanged="JavaFilter_Changed"
+                                              AutomationProperties.Name="{DynamicResource Str_Legacy_e8c41cbe4f28ffe8}">
+                                        <ComboBoxItem Content="{DynamicResource Str_Legacy_3a403a13391326ab}" Tag="jdk"/>
+                                        <ComboBoxItem Content="JRE" Tag="jre"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel x:Name="JavaInstallModeFilter" Margin="0,0,14,8">
+                                    <TextBlock Text="{DynamicResource Str_Legacy_e08b2157bfe3b625}" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="JavaInstallModeCombo" Width="190" SelectedIndex="0" SelectionChanged="JavaFilter_Changed"
+                                              AutomationProperties.Name="{DynamicResource Str_Legacy_79bfd886d7ebabb3}">
+                                        <ComboBoxItem Content="{DynamicResource Str_Legacy_4250f2aa4a92e31f}" Tag="Portable"/>
+                                        <ComboBoxItem Content="{DynamicResource Str_Legacy_b532147a79326708}" Tag="System"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <Button x:Name="JavaRefreshButton" Content="{DynamicResource Str_Legacy_29e11cd97799ca74}" Style="{StaticResource SecondaryButton}"
+                                        Click="JavaRefresh_Click" VerticalAlignment="Bottom" Margin="0,0,0,8"/>
+                            </WrapPanel>
+                        </Border>
+                        <StackPanel Grid.Row="2" Margin="0,0,0,12">
+                            <TextBlock x:Name="JavaCatalogStatus" Text="{DynamicResource Str_Legacy_786ca8d6e5001d00}" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_4a3239f32bb8526a}"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,6,0,0"/>
+                        </StackPanel>
+                        <ListBox Grid.Row="3" x:Name="JavaAssetList" BorderThickness="0" Background="Transparent"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"
+                                 AutomationProperties.Name="{DynamicResource Str_Legacy_17292d4f089b875a}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource SideBrush}" CornerRadius="12" Padding="14,10" Margin="0,0,0,8"
+                                            BorderThickness="1" BorderBrush="{DynamicResource DividerBrush}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource PanelBrush}" MinWidth="52" CornerRadius="9" Padding="8" Margin="0,0,12,0" VerticalAlignment="Center">
+                                                <StackPanel><TextBlock Text="JAVA" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                    <TextBlock Text="{Binding Major}" HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/></StackPanel>
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="{Binding Source.FileName}">
+                                                <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding Description}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="加入下载" Style="{StaticResource PrimaryButton}" VerticalAlignment="Center"
+                                                    Click="JavaDownload_Click" Tag="{Binding}"/>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Border>
                 <ContentControl x:Name="BedrockDownloadHost" Visibility="Collapsed" services:PageTransitionBehavior.AnimateOnVisible="True"
                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
 
@@ -948,7 +1046,7 @@
                             <DataTemplate>
                                 <!-- 整页跳转：地图之前是弹 CurseForgeMapPickerWindow 独立窗口，
                                      现在统一改成跳 ModDetailPage，跟 Mod/资源包同一套交互。 -->
-                                <Grid Margin="4,8" Cursor="Hand" Background="Transparent" Tag="{Binding}"
+                                <Grid Margin="8,10" Cursor="Hand" Background="Transparent" Tag="{Binding}"
                                       MouseLeftButtonUp="MapListItem_Click" ToolTip="{DynamicResource Str_Ui_Click_For_Details_And_Downloadable_Versi}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -988,14 +1086,14 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <CheckBox x:Name="MapContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,6"
-                                  Content="不分页加载（实验性）" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
-                                  ToolTip="首次最多显示 20 条，向下滚动时继续加载。每批数量可在下载设置中调整。"/>
+                                  Content="{DynamicResource Str_Legacy_72690000abcc7dc8}" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
+                                  ToolTip="{DynamicResource Str_Legacy_e6769d87eaa1a4e8}"/>
                         <StackPanel Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Center" Orientation="Horizontal">
                             <StackPanel x:Name="MapIncrementalLoading" Orientation="Horizontal" Visibility="Collapsed" Margin="0,2,0,8">
                                 <ProgressBar Width="72" Height="4" IsIndeterminate="True" VerticalAlignment="Center"/>
-                                <TextBlock Text="正在加载…" Margin="8,0,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{DynamicResource Str_Common_Loading}" Margin="8,0,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             </StackPanel>
-                            <Button x:Name="MapIncrementalRetry" Tag="maps" Content="重试加载" Click="IncrementalRetry_Click"
+                            <Button x:Name="MapIncrementalRetry" Tag="maps" Content="{DynamicResource Str_Common_Retry}" Click="IncrementalRetry_Click"
                                     Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Padding="10,4" Margin="8,0,0,6"/>
                         </StackPanel>
                         <Button Grid.Row="2" Grid.Column="0" x:Name="MapPrevPageButton" Content="{DynamicResource Str_Ui_Previous}" Style="{StaticResource SecondaryButton}"
@@ -1036,10 +1134,10 @@
 
                         <Grid Grid.Row="0" Margin="0,0,0,10">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock Text="{DynamicResource Str_Ui_Mod_Downloads}" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"/>
-                            <Button x:Name="ModWikiReferenceButton" Grid.Column="1" Content="百科参考" Visibility="Collapsed"
+                            <TextBlock Text="{DynamicResource Str_Ui_Mod_Downloads}" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Button x:Name="ModWikiReferenceButton" Grid.Column="1" Content="{DynamicResource Str_Legacy_95f21b7c1a6e275a}" Visibility="Collapsed"
                                     Padding="10,4" Style="{StaticResource SecondaryButton}" Click="ModWikiReference_Click"
-                                    ToolTip="当前关键词的 MC 百科参考链接，仅在点击后展开"/>
+                                    ToolTip="{DynamicResource Str_Legacy_bc8afa9751f57530}"/>
                         </Grid>
 
                         
@@ -1105,7 +1203,7 @@
                         <TextBlock x:Name="ModTranslationHintText" Grid.Row="2" Margin="0,0,0,8" FontSize="12"
                                    TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed"/>
 
-                        <ListBox x:Name="ModListBox" Grid.Row="3" BorderThickness="0" Background="Transparent"
+                        <ListBox x:Name="ModListBox" KeyDown="OpenSelectedResource_KeyDown" Grid.Row="3" BorderThickness="0" Background="Transparent"
                                  ItemContainerStyle="{StaticResource DownloadListItem}" SelectionChanged="ModListBox_SelectionChanged" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                              VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
                              ScrollViewer.ScrollChanged="ContinuousList_ScrollChanged"
@@ -1115,7 +1213,7 @@
                                     <!-- 整页跳转：点击条目不再原地展开手风琴，而是整页跳转到 ModDetailPage
                                          （仿 CurseForge/PCL：顶部返回箭头，整个内容区替换为该条目的详情），
                                          取代原来的 ContentPresenter 内联展开面板。 -->
-                                    <Grid Margin="4,8" Cursor="Hand" Background="Transparent" Tag="{Binding}"
+                                    <Grid Margin="8,10" Cursor="Hand" Background="Transparent" Tag="{Binding}"
                                           MouseLeftButtonUp="ModListItem_Click" ToolTip="{DynamicResource Str_Ui_Click_For_Details_And_Downloadable_Versi}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/>
@@ -1146,7 +1244,7 @@
                                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
                                             <TextBlock Style="{StaticResource DownloadResultMetadata}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}">
                                                 <Run Text="{DynamicResource Str_Ui_Author}"/><Run Text="{Binding Author}"/>
-                                                <Run Text="{DynamicResource Str_Ui_Downloads}"/><Run Text="{Binding Downloads}"/>
+                                                <Run Text="{DynamicResource Str_Ui_Downloads}"/><Run Text="{Binding Downloads, Mode=OneWay, StringFormat={}{0:N0}}"/>
                                             </TextBlock>
                                         </StackPanel>
                                         <Button Grid.Column="2" Content="{Binding FavoriteLabel}" Padding="8,5" FontSize="11"
@@ -1167,14 +1265,14 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                         <CheckBox x:Name="ModContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,6"
-                                  Content="不分页加载（实验性）" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
-                                  ToolTip="首次最多显示 20 条，向下滚动时继续加载。每批数量可在下载设置中调整。"/>
+                                  Content="{DynamicResource Str_Legacy_72690000abcc7dc8}" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
+                                  ToolTip="{DynamicResource Str_Legacy_e6769d87eaa1a4e8}"/>
                         <StackPanel Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Center" Orientation="Horizontal">
                             <StackPanel x:Name="ModIncrementalLoading" Orientation="Horizontal" Visibility="Collapsed" Margin="0,2,0,8">
                                 <ProgressBar Width="72" Height="4" IsIndeterminate="True" VerticalAlignment="Center"/>
-                                <TextBlock Text="正在加载…" Margin="8,0,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{DynamicResource Str_Common_Loading}" Margin="8,0,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             </StackPanel>
-                            <Button x:Name="ModIncrementalRetry" Tag="mods" Content="重试加载" Click="IncrementalRetry_Click"
+                            <Button x:Name="ModIncrementalRetry" Tag="mods" Content="{DynamicResource Str_Common_Retry}" Click="IncrementalRetry_Click"
                                     Style="{StaticResource SecondaryButton}" Visibility="Collapsed" Padding="10,4" Margin="8,0,0,6"/>
                         </StackPanel>
                             <Button Grid.Row="2" Grid.Column="0" x:Name="ModPrevPageButton" Content="{DynamicResource Str_Ui_Previous}" Style="{StaticResource SecondaryButton}"

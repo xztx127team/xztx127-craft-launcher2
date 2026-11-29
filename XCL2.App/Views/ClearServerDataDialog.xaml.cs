@@ -29,9 +29,7 @@ public partial class ClearServerDataDialog : OverlayDialogControl
         InitializeComponent();
 
         WarningText.Text =
-            $"即将永久删除服务器「{instanceName}」的全部数据，包括世界存档、插件、配置文件和日志，" +
-            $"目录：\n{directory}\n\n此操作不可撤销，删除后无法恢复。如果只是想暂时不在启动器里管理该服务器、" +
-            "但保留文件以后还能用，请改用列表卡片上的「删除」按钮（那个只移除启动器记录，不动磁盘文件）。";
+            XCL2.App.Services.Loc.F("Str_Legacy_dd1c3f741b307487", "即将永久删除服务器「{0}」的全部数据，包括世界存档、插件、配置文件和日志，目录：\n{1}\n\n此操作不可撤销，删除后无法恢复。如果只是想暂时不在启动器里管理该服务器、但保留文件以后还能用，请改用列表卡片上的「删除」按钮（那个只移除启动器记录，不动磁盘文件）。", (instanceName), (directory));
 
         Loaded += (_, _) => ConfirmNameBox.Focus();
     }

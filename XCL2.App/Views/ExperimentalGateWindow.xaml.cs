@@ -1,74 +1,99 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
+using XCL2.App.Services;
 
 namespace XCL2.App.Views;
 
-public partial class ExperimentalGateWindow : OverlayDialogControl
+public partial class ExperimentalGateWindow : OverlayDialogControl, IRequiredOverlayDialog
 {
-    private const int CountdownSeconds = 10;
-    private int _remaining = CountdownSeconds;
-    private readonly DispatcherTimer _timer;
-
-    /// <summary>用户是否点击了"我已阅读，进入实验性功能"（倒计时结束后才可能为 true）。
-    /// 调用方据此决定是否把 AppConfig.ExperimentalFeaturesUnlocked 置 true 并打开实验性功能面板。</summary>
+    private readonly AgreementReadDelay _reading;
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private Window? _host;
     public bool Confirmed { get; private set; }
 
-    public ExperimentalGateWindow()
+    public ExperimentalGateWindow() : this(false, TimeProvider.System) { }
+
+    internal static ExperimentalGateWindow CreateTouchTerms() => new(true, TimeProvider.System);
+
+    internal ExperimentalGateWindow(bool touch, TimeProvider clock)
     {
+        _reading = new(touch ? AgreementReadDelay.TouchSeconds : AgreementReadDelay.ExperimentalSeconds, clock);
         InitializeComponent();
-
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _timer.Tick += Timer_Tick;
-        _timer.Start();
-        OverlayClosed += OnOverlayClosed;
-
-        UpdateCountdownText();
-    }
-
-    private void Timer_Tick(object? sender, EventArgs e)
-    {
-        _remaining--;
-
-        if (_remaining <= 0)
+        if (touch)
         {
-            _timer.Stop();
-            CountdownText.Text = "现在可以继续了。";
-            ConfirmBtn.IsEnabled = true;
-            ConfirmBtn.Content = "我已阅读，进入实验性功能";
-            return;
+            TitleText.SetResourceReference(TextBlock.TextProperty, "Str_TouchTerms_Title");
+            ConfirmBtn.SetResourceReference(ContentControl.ContentProperty, "Str_TouchTerms_Accept");
+            ExperimentalPanel.Visibility = Visibility.Collapsed;
+            TouchTermsPanel.Visibility = Visibility.Visible;
         }
-
-        UpdateCountdownText();
+        _timer.Tick += (_, _) => RefreshCountdown();
+        Loaded += (_, _) =>
+        {
+            _host = Window.GetWindow(this);
+            if (_host != null)
+            {
+                _host.StateChanged += HostStateChanged;
+                _host.SizeChanged += HostSizeChanged;
+                SizeToHost();
+            }
+            UpdateReading();
+        };
+        IsVisibleChanged += (_, _) => UpdateReading();
+        Unloaded += (_, _) => StopReading();
+        OverlayClosed += (_, _) => StopReading();
+        RefreshCountdown();
     }
 
-    private void UpdateCountdownText()
+    private void HostSizeChanged(object sender, SizeChangedEventArgs e) => SizeToHost();
+
+    private void SizeToHost()
     {
-        CountdownText.Text = $"请等待 {_remaining} 秒...（请趁这段时间看完上面的说明）";
+        if (_host == null) return;
+        Width = Math.Clamp(_host.ActualWidth - 64, MinWidth, 580);
+        Height = Math.Clamp(_host.ActualHeight - 80, MinHeight, 480);
+    }
+
+    private void HostStateChanged(object? sender, EventArgs e) => UpdateReading();
+
+    private void UpdateReading()
+    {
+        var reading = IsLoaded && IsVisible && _host is { IsVisible: true, WindowState: not WindowState.Minimized };
+        _reading.UpdateVisibility(reading);
+        if (reading && !_reading.CanAccept) _timer.Start();
+        else _timer.Stop();
+        RefreshCountdown();
+    }
+
+    private void StopReading()
+    {
+        if (_host != null)
+        {
+            _host.StateChanged -= HostStateChanged;
+            _host.SizeChanged -= HostSizeChanged;
+        }
+        _host = null;
+        _timer.Stop();
+        _reading.UpdateVisibility(false);
+    }
+
+    private void RefreshCountdown()
+    {
+        ConfirmBtn.IsEnabled = _reading.CanAccept;
+        var text = _reading.CanAccept
+            ? Loc.T("Str_Legacy_2ac0f7a14d6f28f1", "现在可以继续了。")
+            : Loc.F("Str_Legacy_d104a25cc98bac36", "请等待 {0} 秒...（请趁这段时间看完上面的说明）", _reading.RemainingSeconds);
+        if (CountdownText.Text != text) CountdownText.Text = text;
+        if (_reading.CanAccept) _timer.Stop();
     }
 
     private void Confirm_Click(object sender, RoutedEventArgs e)
     {
-        // 双重保险：即便有极端情况下按钮的 IsEnabled 状态被绕过（理论上不应该发生），
-        // 这里再校验一次剩余秒数，不满足条件就直接忽略这次点击，不设 Confirmed=true。
-        if (_remaining > 0) return;
-
+        UpdateReading();
+        if (!_reading.CanAccept) return;
         Confirmed = true;
-        _timer.Stop();
-        CloseWith(null);
+        CloseWith(true);
     }
 
-    private void Cancel_Click(object sender, RoutedEventArgs e)
-    {
-        Confirmed = false;
-        _timer.Stop();
-        CloseWith(null);
-    }
-
-    // 同 MicrosoftLoginWindow：OverlayDialogControl 继承 UserControl，没有 Window.OnClosed
-    // 可以重写。改用 OverlayDialogControl.OverlayClosed，逻辑跟原来完全一致——弹窗关闭时把倒计时
-    // 计时器停掉，避免它在弹窗已经摘除之后还继续触发 Tick。
-    private void OnOverlayClosed(object? sender, bool? result)
-    {
-        _timer.Stop();
-    }
+    private void Cancel_Click(object sender, RoutedEventArgs e) => CloseWith(false);
 }

@@ -16,6 +16,7 @@ public sealed class PerformanceOverlayService
     private CancellationTokenSource? _samplingCancellation;
     private bool _sampling;
     private bool _disposed;
+    private long _lastDiscovery;
 
     public static PerformanceSnapshot? LatestSnapshot { get; private set; }
     public static bool HasActive => _current is { _disposed: false } current && current._window?.IsVisible == true;
@@ -28,6 +29,7 @@ public sealed class PerformanceOverlayService
         _owner = owner;
         _timer = new DispatcherTimer(DispatcherPriority.Background, owner.Dispatcher);
         _timer.Tick += Timer_Tick;
+        _owner.ProcessManager.Changed += ProcessesChanged;
     }
 
     public static void Initialize(MainWindow owner)
@@ -133,6 +135,13 @@ public sealed class PerformanceOverlayService
     }
 
     private async void Timer_Tick(object? sender, EventArgs e) => await PollAsync();
+    private void ProcessesChanged()
+    {
+        if (_disposed || _owner.Dispatcher.HasShutdownStarted) return;
+        if (!_owner.Dispatcher.CheckAccess())
+        { _owner.Dispatcher.BeginInvoke(new Action(ProcessesChanged)); return; }
+        _ = PollAsync();
+    }
 
     private async Task PollAsync()
     {
@@ -141,6 +150,13 @@ public sealed class PerformanceOverlayService
         _sampling = true;
         try
         {
+            if (Environment.TickCount64 - _lastDiscovery >= 5000 || _lastDiscovery == 0)
+            {
+                _lastDiscovery = Environment.TickCount64;
+                // Discovery can be slow; known sessions must keep updating while it completes.
+                // RefreshAsync marshals its result back to this UI thread and raises Changed.
+                _ = _owner.ProcessManager.RefreshAsync();
+            }
             // 集合只在UI线程取快照；读取系统和进程指标在采样器的后台任务中执行。
             var targets = PerformanceMetricsService.CreateJavaTargets(_owner.ProcessManager.Running);
             var snapshot = await _metrics.SampleAsync(targets, cancellation.Token);
@@ -192,6 +208,7 @@ public sealed class PerformanceOverlayService
         current._disposed = true;
         current.CloseWindow();
         current._timer.Tick -= current.Timer_Tick;
+        current._owner.ProcessManager.Changed -= current.ProcessesChanged;
         LatestSnapshot = null;
     }
 }

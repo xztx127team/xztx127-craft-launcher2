@@ -1,3 +1,5 @@
+using XCL2.App.Models;
+
 namespace XCL2.App.Services.Plugins;
 
 /// <summary>
@@ -5,7 +7,7 @@ namespace XCL2.App.Services.Plugins;
 /// 插件只应该通过这里提供的成员跟启动器打交道，不要自己去猜启动器内部目录结构/私有服务，
 /// 那些随时可能改，这里暴露出来的这几个成员会尽量保持稳定。
 /// </summary>
-public sealed class PluginContext : IDisposable
+public sealed class PluginContext : IDisposable, IPluginOperationAuthority
 {
 
     public PluginConfigService Config { get; }
@@ -15,18 +17,36 @@ public sealed class PluginContext : IDisposable
     /// 而不是写到 dll 自己所在目录（那个目录可能只读，或者被启动器整体当作只读区对待）。</summary>
     public string DataDirectory { get; }
 
+    // Host-owned journals and verified download staging must never be writable by
+    // the plugin that requested the operation. This path is never sent over IPC.
+    private string? _brokerDirectory;
+    internal string BrokerDirectory => Remote == null && _brokerDirectory != null ? _brokerDirectory
+        : throw new PluginOperationException("BrokerUnavailable", "插件宿主的受保护工作目录尚未就绪。");
+    internal void BindBrokerDirectory(string directory)
+    {
+        if (Remote != null || _brokerDirectory != null) throw new InvalidOperationException("插件工作目录已绑定。");
+        _brokerDirectory = directory;
+    }
+
     /// <summary>把一行文字写进启动器日志（会自动带上"[Plugin:该插件Id]"前缀），
     /// 排查问题时能直接在启动器"日志"页里看到，不需要插件自己另外弹窗/写文件。</summary>
     public Action<string> Log { get; }
 
     /// <summary>UI 注册 API 版本；原有 IPlugin 契约保持兼容。</summary>
-    public Version ApiVersion => PluginApi.Version;
+    public Version ApiVersion => Remote?.ApiVersion ?? PluginApi.Version;
 
     public PluginMetadata Metadata { get; private set; }
     private System.Collections.Immutable.ImmutableHashSet<string> _grantedPermissions =
         System.Collections.Immutable.ImmutableHashSet<string>.Empty;
     internal System.Collections.Immutable.ImmutableHashSet<string> GrantedPermissions => System.Threading.Volatile.Read(ref _grantedPermissions);
     internal long AuthorizationRevision;
+    string IPluginOperationAuthority.Identity => PluginId;
+    long IPluginOperationAuthority.Revision => System.Threading.Interlocked.Read(ref AuthorizationRevision);
+    event Action? IPluginOperationAuthority.AuthorizationChanged
+    { add => AuthorizationChanged += value; remove => AuthorizationChanged -= value; }
+    void IPluginOperationAuthority.EnsureActive() => EnsureActive();
+    void IPluginOperationAuthority.Demand(string permission) => Permissions.Demand(permission);
+
     internal event Action? AuthorizationChanged;
     internal void BindMetadata(PluginMetadata metadata, IEnumerable<string> granted)
     {
@@ -70,6 +90,14 @@ public sealed class PluginContext : IDisposable
     public PluginChangeService Changes { get; }
     public PluginQueryService Queries { get; }
     private PluginHostBridge? _host;
+    /// <summary>Present only in the isolated worker; never expose host objects across the process boundary.</summary>
+    internal PluginRemoteClient? Remote { get; private set; }
+    internal PluginExecutionMode ExecutionMode { get; set; } = PluginExecutionMode.Sandbox;
+    internal void BindRemote(PluginRemoteClient remote)
+    {
+        if (_host != null || Remote != null) throw new InvalidOperationException("插件上下文已绑定宿主。");
+        Remote = remote ?? throw new ArgumentNullException(nameof(remote));
+    }
     private PluginCallbackRunner? _callbacks;
     private readonly object _lifetimeGate = new();
     private readonly List<IDisposable> _registrations = new();
@@ -77,10 +105,16 @@ public sealed class PluginContext : IDisposable
     private int _businessDisabled;
     internal bool IsStopped => System.Threading.Volatile.Read(ref _disposed) != 0 || Stopping.IsCancellationRequested;
     internal bool BusinessDisabled => System.Threading.Volatile.Read(ref _businessDisabled) != 0;
-    internal PluginHostBridge Host => _host ?? throw new PluginHostUnavailableException();
+    internal PluginHostBridge Host => _host ?? (Remote != null
+        ? throw new PluginOperationException("UnsupportedAcrossProcess", "此插件接口依赖启动器内部对象，不能在独立进程中直接调用。请使用插件管道支持的接口或更新插件。")
+        : throw new PluginHostUnavailableException());
     internal TimeSpan CallbackTimeout => _host?.CallbackTimeout ?? TimeSpan.FromSeconds(3);
     internal string Safe(string? text) => _host?.Safe(text) ?? text ?? "";
-    internal void BindHost(PluginHostBridge host) { _host = host; }
+    internal void BindHost(PluginHostBridge host)
+    {
+        if (Remote != null) throw new InvalidOperationException("独立插件不能直接绑定启动器宿主。");
+        _host = host;
+    }
     internal PluginCallbackRunner Callbacks
     {
         get { lock (_lifetimeGate) { EnsureActive(); return _callbacks ??= new PluginCallbackRunner(this); } }

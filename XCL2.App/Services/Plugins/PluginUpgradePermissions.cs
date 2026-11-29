@@ -3,11 +3,15 @@ using System.IO;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using System.Reflection.Emit;
 
 namespace XCL2.App.Services.Plugins;
 
 internal sealed record PluginPermissionAnalysis(ImmutableArray<string> Required, ImmutableArray<string> Warnings,
-    bool HasCustomSettingsPanel);
+    bool HasCustomSettingsPanel)
+{
+    internal ImmutableArray<string> Evidence { get; init; } = ImmutableArray<string>.Empty;
+}
 
 /// <summary>Reads imported host API calls without loading or executing a plugin. No default grants are added.</summary>
 internal static class PluginUpgradePermissions
@@ -24,11 +28,14 @@ internal static class PluginUpgradePermissions
     internal static PluginPermissionAnalysis Analyze(string entry, CancellationToken ct)
     {
         var hasCustomSettingsPanel = false;
-        var required = new HashSet<string>(StringComparer.Ordinal);
+        var requestedPermissions = new HashSet<string>(StringComparer.Ordinal);
         var warnings = new HashSet<string>(StringComparer.Ordinal);
+        var evidence = new HashSet<string>(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var pending = new Queue<string>(); pending.Enqueue(entry);
         var root = Path.GetDirectoryName(Path.GetFullPath(entry))!;
+        long totalBytes = 0;
+        RequirePhysicalFile(entry, root);
         // .NET apphost EXEs have no CLR metadata. Their actual imports live in the companion DLL.
         if (Path.GetExtension(entry).Equals(".exe", StringComparison.OrdinalIgnoreCase))
         {
@@ -40,6 +47,10 @@ internal static class PluginUpgradePermissions
         {
             ct.ThrowIfCancellationRequested();
             if (!seen.Add(path)) continue;
+            RequirePhysicalFile(path, root);
+            totalBytes = checked(totalBytes + new FileInfo(path).Length);
+            if (seen.Count > 4096 || totalBytes > 512L * 1024 * 1024)
+                throw new InvalidDataException("插件权限扫描超过文件数量或体积上限。");
             using var input = File.OpenRead(path);
             using var pe = new PEReader(input);
             if (!pe.HasMetadata)
@@ -63,32 +74,65 @@ internal static class PluginUpgradePermissions
                 {
                     var method = reader.GetMethodDefinition(methodHandle);
                     if (method.RelativeVirtualAddress == 0 || !reader.GetString(method.Name).Split('.').Last().Equals("CreateSettingsPanel", StringComparison.Ordinal)) continue;
-                    // An implementation may return null in Debug or Release, or choose a view at runtime.
-                    // Its mere presence is never positive evidence for ui.basic. Ask for an explicit declaration
-                    // when it supplies a view; genuine host UI API imports are checked independently below.
                     hasCustomSettingsPanel = true;
+                    // Returning a freshly constructed UserControl (including a local subclass)
+                    // is positive evidence. A return-null body still requests no UI permission.
+                    if (ReturnsConstructedSettingsControl(reader, pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!))
+                    {
+                        requestedPermissions.Add("ui.basic");
+                        evidence.Add(Path.GetFileName(path) + ": CreateSettingsPanel 返回新建控件 → ui.basic");
+                    }
                 }
             }
             foreach (var handle in reader.MemberReferences)
             {
                 var member = reader.GetMemberReference(handle);
-                if (member.Parent.Kind != HandleKind.TypeReference) continue;
-                var type = reader.GetTypeReference((TypeReferenceHandle)member.Parent);
-                var typeNamespace = reader.GetString(type.Namespace);
-                var typeName = reader.GetString(type.Name);
+                var type = ResolveType(reader, member.Parent);
+                var typeNamespace = type.Namespace;
+                var typeName = type.Name.Split('`')[0];
                 var methodName = reader.GetString(member.Name);
                 if (typeNamespace.StartsWith("System.Reflection", StringComparison.Ordinal) || typeNamespace == "System.IO.Pipes" ||
+                    typeNamespace == "System.Runtime.InteropServices" && typeName == "NativeLibrary" ||
                     typeNamespace == "System" && typeName == "Type" && methodName is ("GetMethod" or "GetMethods" or "InvokeMember"))
                     warnings.Add("检测到反射、动态加载或管道调用，静态扫描可能遗漏权限，请核对插件作者的声明。");
-                if (typeNamespace != "XCL2.App.Services.Plugins" || !IsHostReference(reader, type)) continue;
+                if (typeNamespace != "XCL2.App.Services.Plugins" || !type.IsHost) continue;
                 var permissions = ForMember(typeName, methodName).ToArray();
-                required.UnionWith(permissions);
+                requestedPermissions.UnionWith(permissions);
+                foreach (var permission in permissions) evidence.Add(Path.GetFileName(path) + ": " + typeName + "." + methodName + " → " + permission);
                 if (typeName == "PluginLoginBroker" && methodName == "AuthorizeAsync")
                     warnings.Add("登录请求是否需要 network 取决于运行时登录类型；在线登录须明确声明 network。");
-                if (typeName == "PluginPermissionService" && methodName == "Demand")
-                    warnings.Add("插件会在运行时请求权限，请确认 Demand 使用的权限均已在 plugin.json 声明。");
                 if (permissions.Length == 0 && IsPermissionApi(typeName) && !IsPermissionFree(typeName, methodName))
                     warnings.Add("尚不能推断接口 " + typeName + "." + methodName + " 的权限，请在 plugin.json 明确声明。");
+            }
+            foreach (var handle in reader.MethodDefinitions)
+            {
+                ct.ThrowIfCancellationRequested();
+                var method = reader.GetMethodDefinition(handle);
+                if ((method.Attributes & System.Reflection.MethodAttributes.PinvokeImpl) != 0)
+                    warnings.Add("检测到 P/Invoke 原生调用，不能静态确定其全部行为；请核对作者声明并保留沙盒运行。");
+                if (method.RelativeVirtualAddress == 0 || (method.ImplAttributes & System.Reflection.MethodImplAttributes.CodeTypeMask) != System.Reflection.MethodImplAttributes.IL) continue;
+                string? literal = null;
+                foreach (var instruction in Instructions(pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!))
+                {
+                    if (instruction.Code == OpCodes.Nop) continue;
+                    if (instruction.Code == OpCodes.Ldstr)
+                    {
+                        literal = reader.GetUserString(MetadataTokens.UserStringHandle(instruction.Operand & 0x00ffffff));
+                        continue;
+                    }
+                    if ((instruction.Code == OpCodes.Call || instruction.Code == OpCodes.Callvirt) &&
+                        TryResolveHostCall(reader, instruction.Operand, out var targetType, out var targetMethod) &&
+                        targetType == "PluginPermissionService" && targetMethod == "Demand")
+                    {
+                        if (literal != null && PluginPermissionNames.All.Contains(literal, StringComparer.Ordinal))
+                        {
+                            requestedPermissions.Add(literal);
+                            evidence.Add(Path.GetFileName(path) + ": Permissions.Demand 常量 → " + literal);
+                        }
+                        else warnings.Add("检测到动态或未知的 Permissions.Demand 参数，无法确定完整权限，请核对作者清单。");
+                    }
+                    literal = null;
+                }
             }
             // Generic subscriptions need only their concrete event permission, never every event permission.
             for (var row = 1; row <= reader.GetTableRowCount(TableIndex.MethodSpec); row++)
@@ -96,16 +140,21 @@ internal static class PluginUpgradePermissions
                 var spec = reader.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(row));
                 if (spec.Method.Kind != HandleKind.MemberReference) continue;
                 var member = reader.GetMemberReference((MemberReferenceHandle)spec.Method);
-                if (member.Parent.Kind != HandleKind.TypeReference || reader.GetString(member.Name) != "Subscribe") continue;
-                var type = reader.GetTypeReference((TypeReferenceHandle)member.Parent);
-                if (reader.GetString(type.Namespace) != "XCL2.App.Services.Plugins" || reader.GetString(type.Name) != "PluginEventService" || !IsHostReference(reader, type)) continue;
-                var arguments = spec.DecodeSignature(new TypeNames(), null);
-                if (arguments.Length == 1 && ForEvent(arguments[0]) is { } permission) required.Add(permission);
+                if (reader.GetString(member.Name) != "Subscribe") continue;
+                var type = ResolveType(reader, member.Parent);
+                if (type.Namespace != "XCL2.App.Services.Plugins" || type.Name != "PluginEventService" || !type.IsHost) continue;
+                var arguments = spec.DecodeSignature(new ReferencedTypes(), null);
+                if (arguments.Length == 1 && arguments[0].IsHost && arguments[0].Namespace == "XCL2.App.Services.Plugins" && ForEvent(arguments[0].Name) is { } permission)
+                {
+                    requestedPermissions.Add(permission);
+                    evidence.Add(Path.GetFileName(path) + ": Subscribe<" + arguments[0].Name + "> → " + permission);
+                }
             }
             foreach (var handle in reader.AssemblyReferences)
             {
                 var name = reader.GetString(reader.GetAssemblyReference(handle).Name);
-                if (Path.GetFileName(name) != name || name.Contains(':') || name is "." or "..") continue;
+                if (Path.GetFileName(name) != name || name.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || name is "." or "..")
+                    throw new InvalidDataException("插件依赖程序集名称包含目录或驱动器标记。");
                 var dependency = Path.Combine(Path.GetDirectoryName(path)!, name + ".dll");
                 if (!File.Exists(dependency)) dependency = Path.Combine(root, name + ".dll");
                 if (File.Exists(dependency) && name != typeof(IPlugin).Assembly.GetName().Name) pending.Enqueue(dependency);
@@ -113,10 +162,11 @@ internal static class PluginUpgradePermissions
                     warnings.Add("未找到依赖 " + name + "，无法扫描其中的权限调用。");
             }
         }
-        if (hasCustomSettingsPanel && !required.Contains("ui.basic"))
+        if (hasCustomSettingsPanel && !requestedPermissions.Contains("ui.basic"))
             warnings.Add("UnknownSettingsPanel：检测到 CreateSettingsPanel 实现；若返回自定义界面，须明确声明 ui.basic，返回 null 则不需要。");
-        return new(required.OrderBy(p => p, StringComparer.Ordinal).ToImmutableArray(),
-            warnings.OrderBy(p => p, StringComparer.Ordinal).ToImmutableArray(), hasCustomSettingsPanel);
+        return new(requestedPermissions.OrderBy(p => p, StringComparer.Ordinal).ToImmutableArray(),
+            warnings.OrderBy(p => p, StringComparer.Ordinal).ToImmutableArray(), hasCustomSettingsPanel)
+        { Evidence = evidence.OrderBy(value => value, StringComparer.Ordinal).ToImmutableArray() };
     }
 
     private static bool IsFrameworkAssembly(string name) => name is "mscorlib" or "netstandard" or "System" or
@@ -138,8 +188,8 @@ internal static class PluginUpgradePermissions
         if (method is ".ctor" or "Dispose" || method.StartsWith("get_", StringComparison.Ordinal)) return Array.Empty<string>();
         var permission = (type, method) switch
         {
-            ("PluginUiService", "RunOnUiAsync" or "RegisterDialog" or "RegisterButton" or "RegisterOption" or "RegisterPanel" or "SubscribeDialogs" or "ShowDialogAsync" or "ShowMessageAsync" or "ConfirmAsync") => "ui.basic",
-            ("PluginUiService", "RegisterNavigationPage") => "ui.navigation",
+            ("PluginUiService", "RunOnUiAsync" or "RegisterDialog" or "RegisterButton" or "RegisterOption" or "RegisterPanel" or "SubscribeDialogs" or "ShowDialogAsync" or "ShowMessageAsync" or "ConfirmAsync" or "RegisterDeclarativePanel" or "RegisterDeclarativeDialog") => "ui.basic",
+            ("PluginUiService", "RegisterNavigationPage" or "RegisterDeclarativePage") => "ui.navigation",
             ("PluginUiService", "RegisterInstanceAction") => "ui.instanceActions",
             ("PluginUiService", "RegisterSetting") => "ui.settings",
             ("PluginUiService", "RegisterBackground") => "ui.background",
@@ -209,23 +259,183 @@ internal static class PluginUpgradePermissions
         _ => null
     };
 
-    private sealed class TypeNames : ISignatureTypeProvider<string, object?>
+    private static void RequirePhysicalFile(string path, string root)
     {
-        public string GetArrayType(string elementType, ArrayShape shape) => elementType;
-        public string GetByReferenceType(string elementType) => elementType;
-        public string GetFunctionPointerType(MethodSignature<string> signature) => "";
-        public string GetGenericInstantiation(string genericType, ImmutableArray<string> typeArguments) => genericType;
-        public string GetGenericMethodParameter(object? genericContext, int index) => "";
-        public string GetGenericTypeParameter(object? genericContext, int index) => "";
-        public string GetModifiedType(string modifier, string unmodifiedType, bool isRequired) => unmodifiedType;
-        public string GetPinnedType(string elementType) => elementType;
-        public string GetPointerType(string elementType) => elementType;
-        public string GetPrimitiveType(PrimitiveTypeCode typeCode) => "";
-        public string GetSZArrayType(string elementType) => elementType;
-        public string GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)
-        { var type = reader.GetTypeDefinition(handle); return reader.GetString(type.Namespace) + "." + reader.GetString(type.Name); }
-        public string GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
-        { var type = reader.GetTypeReference(handle); return reader.GetString(type.Namespace) + "." + reader.GetString(type.Name); }
-        public string GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind) => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
+        path = Path.GetFullPath(path); root = Path.GetFullPath(root);
+        var relative = Path.GetRelativePath(root, path);
+        if (relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathRooted(relative))
+            throw new InvalidDataException("插件权限扫描文件位于包目录之外。");
+        var ancestors = new Stack<string>();
+        for (string? current = path; current != null; current = Path.GetDirectoryName(current)) ancestors.Push(current);
+        while (ancestors.TryPop(out var item))
+            if ((File.GetAttributes(item) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("插件权限扫描不跟随文件链接或目录联接。");
+    }
+
+    private readonly record struct ReferencedType(string Namespace, string Name, string? Assembly)
+    {
+        internal bool IsHost => Assembly == typeof(IPlugin).Assembly.GetName().Name;
+        internal static ReferencedType Unknown => new("", "", null);
+    }
+    private static ReferencedType ResolveType(MetadataReader reader, EntityHandle handle, int depth = 0)
+    {
+        if (depth > 32) throw new BadImageFormatException("插件类型签名嵌套过深。");
+        if (handle.Kind == HandleKind.TypeReference)
+        {
+            var type = reader.GetTypeReference((TypeReferenceHandle)handle);
+            var ns = reader.GetString(type.Namespace); var name = reader.GetString(type.Name);
+            if (type.ResolutionScope.Kind == HandleKind.AssemblyReference)
+                return new(ns, name, reader.GetString(reader.GetAssemblyReference((AssemblyReferenceHandle)type.ResolutionScope).Name));
+            if (type.ResolutionScope.Kind == HandleKind.TypeReference)
+            {
+                var parent = ResolveType(reader, type.ResolutionScope, depth + 1);
+                return new(ns.Length == 0 ? parent.Namespace : ns, parent.Name + "." + name, parent.Assembly);
+            }
+            return new(ns, name, null);
+        }
+        if (handle.Kind == HandleKind.TypeDefinition)
+        {
+            var type = reader.GetTypeDefinition((TypeDefinitionHandle)handle);
+            return new(reader.GetString(type.Namespace), reader.GetString(type.Name), null);
+        }
+        if (handle.Kind == HandleKind.TypeSpecification)
+            return reader.GetTypeSpecification((TypeSpecificationHandle)handle).DecodeSignature(new ReferencedTypes(depth + 1), null);
+        return ReferencedType.Unknown;
+    }
+    private static EntityHandle MethodHandle(MetadataReader reader, int token)
+    {
+        var handle = MetadataTokens.EntityHandle(token);
+        for (var i = 0; handle.Kind == HandleKind.MethodSpecification && i < 16; i++)
+            handle = reader.GetMethodSpecification((MethodSpecificationHandle)handle).Method;
+        return handle;
+    }
+    private static bool TryResolveHostCall(MetadataReader reader, int token, out string typeName, out string methodName)
+    {
+        typeName = methodName = "";
+        var handle = MethodHandle(reader, token);
+        if (handle.Kind != HandleKind.MemberReference) return false;
+        var member = reader.GetMemberReference((MemberReferenceHandle)handle);
+        var type = ResolveType(reader, member.Parent);
+        if (!type.IsHost || type.Namespace != "XCL2.App.Services.Plugins") return false;
+        typeName = type.Name.Split('`')[0]; methodName = reader.GetString(member.Name); return true;
+    }
+    private static bool IsWpfControl(MetadataReader reader, EntityHandle handle, int depth = 0)
+    {
+        if (depth > 32 || handle.IsNil) return false;
+        if (handle.Kind == HandleKind.TypeDefinition)
+            return IsWpfControl(reader, reader.GetTypeDefinition((TypeDefinitionHandle)handle).BaseType, depth + 1);
+        var type = ResolveType(reader, handle);
+        return type.Assembly == "PresentationFramework" && type.Namespace == "System.Windows.Controls" &&
+            type.Name is "UserControl" or "ContentControl" or "Control";
+    }
+    private static (MethodSignature<ReferencedType> Signature, EntityHandle Parent) Signature(MetadataReader reader, int token)
+    {
+        var handle = MethodHandle(reader, token);
+        if (handle.Kind == HandleKind.MemberReference)
+        {
+            var member = reader.GetMemberReference((MemberReferenceHandle)handle);
+            return (member.DecodeMethodSignature(new ReferencedTypes(), null), member.Parent);
+        }
+        if (handle.Kind == HandleKind.MethodDefinition)
+        {
+            var method = reader.GetMethodDefinition((MethodDefinitionHandle)handle);
+            return (method.DecodeSignature(new ReferencedTypes(), null), method.GetDeclaringType());
+        }
+        throw new BadImageFormatException("插件调用指令包含无效方法引用。");
+    }
+    private static bool ReturnsConstructedSettingsControl(MetadataReader reader, byte[] bytes)
+    {
+        // A small conservative value tracker. Unknown values never justify permissions;
+        // simple Debug/Release locals and object initializers preserve newly created controls.
+        var stack = new List<bool>(); var locals = new Dictionary<int, bool>();
+        bool Pop() { if (stack.Count == 0) return false; var value = stack[^1]; stack.RemoveAt(stack.Count - 1); return value; }
+        foreach (var instruction in Instructions(bytes))
+        {
+            var op = instruction.Code;
+            if (op == OpCodes.Nop || op == OpCodes.Br || op == OpCodes.Br_S) continue;
+            if (op == OpCodes.Ret) { if (Pop()) return true; continue; }
+            if (op == OpCodes.Dup) { stack.Add(stack.Count > 0 && stack[^1]); continue; }
+            if (op == OpCodes.Pop) { Pop(); continue; }
+            if (op == OpCodes.Stloc || op == OpCodes.Stloc_S || op == OpCodes.Stloc_0 || op == OpCodes.Stloc_1 || op == OpCodes.Stloc_2 || op == OpCodes.Stloc_3)
+            { locals[LocalIndex(instruction)] = Pop(); continue; }
+            if (op == OpCodes.Ldloc || op == OpCodes.Ldloc_S || op == OpCodes.Ldloc_0 || op == OpCodes.Ldloc_1 || op == OpCodes.Ldloc_2 || op == OpCodes.Ldloc_3)
+            { stack.Add(locals.GetValueOrDefault(LocalIndex(instruction))); continue; }
+            if (op == OpCodes.Newobj || op == OpCodes.Call || op == OpCodes.Callvirt)
+            {
+                var method = Signature(reader, instruction.Operand);
+                var count = method.Signature.ParameterTypes.Length + (op != OpCodes.Newobj && method.Signature.Header.IsInstance ? 1 : 0);
+                for (var i = 0; i < count; i++) Pop();
+                if (op == OpCodes.Newobj) stack.Add(IsWpfControl(reader, method.Parent));
+                else if (method.Signature.ReturnType.Name != nameof(PrimitiveTypeCode.Void)) stack.Add(false);
+                continue;
+            }
+            if (op == OpCodes.Castclass) { var known = Pop(); stack.Add(known && IsWpfControl(reader, MetadataTokens.EntityHandle(instruction.Operand))); continue; }
+            if (op == OpCodes.Stfld) { Pop(); Pop(); continue; }
+            if (op.FlowControl is FlowControl.Cond_Branch or FlowControl.Branch)
+            { stack.Clear(); locals.Clear(); continue; }
+            if (op.StackBehaviourPop == StackBehaviour.Pop0 && op.StackBehaviourPush != StackBehaviour.Push0)
+            { stack.Add(false); continue; }
+            stack.Clear();
+        }
+        return false;
+    }
+    private static int LocalIndex(Instruction instruction) => instruction.Code.Name switch
+    {
+        "ldloc.0" or "stloc.0" => 0, "ldloc.1" or "stloc.1" => 1,
+        "ldloc.2" or "stloc.2" => 2, "ldloc.3" or "stloc.3" => 3, _ => instruction.Operand
+    };
+    private readonly record struct Instruction(OpCode Code, int Operand);
+    private static readonly Dictionary<ushort, OpCode> Codes = typeof(OpCodes).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+        .Where(field => field.FieldType == typeof(OpCode)).Select(field => (OpCode)field.GetValue(null)!)
+        .GroupBy(code => unchecked((ushort)code.Value)).ToDictionary(group => group.Key, group => group.First());
+    private static IEnumerable<Instruction> Instructions(byte[] bytes)
+    {
+        for (var offset = 0; offset < bytes.Length;)
+        {
+            ushort value = bytes[offset++];
+            if (value == 0xfe)
+            {
+                if (offset == bytes.Length) throw new BadImageFormatException("插件 IL 指令不完整。");
+                value = (ushort)(0xfe00 | bytes[offset++]);
+            }
+            if (!Codes.TryGetValue(value, out var code)) throw new BadImageFormatException("插件包含未知 IL 指令。");
+            var size = code.OperandType switch
+            {
+                OperandType.InlineNone => 0,
+                OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
+                OperandType.InlineVar => 2,
+                OperandType.InlineI8 or OperandType.InlineR => 8,
+                OperandType.InlineBrTarget or OperandType.InlineField or OperandType.InlineI or OperandType.InlineMethod or
+                    OperandType.InlineSig or OperandType.InlineString or OperandType.InlineTok or OperandType.InlineType or OperandType.ShortInlineR => 4,
+                OperandType.InlineSwitch => 4,
+                _ => throw new BadImageFormatException("插件 IL 操作数类型无效。")
+            };
+            if (size > bytes.Length - offset) throw new BadImageFormatException("插件 IL 操作数不完整。");
+            var operand = size switch { 1 => bytes[offset], 2 => BitConverter.ToUInt16(bytes, offset), >= 4 => BitConverter.ToInt32(bytes, offset), _ => 0 };
+            if (code.OperandType == OperandType.InlineSwitch)
+            {
+                if (operand < 0 || operand > (bytes.Length - offset - 4) / 4) throw new BadImageFormatException("插件 IL switch 表无效。");
+                size += operand * 4;
+            }
+            offset += size;
+            yield return new(code, operand);
+        }
+    }
+    private sealed class ReferencedTypes(int depth = 0) : ISignatureTypeProvider<ReferencedType, object?>
+    {
+        public ReferencedType GetArrayType(ReferencedType elementType, ArrayShape shape) => elementType;
+        public ReferencedType GetByReferenceType(ReferencedType elementType) => elementType;
+        public ReferencedType GetFunctionPointerType(MethodSignature<ReferencedType> signature) => ReferencedType.Unknown;
+        public ReferencedType GetGenericInstantiation(ReferencedType genericType, ImmutableArray<ReferencedType> typeArguments) => genericType;
+        public ReferencedType GetGenericMethodParameter(object? genericContext, int index) => ReferencedType.Unknown;
+        public ReferencedType GetGenericTypeParameter(object? genericContext, int index) => ReferencedType.Unknown;
+        public ReferencedType GetModifiedType(ReferencedType modifier, ReferencedType unmodifiedType, bool isRequired) => unmodifiedType;
+        public ReferencedType GetPinnedType(ReferencedType elementType) => elementType;
+        public ReferencedType GetPointerType(ReferencedType elementType) => elementType;
+        public ReferencedType GetPrimitiveType(PrimitiveTypeCode typeCode) => new("", typeCode.ToString(), null);
+        public ReferencedType GetSZArrayType(ReferencedType elementType) => elementType;
+        public ReferencedType GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => ResolveType(reader, handle, depth + 1);
+        public ReferencedType GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) => ResolveType(reader, handle, depth + 1);
+        public ReferencedType GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind) => ResolveType(reader, handle, depth + 1);
     }
 }

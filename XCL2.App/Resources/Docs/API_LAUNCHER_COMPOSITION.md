@@ -1,5 +1,7 @@
 # 组合自己的启动器界面
 
+当前执行策略：DLL/EXE 只在 AppContainer 沙盒中运行。`ui.components`、`process.install`、`launch.modify`、`downloads.intercept`、`providers.download`、`providers.loader`、`resources.install`、`files.instances.write`、`files.external.write`、`instances.write`、`mods.write`、`java.select` 保留名称供旧代码识别，但拒绝授权和调用。`launcher.launch` / `LaunchSelectedAsync` 始终返回 `SandboxCodeExecutionBlocked`；插件不能借宿主安装或启动沙盒外代码。`projects.write` 仅可修改受保护 broker 目录内的插件草稿，外部项目只读；`settings.write` 不能切换游戏隔离目录。涉及这些能力的旧签名仅供迁移识别，不代表可用能力。受支持范围、升级再授权与受保护 broker 存储见 `PLUGIN_ISOLATED_API.md`。
+
 通过 `ctx.Ui` 注册按钮、面板、选项和页面。每次内容工厂必须返回新的 WPF 控件；保存返回的 `IDisposable`，卸载时释放。基础界面需要 `ui.basic`；组件与预览能力还有各自的授权。
 
 ```csharp

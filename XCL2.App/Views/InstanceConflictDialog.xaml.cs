@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using XCL2.App.Services;
 
@@ -16,6 +17,7 @@ public partial class InstanceConflictDialog : Window
     {
         InitializeComponent();
         AnimationSettingsService.LoadStartupPreferences();
+        LoadStartupLabels(AnimationSettingsService.StartupLanguageCode);
         // 首次打开以及 Hide/Show 后都重新准备入场；与主窗口无关，避免多开时提示瞬间跳出。
         IsVisibleChanged += (_, args) =>
         {
@@ -24,6 +26,38 @@ public partial class InstanceConflictDialog : Window
             else UiAnimationHelper.Reset(card);
         };
         Closed += (_, _) => { if (Content is FrameworkElement card) UiAnimationHelper.Reset(card); };
+    }
+
+    private void LoadStartupLabels(string? selectedCode)
+    {
+        var selected = LocalizationService.SupportedLanguages.FirstOrDefault(option =>
+            string.Equals(option.Code, selectedCode, StringComparison.OrdinalIgnoreCase));
+        if (selected is null || selected.Code == LocalizationService.DefaultLanguageCode) return;
+        // A secondary process reads only existing dictionaries. Loading the full locale
+        // here would start background translation/update jobs before the user decides.
+        foreach (var code in new[] { "en-US", selected.IsOnlineBeta ? "en-US" : selected.Code }.Distinct())
+        {
+            try
+            {
+                Dictionary<string, string> strings;
+                if (selected.Downloadable && code == selected.Code) strings = DownloadedLanguagePacks.ReadLocal(code);
+                else
+                {
+                    strings = LocalizationJsonCatalog.ReadBuiltIn(code);
+                }
+                foreach (var key in Resources.Keys.OfType<string>().ToArray())
+                    if (strings.TryGetValue(key, out var value)) Resources[key] = value;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException or FormatException or System.Windows.Markup.XamlParseException or InvalidOperationException)
+            { ErrorPresenter.LogFallback("Read startup conflict labels", ex); }
+        }
+        try
+        {
+            var culture = System.Globalization.CultureInfo.GetCultureInfo(selected.CultureTag);
+            Language = System.Windows.Markup.XmlLanguage.GetLanguage(culture.Name);
+            FlowDirection = culture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        }
+        catch (System.Globalization.CultureNotFoundException) { }
     }
 
     private void KeepBothRunning_Click(object sender, RoutedEventArgs e)

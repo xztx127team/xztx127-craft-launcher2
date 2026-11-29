@@ -75,8 +75,7 @@ public static class InstanceUxService
     public static string GetGameDirectory(AppConfig cfg, string folder, string id)
     {
         // 与启动入口使用同一组隔离覆盖；仅读取，不创建目录。
-        var isolated = InstanceIsolationPolicy.Resolve(folder, id, cfg.IsolateVersionsByDefault, cfg.VersionIsolationOverrides);
-        return isolated ? GetVersionDirectory(folder, id) : Path.GetFullPath(folder);
+        return InstanceDirectoryLayout.Resolve(cfg, folder, id).GameDirectory;
     }
 
     public static string? GetIconPath(AppConfig cfg, string folder, string id)

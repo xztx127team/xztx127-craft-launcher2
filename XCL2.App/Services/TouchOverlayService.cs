@@ -40,6 +40,7 @@ public class TouchOverlayService
         public string? Error;
         public CancellationTokenSource Cts = new();
         public ITouchOverlayWindow? Overlay;
+        public bool ClosingAfterFailure;
     }
 
     private static readonly List<ITouchOverlayWindow> Active = new();
@@ -58,7 +59,7 @@ public class TouchOverlayService
     public static TouchOverlayStatus GetStatus(GameProcessInfo info)
     {
         lock (Gate)
-            return Entries.TryGetValue(info.Pid, out var e)
+            return Entries.TryGetValue(info.Pid, out var e) && ReferenceEquals(e.Info, info)
                 ? new TouchOverlayStatus(e.State, e.Error)
                 : new TouchOverlayStatus(TouchOverlayState.Disabled, null);
     }
@@ -72,7 +73,8 @@ public class TouchOverlayService
         Entry? e;
         lock (Gate)
         {
-            Entries.Remove(info.Pid, out e);
+            if (Entries.TryGetValue(info.Pid, out e) && ReferenceEquals(e.Info, info)) Entries.Remove(info.Pid);
+            else e = null;
         }
         if (e == null) { RaiseChanged(); return; }
         try { e.Cts.Cancel(); } catch { }
@@ -88,7 +90,7 @@ public class TouchOverlayService
     /// <summary>用户在管理面板明确切换当前实例到触屏模式，包括外部启动的游戏。</summary>
     public static void Enable(GameProcessInfo info, AppConfig cfg)
     {
-        if (info.HasExited) return;
+        if (info.HasExited || !TouchUseTerms.IsAccepted(cfg)) return;
         info.TouchModeEnabled = true;
         Attach(info, cfg);
     }
@@ -98,11 +100,12 @@ public class TouchOverlayService
     {
         // 键鼠模式不建立接管会话、不加载窗口、不安装钩子。
         if (!info.TouchModeEnabled || info.HasExited) return;
+        if (!TouchUseTerms.IsAccepted(cfg)) { info.TouchModeEnabled = false; return; }
         var entry = new Entry { Info = info };
         lock (Gate)
         {
             if (Entries.TryGetValue(info.Pid, out var old) &&
-                old.State is TouchOverlayState.Starting or TouchOverlayState.Enabled) return;
+                old.State is (TouchOverlayState.Starting or TouchOverlayState.Enabled) && !old.Info.HasExited) return;
             Entries[info.Pid] = entry;
         }
         RaiseChanged();
@@ -113,7 +116,7 @@ public class TouchOverlayService
             lock (Gate)
             {
                 if (!ct.IsCancellationRequested && Entries.TryGetValue(info.Pid, out var cur) && ReferenceEquals(cur, entry))
-                { entry.State = TouchOverlayState.Failed; entry.Error = msg; }
+                { entry.State = TouchOverlayState.Failed; entry.Error = msg; info.TouchModeEnabled = false; }
             }
             RaiseChanged();
         }
@@ -122,10 +125,10 @@ public class TouchOverlayService
         {
             try
             {
-                var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(3);
+                var wait = System.Diagnostics.Stopwatch.StartNew();
                 IntPtr hwnd = IntPtr.Zero;
 
-                while (DateTime.UtcNow < deadline)
+                while (wait.Elapsed < TimeSpan.FromMinutes(3))
                 {
                     if (ct.IsCancellationRequested || !info.TouchModeEnabled) return;
                     if (info.HasExited)
@@ -157,7 +160,7 @@ public class TouchOverlayService
                     if (ct.IsCancellationRequested || !info.TouchModeEnabled || info.HasExited) return;
                     lock (Gate)
                         if (!Entries.TryGetValue(info.Pid, out var current) || !ReferenceEquals(current, entry)) return;
-                    bool CanTakeOver() => info.TouchModeEnabled && !ct.IsCancellationRequested && !info.HasExited;
+                    bool CanTakeOver() => info.TouchModeEnabled && TouchUseTerms.IsAccepted(cfg) && !ct.IsCancellationRequested && !info.HasExited;
                     var versionRoute = info.UseOriginalTouchInput ?? TouchVersionPolicy.FromVersion(info.VersionId);
                     var backend = TouchGameWindow.Detect(hwnd);
                     var originalInput = TouchRoutePolicy.UseModern(versionRoute, backend);
@@ -194,7 +197,8 @@ public class TouchOverlayService
                             Active.Remove(overlay);
                             if (Entries.TryGetValue(info.Pid, out var cur) && ReferenceEquals(cur, entry))
                             {
-                                Entries.Remove(info.Pid);
+                                if (!entry.ClosingAfterFailure) Entries.Remove(info.Pid);
+                                entry.Overlay = null;
                                 info.TouchModeEnabled = false;
                                 info.TouchInputRoute = "键鼠模式：未接管输入";
                             }
@@ -207,11 +211,11 @@ public class TouchOverlayService
                         if (dispatcher != null && !dispatcher.HasShutdownStarted)
                             _ = dispatcher.BeginInvoke(new Action(() => overlay.ShutdownOverlay()));
                     };
-                    info.Process.Exited += onExited;
-                    overlay.Closed += (_, _) => info.Process.Exited -= onExited;
+                    info.Exited += onExited;
+                    overlay.Closed += (_, _) => info.Exited -= onExited;
                     if (!CanTakeOver()) { overlay.ShutdownOverlay(); return; }
                     try { overlay.Show(); }
-                    catch { overlay.ShutdownOverlay(); throw; }
+                    catch { entry.ClosingAfterFailure = true; overlay.ShutdownOverlay(); throw; }
                     if (!CanTakeOver()) { overlay.ShutdownOverlay(); return; }
                     lock (Gate)
                     {

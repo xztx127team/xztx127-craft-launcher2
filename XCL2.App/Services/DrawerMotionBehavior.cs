@@ -10,7 +10,14 @@ namespace XCL2.App.Services;
 /// <summary>抽屉首帧布局后淡入；关闭时清理动画，快速反复开关不会留下透明内容。</summary>
 public static class DrawerMotionBehavior
 {
-    private sealed class PopupCycle { public FrameworkElement? Content; }
+    private sealed class PopupCycle { public FrameworkElement? Content; public bool Animated; }
+    private sealed class ExpansionCycle
+    {
+        public int Generation;
+        public DispatcherOperation? Pending;
+        public FrameworkElement? Content;
+    }
+    private static readonly ConditionalWeakTable<Expander, ExpansionCycle> ExpansionCycles = new();
     private static readonly ConditionalWeakTable<Popup, PopupCycle> PopupCycles = new();
     private static bool _registered;
 
@@ -40,16 +47,20 @@ public static class DrawerMotionBehavior
         {
             expander.Expanded -= OnExpanded;
             expander.Collapsed -= OnCollapsed;
+            expander.Unloaded -= OnExpanderUnloaded;
+            CancelExpansion(expander);
             if ((bool)args.NewValue)
             {
                 expander.Expanded += OnExpanded;
                 expander.Collapsed += OnCollapsed;
+                expander.Unloaded += OnExpanderUnloaded;
             }
         }
         else if (target is Popup popup)
         {
             popup.Opened -= OnPopupOpened;
             popup.Closed -= OnPopupClosed;
+            if (!(bool)args.NewValue) OnPopupClosed(popup, EventArgs.Empty);
             if ((bool)args.NewValue)
             {
                 popup.Opened += OnPopupOpened;
@@ -59,24 +70,47 @@ public static class DrawerMotionBehavior
         }
     }
 
+    private static void CancelExpansion(Expander expander)
+    {
+        if (!ExpansionCycles.TryGetValue(expander, out var state)) return;
+        state.Generation++;
+        if (state.Pending?.Status == DispatcherOperationStatus.Pending) state.Pending.Abort();
+        state.Pending = null;
+        if (state.Content != null) UiAnimationHelper.Reset(state.Content);
+        state.Content = null;
+    }
+
+    private static void OnExpanderUnloaded(object sender, RoutedEventArgs args)
+    {
+        if (sender is Expander expander) CancelExpansion(expander);
+    }
+
     private static void OnExpanded(object sender, RoutedEventArgs args)
     {
-        // Expanded 是路由事件，内层抽屉不能让外层整块重新淡入。
+        // Expanded bubbles: a nested drawer must not replay its parent's animation.
         if (sender is not Expander expander || !ReferenceEquals(args.OriginalSource, expander)) return;
-        expander.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        CancelExpansion(expander);
+        var state = ExpansionCycles.GetValue(expander, _ => new ExpansionCycle());
+        var generation = state.Generation;
+        state.Pending = expander.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
-            if (!expander.IsExpanded || !expander.IsLoaded || !GetEnabled(expander)) return;
+            state.Pending = null;
+            // Collapsing/reopening before the dispatcher runs invalidates the old request.
+            if (state.Generation != generation || !expander.IsExpanded || !expander.IsLoaded
+                || !expander.IsVisible || !GetEnabled(expander)) return;
             if (expander.Template?.FindName("ExpandSite", expander) is FrameworkElement content
                 && !UiAnimationHelper.HasActivePageAncestor(content))
+            {
+                state.Content = content;
                 UiAnimationHelper.PopupFadeIn(content);
+            }
         }));
     }
 
     private static void OnCollapsed(object sender, RoutedEventArgs args)
     {
-        if (sender is Expander expander && ReferenceEquals(args.OriginalSource, expander)
-            && expander.Template?.FindName("ExpandSite", expander) is UIElement content)
-            UiAnimationHelper.Reset(content);
+        if (sender is Expander expander && ReferenceEquals(args.OriginalSource, expander))
+            CancelExpansion(expander);
     }
 
     private static void OnPopupOpened(object? sender, EventArgs args)
@@ -87,8 +121,10 @@ public static class DrawerMotionBehavior
     private static void OnPopupClosed(object? sender, EventArgs args)
     {
         if (sender is not Popup popup) return;
-        PopupCycles.GetValue(popup, _ => new PopupCycle()).Content = null;
-        if (popup.Child is UIElement content) UiAnimationHelper.Reset(content);
+        if (!PopupCycles.TryGetValue(popup, out var cycle)) return;
+        if (cycle.Animated && cycle.Content != null) UiAnimationHelper.Reset(cycle.Content);
+        cycle.Content = null;
+        cycle.Animated = false;
     }
 
     private static void ShowPopupOnce(Popup popup)
@@ -96,11 +132,14 @@ public static class DrawerMotionBehavior
         if (popup.Child is not FrameworkElement content) return;
         var cycle = PopupCycles.GetValue(popup, _ => new PopupCycle());
         if (ReferenceEquals(cycle.Content, content)) return;
+        if (cycle.Animated && cycle.Content != null) UiAnimationHelper.Reset(cycle.Content);
         cycle.Content = content;
+        cycle.Animated = false;
         // 非透明 HWND 淡化内容会露出黑底；例如密码临时查看框，保留其原生呈现。
         if (!popup.AllowsTransparency) return;
         // ToolTip / ContextMenu 的隐式模板和 ComboBox 下拉模板已经逐次播放动画。
         if (content is ToolTip or ContextMenu || HasExplicitPopupMotion(content)) return;
+        cycle.Animated = true;
         UiAnimationHelper.PopupFadeIn(content);
     }
 

@@ -29,10 +29,10 @@
         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
             <TextBlock x:Name="HintText" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                        VerticalAlignment="Center"/>
-            <Button x:Name="MuteToggleButton" Content="静音" Margin="10,0,0,0" Padding="10,4"
+            <Button x:Name="MuteToggleButton" Content="{DynamicResource Str_Legacy_292db53b296a8236}" Margin="10,0,0,0" Padding="10,4"
                     Visibility="Collapsed" Click="MuteToggle_Click"/>
         </StackPanel>
-        <Button Content="关闭" HorizontalAlignment="Right" Margin="0,10,0,0"
+        <Button Content="{DynamicResource Str_Common_Close}" HorizontalAlignment="Right" Margin="0,10,0,0"
                 Padding="18,6" Click="Close_Click" IsDefault="True" IsCancel="True"/>
     </StackPanel>
 </local:OverlayDialogControl>

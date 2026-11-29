@@ -1,0 +1,60 @@
+<UserControl x:Class="XCL2.App.Views.AiToolSettingsView"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:models="clr-namespace:XCL2.App.Models"
+ Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12">
+ <Grid>
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <StackPanel Margin="0,0,0,12">
+   <TextBlock Text="设置工具列表" FontSize="18" FontWeight="SemiBold"/>
+   <TextBlock Text="默认混合发送。索引工具可按需获取说明；禁用后从目录隐藏并停止执行。" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource TextSecondaryBrush}"
+              ToolTip="设置从下一次模型请求生效；启用工具仍遵守工作模式与目录权限。"/>
+  </StackPanel>
+  <Grid Grid.Row="1" Margin="0,0,0,8">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="108"/></Grid.ColumnDefinitions>
+   <TextBox x:Name="SearchBox" MinHeight="32" TextChanged="FilterChanged" ToolTip="搜索名称或用途"/>
+   <ComboBox x:Name="CategoryBox" Grid.Column="1" Margin="8,0,0,0" SelectedIndex="0" SelectionChanged="FilterChanged">
+    <ComboBoxItem Content="全部分类" Tag=""/><ComboBoxItem Content="游戏排障" Tag="minecraft"/><ComboBoxItem Content="文件工具" Tag="workspace"/>
+    <ComboBoxItem Content="数据处理" Tag="data"/><ComboBoxItem Content="图像媒体" Tag="media"/><ComboBoxItem Content="实用计算" Tag="utility"/>
+   </ComboBox>
+  </Grid>
+  <StackPanel Grid.Row="2">
+   <WrapPanel>
+    <Button Content="全部启用" Tag="enable" Click="BatchClick" Margin="0,0,6,6" Padding="8,5"/>
+    <Button Content="全部禁用" Tag="disable" Click="BatchClick" Margin="0,0,6,6" Padding="8,5"/>
+    <Button Content="全部索引" Tag="index" Click="BatchClick" Margin="0,0,6,6" Padding="8,5"/>
+    <Button Content="全部完整说明" Tag="full" Click="BatchClick" Margin="0,0,6,6" Padding="8,5"/>
+    <Button Content="恢复混合默认" Tag="reset" Click="BatchClick" Margin="0,0,6,6" Padding="8,5"/>
+   </WrapPanel>
+   <TextBlock x:Name="CountText" Margin="0,2,0,8" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+  </StackPanel>
+  <ListBox x:Name="ToolList" Grid.Row="3" BorderThickness="0" Background="Transparent"
+           ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+           VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
+   <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,0,8"/><Setter Property="Focusable" Value="False"/></Style></ListBox.ItemContainerStyle>
+   <ListBox.ItemTemplate>
+    <DataTemplate>
+     <Border Padding="10" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource DividerBrush}" Background="{DynamicResource PanelBrush}">
+      <StackPanel>
+       <CheckBox IsChecked="{Binding Enabled, Mode=TwoWay}" HorizontalContentAlignment="Stretch">
+        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+       </CheckBox>
+       <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,5,0,5" Foreground="{DynamicResource TextPrimaryBrush}"/>
+       <TextBlock Text="{Binding ScopeLabel}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" Foreground="{DynamicResource TextSecondaryBrush}"/>
+       <ComboBox SelectedValue="{Binding Mode, Mode=TwoWay}" SelectedValuePath="Tag" MinHeight="30" HorizontalAlignment="Stretch">
+        <ComboBoxItem Content="混合默认" Tag="{x:Static models:AiToolDescriptionMode.Default}"/>
+        <ComboBoxItem Content="发送索引" Tag="{x:Static models:AiToolDescriptionMode.Index}"/>
+        <ComboBoxItem Content="发送完整说明" Tag="{x:Static models:AiToolDescriptionMode.Full}"/>
+       </ComboBox>
+       <TextBlock Text="{Binding EffectiveLabel}" Margin="0,5,0,0" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+      </StackPanel>
+     </Border>
+    </DataTemplate>
+   </ListBox.ItemTemplate>
+  </ListBox>
+  <WrapPanel Grid.Row="4" HorizontalAlignment="Right" Margin="0,12,0,0">
+   <Button Content="取消" Click="CancelClick" Padding="14,7" Margin="0,0,8,0"/>
+   <Button Content="保存工具设置" Click="ApplyClick" Padding="14,7"/>
+  </WrapPanel>
+ </Grid>
+</UserControl>

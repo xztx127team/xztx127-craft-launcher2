@@ -9,7 +9,7 @@ internal static class TouchOverlaySettingsShortcut
 {
     internal static void Attach(FrameworkElement target, Action openSettings, string hint)
     {
-        target.ToolTip = hint + "\n右键打开触屏按键与布局设置，可修改绑定、位置、大小和显示范围。";
+        target.ToolTip = XCL2.App.Services.Loc.F("Str_Legacy_3c7c69a7db7ad1fb", "{0}\n右键打开触屏按键与布局设置，可修改绑定、位置、大小和显示范围。", (hint));
         ToolTipService.SetShowDuration(target, 12000);
         target.PreviewMouseRightButtonUp += (_, e) =>
         {

@@ -12,8 +12,8 @@ public sealed class HongheAssetTool : UserControl
     private readonly Action<string> _useIcon;
     private readonly Grid _host = new() { MinHeight = 560 };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 8) };
-    private readonly Button _open = new() { Content = "加载红河素材站", Margin = new Thickness(0, 0, 8, 0) };
-    private readonly Button _use = new() { Content = "将刚下载的 PNG 用于成就图片", IsEnabled = false };
+    private readonly Button _open = new() { Content = XCL2.App.Services.Loc.T("Str_Legacy_4699b5207ac6e689", "加载红河素材站"), Margin = new Thickness(0, 0, 8, 0) };
+    private readonly Button _use = new() { Content = XCL2.App.Services.Loc.T("Str_Legacy_f290e9f99d34c297", "将刚下载的 PNG 用于成就图片"), IsEnabled = false };
     private IEmbeddedWebView? _browser;
     private string? _downloadedPng;
     private int _generation;
@@ -29,20 +29,20 @@ public sealed class HongheAssetTool : UserControl
         heading.Children.Add(new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 10) });
         var actions = new WrapPanel();
         actions.Children.Add(_open);
-        var external = new Button { Content = "系统浏览器打开", Margin = new Thickness(0, 0, 8, 0) };
+        var external = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_937d19039da68686", "系统浏览器打开"), Margin = new Thickness(0, 0, 8, 0) };
         external.Click += (_, _) => ExternalLinkService.Open(_url);
         actions.Children.Add(external);
-        var import = new Button { Content = "选择已下载的 PNG", Margin = new Thickness(0, 0, 8, 0) };
+        var import = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_097b48a99ac98389", "选择已下载的 PNG"), Margin = new Thickness(0, 0, 8, 0) };
         import.Click += (_, _) =>
         {
-            var picker = new Microsoft.Win32.OpenFileDialog { Title = "选择红河 PNG 图标", Filter = "PNG 图片|*.png" };
+            var picker = new Microsoft.Win32.OpenFileDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_62db8a30052263e1", "选择红河 PNG 图标"), Filter = XCL2.App.Services.Loc.T("Str_Legacy_c16f14b238ae0147", "PNG 图片|*.png") };
             if (picker.ShowDialog(Window.GetWindow(this)) == true) _useIcon(picker.FileName);
         };
         actions.Children.Add(import);
         actions.Children.Add(_use);
         heading.Children.Add(actions);
         heading.Children.Add(_status);
-        _status.Text = "点击加载后，在网站中搜索、预览并导出。离开此工具会取消尚未完成的导出和下载。";
+        _status.Text = XCL2.App.Services.Loc.T("Str_Legacy_0ccb3e77a563ff32", "点击加载后，在网站中搜索、预览并导出。离开此工具会取消尚未完成的导出和下载。");
         DockPanel.SetDock(heading, Dock.Top);
         root.Children.Add(heading);
         root.Children.Add(_host);
@@ -59,24 +59,24 @@ public sealed class HongheAssetTool : UserControl
         var generation = _generation;
         _opening = true;
         _open.IsEnabled = false;
-        _status.Text = "正在加载红河素材站…";
+        _status.Text = XCL2.App.Services.Loc.T("Str_Legacy_e6cd1dfa0167f955", "正在加载红河素材站…");
         try
         {
             if (!EmbeddedWebView.TryCheckComponents(out var detail))
                 throw new InvalidOperationException(EmbeddedWebView.MissingComponentsMessage);
             if (!WebView2RuntimeDetector.IsAvailable())
-                throw new InvalidOperationException("未安装 WebView2 Runtime。可使用系统浏览器导出，再选择下载的 PNG。");
+                throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_dcbc1e479cc8b4cd", "未安装 WebView2 Runtime。可使用系统浏览器导出，再选择下载的 PNG。"));
             var browser = EmbeddedWebView.Create((success, error) =>
             {
                 if (generation == _generation)
-                    _status.Text = success ? "使用网站的“下载 PNG / 导出视频 / 导出 PNG”按钮，随后选择保存位置。" : "页面加载失败：" + error + "。可重试或使用系统浏览器。";
+                    _status.Text = success ? XCL2.App.Services.Loc.T("Str_Legacy_7fd058b8cb318fef", "使用网站的“下载 PNG / 导出视频 / 导出 PNG”按钮，随后选择保存位置。") : XCL2.App.Services.Loc.F("Str_Legacy_9ae52000baf6216c", "页面加载失败：{0}。可重试或使用系统浏览器。", (error));
             }, downloadCompleted: path =>
             {
                 if (generation != _generation) return;
-                _status.Text = "已保存：" + path;
+                _status.Text = XCL2.App.Services.Loc.F("Str_Legacy_0dca1ead0fa000dc", "已保存：{0}", (path));
                 _downloadedPng = string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase) ? path : null;
                 _use.IsEnabled = _downloadedPng != null;
-                ToastService.ShowSuccess("素材已保存");
+                ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_7643e65a0355e871", "素材已保存"));
             }, downloadFailed: message =>
             {
                 if (generation != _generation) return;
@@ -93,7 +93,7 @@ public sealed class HongheAssetTool : UserControl
         {
             if (generation != _generation) return;
             Release();
-            _status.Text = "素材页面未能打开：" + ex.Message;
+            _status.Text = XCL2.App.Services.Loc.F("Str_Legacy_810a3df5cda4a7bf", "素材页面未能打开：{0}", (ex.Message));
             ErrorPresenter.LogTechnicalDetail("红河素材页面：" + ex);
         }
         finally

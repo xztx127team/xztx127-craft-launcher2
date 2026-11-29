@@ -11,7 +11,36 @@ namespace XCL2.App.Models;
 /// </summary>
 public class GameProcessInfo
 {
-    public Process Process { get; }
+    private readonly Process? _process;
+    private Func<IntPtr>? _embeddedWindow;
+    private Func<bool>? _requestEmbeddedClose;
+    private readonly TaskCompletionSource<int?> _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _sessionExitPublished;
+    public string SessionId { get; } = Guid.NewGuid().ToString("N");
+    public bool IsInProcessJvm => _process == null;
+    public Process? DetachedProcess => _process;
+    // Never alias the launcher process as a game process: legacy callers must not accidentally kill it.
+    public Process Process => _process ?? throw new InvalidOperationException("内嵌 JVM 是宿主内的游戏会话，没有独立 Process。请使用会话 API。");
+    public event EventHandler? Exited;
+    public Task<int?> ExitTask => _exit.Task;
+    public int? ExitCode
+    {
+        get { if (IsInProcessJvm) return _exit.Task.IsCompletedSuccessfully ? _exit.Task.Result : null; try { return Process.HasExited ? Process.ExitCode : null; } catch { return null; } }
+    }
+    public IntPtr MainWindowHandle
+    {
+        get
+        {
+            if (HasExited) return IntPtr.Zero;
+            if (IsInProcessJvm) { try { return _embeddedWindow?.Invoke() ?? IntPtr.Zero; } catch { return IntPtr.Zero; } }
+            try { Process.Refresh(); return TouchWindowHandle != IntPtr.Zero ? TouchWindowHandle : Process.MainWindowHandle; }
+            catch { return IntPtr.Zero; }
+        }
+    }
+    public long? WorkingSetBytes
+    {
+        get { if (IsInProcessJvm) return null; try { Process.Refresh(); return Process.WorkingSet64; } catch { return null; } }
+    }
     public string VersionId { get; }
     public string AccountLabel { get; }
     public string GameDir { get; }
@@ -23,9 +52,13 @@ public class GameProcessInfo
     /// <summary>当前实例明确启用且尚未关闭触屏模式；键鼠实例、外部发现实例默认不接管。</summary>
     public bool TouchModeEnabled { get => _touchModeEnabled; set => _touchModeEnabled = value; }
     public bool IsExternal { get; init; }
-    public string SourceLabel => IsExternal ? "其他启动器 / 外部启动" : "XCL2";
+    /// <summary>Opt-in only for built-in Minecraft launches; arbitrary Java and discovered processes stay untouched.</summary>
+    internal bool AllowsCustomWindowTitle { get; set; }
+    public string SourceLabel => IsInProcessJvm ? "XCL2 · 进程内 JVM" : IsExternal ? "其他启动器 / 外部启动" : "XCL2 · 独立进程";
     public string TouchInputRoute { get; set; } = "键鼠模式：未接管输入";
     public DateTime StartedAt { get; } = DateTime.Now;
+    /// <summary>Immutable incident boundary; opening an old notice must not read a later run.</summary>
+    public DateTime? ExitedAt { get; private set; }
 
     /// <summary>外部启动的游戏（其他启动器）已探测到的原生游戏窗口句柄；启动器自己启动的进程为 <see cref="IntPtr.Zero"/>，
     /// 此时由 MainWindowHandle 轮询得到。</summary>
@@ -52,6 +85,9 @@ public class GameProcessInfo
 
     /// <summary>同一个进程的退出只能交给一处 UI 处理。启动阶段和 Exited 事件都可能几乎同时观察到退出，
     /// 用该原子标记保证最多只弹一次退出/崩溃提示。</summary>
+    private int _crashDialogPresented;
+    internal bool TryClaimCrashDialog() => Interlocked.Exchange(ref _crashDialogPresented, 1) == 0;
+
     public bool TryClaimExitNotification()
         => Interlocked.Exchange(ref _exitNotificationClaimed, 1) == 0;
 
@@ -59,26 +95,58 @@ public class GameProcessInfo
     {
         get
         {
-            try { return Process.HasExited; }
-            catch { return true; }
+            if (IsInProcessJvm) return _exit.Task.IsCompleted;
+            try { if (!Process.HasExited) return false; CompleteExit(ExitCode); return true; }
+            catch { CompleteExit(null); return true; }
         }
     }
 
     public int Pid
     {
-        get
-        {
-            try { return Process.Id; }
-            catch { return -1; }
-        }
+        get { if (IsInProcessJvm) return Environment.ProcessId; try { return Process.Id; } catch { return -1; } }
+    }
+
+    internal static GameProcessInfo CreateInProcess(string versionId, string accountLabel, string gameDir,
+        Func<IntPtr> window, Func<bool> requestClose)
+        => new(versionId, accountLabel, gameDir, window, requestClose);
+
+    private GameProcessInfo(string versionId, string accountLabel, string gameDir, Func<IntPtr> window, Func<bool> requestClose)
+    {
+        VersionId = versionId; AccountLabel = accountLabel; GameDir = gameDir;
+        _embeddedWindow = window; _requestEmbeddedClose = requestClose;
+    }
+
+    internal void AppendEmbeddedLine(string line) => AppendLine(line);
+    internal void CompleteEmbeddedExit(int? code)
+    {
+        _stdoutClosed.TrySetResult(true); _stderrClosed.TrySetResult(true);
+        CompleteExit(code);
+    }
+
+    private void CompleteExit(int? code)
+    {
+        if (Interlocked.Exchange(ref _sessionExitPublished, 1) != 0) return;
+        var exitedAt = DateTime.Now;
+        if (_process != null) { try { exitedAt = _process.ExitTime; } catch { } }
+        ExitedAt = exitedAt;
+        _exit.TrySetResult(code);
+        if (Exited is { } listeners)
+            foreach (EventHandler listener in listeners.GetInvocationList())
+                try { listener(this, EventArgs.Empty); } catch { }
     }
 
     public GameProcessInfo(Process process, string versionId, string accountLabel, string gameDir)
     {
-        Process = process;
+        ArgumentNullException.ThrowIfNull(process);
+        _process = process;
+        // Use the actual OS start time: the wrapper can be created after early JVM output.
+        // This also lets diagnostics reject files from a previous run without a wide time tolerance.
+        try { StartedAt = process.StartTime; } catch { /* Unstarted test/external handles retain the creation time. */ }
         VersionId = versionId;
         AccountLabel = accountLabel;
         GameDir = gameDir;
+        process.Exited += (_, _) => CompleteExit(ExitCode);
+        try { process.EnableRaisingEvents = true; if (process.HasExited) CompleteExit(ExitCode); } catch { }
 
         process.OutputDataReceived += (_, e) =>
         {
@@ -109,7 +177,9 @@ public class GameProcessInfo
                 OutputBuffer.Remove(0, remove);
             }
         }
-        OutputReceived?.Invoke(line);
+        if (OutputReceived is { } listeners)
+            foreach (Action<string> listener in listeners.GetInvocationList())
+                try { listener(line); } catch { }
     }
 
     /// <summary>等待重定向的 stdout/stderr 把进程退出前已经写进管道的数据尽量读完。
@@ -132,6 +202,7 @@ public class GameProcessInfo
 
     public void BeginReadOutput()
     {
+        if (IsInProcessJvm) return; // JVM stream capture is provided by its backend, not redirected host handles.
         try
         {
             Process.BeginOutputReadLine();
@@ -145,6 +216,17 @@ public class GameProcessInfo
     {
         UserRequestedClose = true;
         CloseError = null;
+        if (IsInProcessJvm)
+        {
+            try
+            {
+                if (!HasExited && _requestEmbeddedClose?.Invoke() != true)
+                    CloseError = "内嵌游戏尚无可关闭窗口，请在游戏内保存并退出；不能单独强杀宿主中的 JVM。";
+            }
+            catch (Exception ex) { CloseError = "内嵌游戏关闭请求失败：" + ex.Message; }
+            return;
+        }
+        if (Pid == Environment.ProcessId) { CloseError = "禁止把启动器宿主进程当作游戏进程关闭。"; return; }
         try
         {
             if (HasExited) return;
@@ -160,10 +242,14 @@ public class GameProcessInfo
     {
         UserRequestedClose = true;
         CloseError = null;
-        try
+        if (IsInProcessJvm)
         {
-            if (!HasExited) Process.Kill(entireProcessTree: true);
+            try { _requestEmbeddedClose?.Invoke(); } catch { }
+            CloseError = "内嵌 JVM 不能安全地单独强杀。已尝试请求游戏窗口关闭；结束启动器会一起结束游戏并可能丢失未保存数据。";
+            return;
         }
+        if (Pid == Environment.ProcessId) { CloseError = "禁止强杀启动器宿主。"; return; }
+        try { if (!HasExited) Process.Kill(entireProcessTree: true); }
         catch (Exception ex) { if (!HasExited) CloseError = ex.Message; }
     }
 
@@ -171,7 +257,7 @@ public class GameProcessInfo
     public Task<bool> CloseAsync(bool force = false) => Task.Run(() =>
     {
         if (force) ForceKill(); else Close();
-        try { if (!HasExited) Process.WaitForExit(2000); }
+        try { if (!HasExited) { if (IsInProcessJvm) _exit.Task.Wait(2000); else Process.WaitForExit(2000); } }
         catch (Exception ex) { if (!HasExited) CloseError = ex.Message; }
         if (!HasExited) CloseError ??= "进程仍在运行，可能没有结束它的权限。";
         return HasExited;

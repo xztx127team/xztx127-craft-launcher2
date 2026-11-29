@@ -29,7 +29,7 @@ public sealed class InstalledVersionMaintenanceService
     }
 
     private static ComponentsOperationLock.Lease AcquireInstanceLock(string minecraftRoot, string versionId)
-        => ComponentsOperationLock.AcquireForMaintenance(minecraftRoot, versionId);
+        => ComponentsOperationLock.AcquireForMigration(minecraftRoot, versionId);
 
     public async Task<string> ApplyAsync(string minecraftRoot, string versionId, InstalledVersionChange change,
         IProgress<ProgressInfo>? progress = null, CancellationToken ct = default, Func<Task>? ensureIdle = null,
@@ -43,6 +43,9 @@ public sealed class InstalledVersionMaintenanceService
         await Task.Run(() => ComponentProfileTransaction.Recover(minecraftRoot, versionId), ct);
         var originalProfiles = await Task.Run(() => InstalledComponentInventory.ReadProfiles(minecraftRoot, versionId), ct);
         var inventory = InstalledComponentInventory.FromProfiles(originalProfiles);
+        var installedVersion = VersionInfoResolver.Resolve(targetDirectory, versionId, null);
+        if (!string.Equals(installedVersion.McVersion, change.MinecraftVersion, StringComparison.Ordinal))
+            throw new InvalidOperationException("组件维护只能保留当前 Minecraft 版本。要升级或降级游戏，请从组件管理勾选“迁移 Minecraft 版本”并选择备份方式。");
         if (InstalledComponentInventory.NeedsCompositeConfirmation(inventory) && !change.ReplaceCompositeComponents)
             throw new InvalidOperationException("当前实例包含组合或其他组件。请先在版本与组件窗口确认将全部现有启动组件替换为所选组件。");
         void CheckDependents()
@@ -64,44 +67,10 @@ public sealed class InstalledVersionMaintenanceService
         var preserveStage = false;
         try
         {
-            using var downloader = DownloadService.CreateFromConfig(_config);
-            using var loaders = new ClientLoaderInstallService(_config);
-            progress?.Report(new ProgressInfo("校验 Minecraft 与组件版本", 0, 1, change.MinecraftVersion));
-            var manifest = await downloader.GetVersionManifestAsync(ct);
-            var entry = manifest.Versions.FirstOrDefault(item => item.Id == change.MinecraftVersion)
-                ?? throw new InvalidOperationException("官方版本清单中没有所选 Minecraft 版本，请刷新列表后重试。");
-            await ValidateChoiceAsync(loaders, change, ct);
-            // Installers never see the user's actual game root; even their profile creation,
-            // defaults, cleanup and parent version writes are confined to this staging root.
-            await downloader.InstallVersionAsync(stageRoot, entry, progress, ct);
-            var stageId = change.Loader switch
-            {
-                ServerCoreType.Vanilla => entry.Id,
-                ServerCoreType.Fabric => await loaders.InstallFabricClientAsync(stageRoot, entry.Id, change.LoaderVersion!, progress, ct),
-                ServerCoreType.LegacyFabric => await loaders.InstallLegacyFabricClientAsync(stageRoot, entry.Id, change.LoaderVersion!, progress, ct),
-                ServerCoreType.Quilt => await loaders.InstallQuiltClientAsync(stageRoot, entry.Id, change.LoaderVersion!, progress, ct),
-                ServerCoreType.Forge or ServerCoreType.NeoForge => await loaders.InstallForgeOrNeoForgeClientAsync(
-                    stageRoot, change.Loader, change.LoaderVersion!, change.JavaPath!, progress, ct),
-                ServerCoreType.OptiFine => await loaders.InstallOptiFineClientAsync(stageRoot, entry.Id,
-                    change.OptiFineIdentifier!.Split('|')[0], change.OptiFineIdentifier.Split('|')[1], change.JavaPath!, progress, ct),
-                _ => throw new InvalidOperationException("不支持该客户端组件。")
-            };
-            ct.ThrowIfCancellationRequested();
-            var installed = VersionInfoResolver.Resolve(Path.Combine(stageRoot, "versions", stageId), stageId, null);
-            if (!string.IsNullOrWhiteSpace(installed.ModLoaderVersion) && change.Loader != ServerCoreType.Vanilla &&
-                change.LoaderVersion != installed.ModLoaderVersion &&
-                !(change.Loader == ServerCoreType.Forge && change.LoaderVersion == entry.Id + "-" + installed.ModLoaderVersion))
-                throw new InvalidDataException("安装器返回的组件版本与所选版本不同，未替换原实例。请刷新列表后重试。");
-            var prepared = ComponentProfileComposer.Compose(stageRoot, stageId, versionId, entry.Id,
-                change.Loader.ToString(), change.LoaderVersion);
-            ComponentProfileCustomization.Preserve(prepared.Json, originalProfiles);
-            var preparedJson = Path.Combine(stageRoot, "prepared-profile.json");
-            await File.WriteAllTextAsync(preparedJson, prepared.Json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), ct);
-            var complete = JsonSerializer.Deserialize<VersionDetail>(prepared.Json.ToJsonString())!;
-            // Loader installers may tolerate library download failures; maintenance must not
-            // publish such a partial profile over a currently installed instance.
-            await downloader.DownloadLibrariesOnlyAsync(stageRoot, complete, progress, ct);
-            progress?.Report(new ProgressInfo("检查新组件文件", 0, 1, versionId));
+            // Reuse the migration builder's strict integrity check. Component maintenance
+            // publishes only profile/client/natives; user data and directory settings stay put.
+            var prepared = await InstanceMigrationInstaller.BuildAsync(_config, stageRoot, versionId,
+                change, originalProfiles, progress, ct);
             await Task.Run(() => PublishSharedFiles(stageRoot, minecraftRoot, ct), ct);
             if (ensureIdle != null) await ensureIdle();
             if (before != await Task.Run(() => Fingerprint(targetDirectory, versionId), ct))
@@ -117,8 +86,9 @@ public sealed class InstalledVersionMaintenanceService
             progress?.Report(new ProgressInfo("应用版本与组件修改", 0, 1, versionId));
             beforeCommit?.Invoke();
             await Task.Run(() => ComponentProfileTransaction.Commit(minecraftRoot, versionId,
-                preparedJson, prepared.ClientJar, ct, preparedNatives: Path.Combine(stageRoot, "versions", versionId, "natives")), ct);
-            progress?.Report(new ProgressInfo("版本与组件已更新", 1, 1, versionId));
+                prepared.JsonPath, prepared.ClientJar, ct, preparedNatives: prepared.NativesDirectory), ct);
+            // A notification failure after the durable commit must not imply rollback.
+            try { progress?.Report(new ProgressInfo("版本与组件已更新", 1, 1, versionId)); } catch { }
             return backup;
         }
         catch (Exception error) when (InstallerProcessLifetime.RequiresPreservedDirectory(error))
@@ -132,7 +102,7 @@ public sealed class InstalledVersionMaintenanceService
         }
     }
 
-    private static async Task ValidateChoiceAsync(ClientLoaderInstallService loaders, InstalledVersionChange change, CancellationToken ct)
+    internal static async Task ValidateChoiceAsync(ClientLoaderInstallService loaders, InstalledVersionChange change, CancellationToken ct)
     {
         if (change.Loader == ServerCoreType.Vanilla) return;
         if (string.IsNullOrWhiteSpace(change.LoaderVersion)) throw new InvalidOperationException("请选择组件版本。");

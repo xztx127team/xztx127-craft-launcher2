@@ -117,7 +117,7 @@
         <Setter Property="Foreground" Value="White"/>
         <Setter Property="CaretBrush" Value="White"/>
         <Setter Property="SelectionBrush" Value="#4B75A1"/>
-        <Setter Property="SelectionOpacity" Value="1"/>
+        <Setter Property="SelectionOpacity" Value="0.55"/>
         <Setter Property="BorderBrush" Value="{DynamicResource TouchEditorFocusBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="6,4"/>

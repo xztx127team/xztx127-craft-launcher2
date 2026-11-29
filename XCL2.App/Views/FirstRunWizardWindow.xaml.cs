@@ -34,6 +34,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
     /// 避免"用户点了 Skip/完成按钮触发 Complete() -> Close() -> 又触发 Closing"
     /// 时重复保存一次配置。</summary>
     private bool _completed;
+    private PreviewStyleEditor? _previewStyleEditor;
 
     public FirstRunWizardWindow(MainWindow owner)
     {
@@ -51,6 +52,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
         // return 掉，等真正走到下面的回填逻辑时再按需要手动设置一次。
         _suppressModeEvent = true;
         InitializeComponent();
+        OverlayViewportSizing.Observe(this, owner, ApplyResponsiveSize);
 
         OverlayClosed += (_, _) =>
         {
@@ -77,6 +79,8 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
             ?? Path.Combine(AppContext.BaseDirectory, ".minecraft");
 
         SelectComboByTag(LanguageCombo, cfg.GameLanguage);
+        _previewStyleEditor = new PreviewStyleEditor(cfg.PreviewStyle);
+        PreviewStyleHost.Content = _previewStyleEditor;
 
         // 模式选择：回填现有配置（重新打开向导时应该看到上次选的状态，而不是每次都强制回到
         // "普通模式"该 XAML 默认值）。此时仍处于 _suppressModeEvent = true 状态，
@@ -88,6 +92,46 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
 
         UpdateAccountStatusText();
         _ = DetectJavaAsync();
+    }
+
+    private void ApplyResponsiveSize(Size available)
+    {
+        Width = Math.Min(720, available.Width);
+        Height = Math.Min(560, available.Height);
+        var compact = Width < 620 || Height < 480;
+        var tiny = Height < 300;
+        WizardLayout.Margin = new Thickness(compact ? 12 : 24);
+        WizardHeading.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
+        WizardIntroduction.Visibility = Height < 420 ? Visibility.Collapsed : Visibility.Visible;
+        WizardHeading.Margin = new Thickness(0, 0, 0, compact ? 8 : 16);
+        StepIndicators.Margin = new Thickness(0, 0, 0, compact ? 8 : 16);
+        StepContentSurface.Padding = new Thickness(compact ? 12 : 24);
+        WizardFooterScroll.Margin = new Thickness(0, compact ? 8 : 16, 0, 0);
+        // Keep a real step-content viewport even at extreme app zoom. The footer itself can
+        // scroll in the smallest sizes, so translated action labels never push it offscreen.
+        WizardFooterScroll.MaxHeight = Math.Max(1, Math.Min(140, Height * .42));
+        int columns = Width < 620 ? 2 : 4;
+        for (int i = 0; i < WizardFooter.ColumnDefinitions.Count; i++)
+            WizardFooter.ColumnDefinitions[i].Width = i < columns ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        var actions = new[] { SkipBtn, OneClickBtn, BackBtn, NextBtn };
+        for (int i = 0; i < actions.Length; i++)
+        {
+            Grid.SetRow(actions[i], i / columns);
+            Grid.SetColumn(actions[i], i % columns);
+            actions[i].Margin = new Thickness(0, i >= columns ? 6 : 0, i % columns < columns - 1 ? 8 : 0, 0);
+        }
+        ArrangeField(FolderPathBox, FolderBrowseButton, Width < 520);
+        ArrangeField(OfflineNameBox, CreateOfflineButton, Width < 620);
+    }
+
+    private static void ArrangeField(TextBox field, Button action, bool stacked)
+    {
+        Grid.SetColumnSpan(field, stacked ? 2 : 1);
+        Grid.SetColumn(action, stacked ? 0 : 1);
+        Grid.SetRow(action, stacked ? 1 : 0);
+        Grid.SetColumnSpan(action, stacked ? 2 : 1);
+        action.HorizontalAlignment = stacked ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        action.Margin = stacked ? new Thickness(0, 6, 0, 0) : new Thickness(8, 0, 0, 0);
     }
 
     private static void SelectComboByTag(ComboBox combo, string tagValue)
@@ -107,8 +151,8 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
     {
         var existing = _owner.ConfigService.GetSelectedAccount();
         AccountStatusText.Text = existing == null
-            ? "当前还没有任何账户。"
-            : $"当前已有账户：{existing.DisplayLabel}，可以直接点「下一步」跳过这一步，或者创建一个新的离线账户替换它。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_83adf5e59470735a", "当前还没有任何账户。")
+            : XCL2.App.Services.Loc.F("Str_Legacy_1ad76929e4c9d32d", "当前已有账户：{0}，可以直接点「下一步」跳过这一步，或者创建一个新的离线账户替换它。", (existing.DisplayLabel));
         _accountStepDone = existing != null;
     }
 
@@ -148,7 +192,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
             {
                 _resolvedJavaPath = found;
                 _javaStepDone = true;
-                JavaStatusText.Text = $"已检测到可用的 Java：{found}\n可以直接点「下一步」继续。";
+                JavaStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_d4bd83b18fc2e6a6", "已检测到可用的 Java：{0}\n可以直接点「下一步」继续。", (found));
             }
             else
             {
@@ -168,17 +212,17 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
     private async void AutoInstallJava_Click(object sender, RoutedEventArgs e)
     {
         AutoInstallJavaBtn.IsEnabled = false;
-        JavaStatusText.Text = "Java 下载已加入右上角下载列表。";
+        JavaStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_dae34dda5257789c", "Java 下载已加入右上角下载列表。");
         try
         {
             var path = await JavaDownloadQueueService.DownloadRecommendedAsync(_javaService);
             _resolvedJavaPath = path;
             _javaStepDone = true;
-            JavaStatusText.Text = $"Java 安装完成：{path}";
+            JavaStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_ad8663a6527c1546", "Java 安装完成：{0}", (path));
         }
         catch (OperationCanceledException)
         {
-            JavaStatusText.Text = "Java 下载已取消，可以稍后重新安装。";
+            JavaStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_f8b98e1fe96d6031", "Java 下载已取消，可以稍后重新安装。");
         }
         catch (Exception ex)
         {
@@ -199,7 +243,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
         // 直接允许用户手动输入/粘贴路径，同时也提供一个基于"新建文件"曲线选择目录的兜底。
         var dialog = new XCL2.App.Services.CompatibleFolderDialog
         {
-            Title = "选择游戏文件夹",
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_bc4e0c76e3aa0139", "选择游戏文件夹"),
             InitialDirectory = Directory.Exists(FolderPathBox.Text) ? FolderPathBox.Text : AppContext.BaseDirectory
         };
 
@@ -227,7 +271,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
 
         _accountStepDone = true;
         UpdateAccountStatusText();
-        MessageBoxDialog.ShowInfo($"离线账户「{name}」创建成功，之后可以在「账户管理」页或启动游戏时选用它。", "完成");
+        MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_7435785d9ccced22", "离线账户「{0}」创建成功，之后可以在「账户管理」页或启动游戏时选用它。", (name)), XCL2.App.Services.Loc.T("Str_Common_Finish", "完成"));
     }
 
     private void GotoMicrosoftLogin_Click(object sender, RoutedEventArgs e)
@@ -250,7 +294,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
         }
         catch (AuthStepException ex)
         {
-            AccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
             return;
         }
 
@@ -289,7 +333,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
         catch (AuthStepException ex)
         {
             popup?.Dispatcher.Invoke(() => popup.Close());
-            AccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
         }
         catch (Exception ex)
         {
@@ -316,27 +360,14 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
     {
         if (!WebView2RuntimeDetector.IsAvailable())
         {
-            var choice = MessageBoxDialog.ShowConfirm(
-                "本机未检测到 WebView2 运行时，无法使用内嵌登录。\n\n" +
-                "点「是」前往下载 WebView2 运行时（安装后重启本程序即可使用内嵌登录）；\n" +
-                "点「否」改用「浏览器登录」（不需要 WebView2，效果相同）。",
-                "未检测到 WebView2 运行时");
-
-            if (choice)
+            if (MessageBoxDialog.ShowConfirm(
+                Loc.T("Str_WebView2_DownloadPrompt", "本机未检测到 WebView2 运行时。是否直接下载微软官方在线安装程序？下载后请手动安装并重启启动器；也可以取消并使用浏览器登录。"),
+                Loc.T("Str_WebView2_Missing", "未检测到 WebView2 运行时")))
             {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(WebView2RuntimeDetector.DownloadUrl) { UseShellExecute = true });
-                }
-                catch (Exception ex)
-                {
-                    ErrorPresenter.LogTechnicalDetail($"打开 WebView2 下载页失败: {ex}");
-                    AccountStatusText.Text = $"打开下载页失败，请手动访问：{WebView2RuntimeDetector.DownloadUrl}";
-                }
-            }
-            else
-            {
-                AccountStatusText.Text = Loc.T("Str_Cs_Embedded_Sign_In_Cancelled_You_Can_Use_B", "已取消内嵌登录，可以点击「浏览器登录」改用系统浏览器完成登录。");
+                var queued = WebView2RuntimeDownloadService.StartWithSavePicker();
+                AccountStatusText.Text = queued
+                    ? Loc.T("Str_WebView2_DownloadQueued", "WebView2 安装程序已加入下载管理。")
+                    : Loc.T("Str_WebView2_DownloadCanceled", "已取消下载，可使用浏览器登录。");
             }
             return;
         }
@@ -354,7 +385,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
         }
         catch (AuthStepException ex)
         {
-            AccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
             return;
         }
 
@@ -371,7 +402,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
         }
         catch (AuthStepException ex)
         {
-            AccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
             return;
         }
 
@@ -389,7 +420,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
         }
         catch (AuthStepException ex)
         {
-            AccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
         }
         catch (Exception ex)
         {
@@ -435,23 +466,21 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
 
         if (_step == 3) UpdateAccountStatusText();
         if (_step == 4) UpdateSummary();
+        StepContentScroll.ScrollToHome();
     }
 
     private void UpdateSummary()
     {
         var cfg = _owner.ConfigService.Config;
         var acc = _owner.ConfigService.GetSelectedAccount();
-        var mode = _owner.ConfigService.Config.AdvancedMode ? "高手模式" : "普通模式";
+        var mode = _owner.ConfigService.Config.AdvancedMode ? XCL2.App.Services.Loc.T("Str_Legacy_b7cd51edb88ca11d", "高手模式") : XCL2.App.Services.Loc.T("Str_Home_Toggle_NormalMode", "普通模式");
         SummaryText.Text =
-            $"使用模式：{mode}\n" +
-            $"Java：{(_javaStepDone ? (_resolvedJavaPath ?? "已就绪") : "未安装，可稍后在设置页补装")}\n" +
-            $"游戏文件夹：{FolderPathBox.Text}\n" +
-            $"语言：{(LanguageCombo.SelectedItem as ComboBoxItem)?.Content}\n" +
-            $"账户：{(acc?.DisplayLabel ?? "未设置，可稍后在账户管理页添加")}";
+            XCL2.App.Services.Loc.F("Str_Legacy_2545b48059617da1", "使用模式：{0}\nJava：{1}\n游戏文件夹：{2}\n语言：{3}\n账户：{4}", (mode), ((_javaStepDone ? (_resolvedJavaPath ?? "已就绪") : "未安装，可稍后在设置页补装")), (FolderPathBox.Text), ((LanguageCombo.SelectedItem as ComboBoxItem)?.Content), ((acc?.DisplayLabel ?? "未设置，可稍后在账户管理页添加")));
     }
 
     private void ApplyFolderAndLanguage()
     {
+        if (_previewStyleEditor != null) _owner.ConfigService.Config.PreviewStyle = _previewStyleEditor.Draft;
         var cfg = _owner.ConfigService.Config;
         var path = string.IsNullOrWhiteSpace(FolderPathBox.Text)
             ? Path.Combine(AppContext.BaseDirectory, ".minecraft")
@@ -513,7 +542,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
                 {
                     var pct = info.Total > 0 ? (double)info.Done / info.Total : 0;
                     AutoRunBar.Value = 5 + pct * 55; // Java 步骤占 5~60%
-                    AutoRunText.Text = $"正在安装 Java：{info.CurrentFile}";
+                    AutoRunText.Text = XCL2.App.Services.Loc.F("Str_Legacy_41e0b13fb8eb0d44", "正在安装 Java：{0}", (info.CurrentFile));
                 });
                 try
                 {
@@ -553,7 +582,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
 
             GoToStep(TotalSteps);
             AutoRunOverlay.Visibility = Visibility.Collapsed;
-            Complete(markCompleted: true);
+            // Let the user review the final appearance choice before completing the wizard.
         }
         finally
         {

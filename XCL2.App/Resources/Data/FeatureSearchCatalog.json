@@ -65,10 +65,19 @@
     "TargetText": "简洁模式"
   },
   {
+    "Id": "home.LanguageEntryButton",
+    "PageKey": "home",
+    "Title": "启动器界面语言",
+    "Keywords": "语言选择 离线语言包 下载语言 批量下载 从 ZIP 安装 导入语言 缓存 配置目录 lang language offline packs download install import zip",
+    "PageTitle": "主页",
+    "TargetName": "LanguageEntryButton",
+    "ResourceKey": "Str_Lang_DialogTitle"
+  },
+  {
     "Id": "home.PreviewToggle",
     "PageKey": "home",
     "Title": "新界面预览",
-    "Keywords": "将完整启动器切换为 WinUI 3 风格，所有页面继续使用现有功能 Preview Toggle 首页 磁贴 主页面 home",
+    "Keywords": "新界面 预览 实例工作区 筛选 实例库 磁贴 启动 Preview workspace instance library home",
     "PageTitle": "主页",
     "TargetName": "PreviewToggle",
     "TargetText": "新界面预览"
@@ -3428,6 +3437,15 @@
     "TargetName": "HighPerformanceModeCheck",
     "TargetText": "显示界面帧率（用于观察动画流畅度）",
     "SectionTitle": "动画与性能"
+  },
+  {
+    "Id": "settings.ManagePinnedWindowsButton",
+    "PageKey": "settings",
+    "Title": "选择要置顶的窗口",
+    "Keywords": "游戏窗口 永久置顶 强制置顶 解除置顶 F3 priority always on top pin game window",
+    "PageTitle": "设置",
+    "TargetName": "ManagePinnedWindowsButton",
+    "ResourceKey": "Str_Pin_Settings"
   },
   {
     "Id": "settings.AlwaysOnTopCheck",
@@ -8395,5 +8413,89 @@
     "PageTitle": "百宝箱",
     "TargetText": "MC 主题 3D 文字下载",
     "TabIndex": 103
+  },
+  {
+    "Id": "toolbox.tab.104",
+    "PageKey": "toolbox",
+    "Title": "截屏录屏",
+    "Keywords": "截图 截屏 录屏 屏幕录制 窗口 区域 连拍 倒计时 遮挡 高亮 标注 系统声音 麦克风 自动录制 暂停 音轨 无损 screenshot screen recorder annotation capture AAC MP4 FLAC Opus MKV",
+    "PageTitle": "百宝箱",
+    "TargetText": "截屏录屏",
+    "TabIndex": 104
+  },
+  {
+    "Id": "toolbox.tab.105",
+    "PageKey": "toolbox",
+    "Title": "窗口置顶",
+    "ResourceKey": "Str_WindowPin_Title",
+    "KeywordResourceKeys": ["Str_WindowPin_Pin", "Str_WindowPin_Force", "Str_WindowPin_Unpin", "Str_WindowPin_Game"],
+    "Keywords": "强制置顶 取消置顶 外部窗口 游戏置顶 pin unpin always on top force topmost game window",
+    "PageTitle": "百宝箱",
+    "TargetText": "窗口置顶",
+    "TabIndex": 105
+  },
+  {
+    "Id": "toolbox.tab.106",
+    "PageKey": "toolbox",
+    "Title": "NBT 文件编辑器",
+    "ResourceKey": "Str_Nbt_Title",
+    "KeywordResourceKeys": [
+      "Str_Nbt_Open",
+      "Str_Nbt_Tree"
+    ],
+    "Keywords": "Minecraft Java NBT .dat .nbt level.dat GZip zlib 标签 编辑 配置 save archive tag file editor",
+    "PageTitle": "百宝箱",
+    "TargetText": "NBT 文件编辑器",
+    "TabIndex": 106
+  },
+  {
+    "Id": "worlds.field.borderSafeZone",
+    "PageKey": "worlds",
+    "Title": "世界边界伤害缓冲距离（格）",
+    "ResourceKey": "Str_Preview_Field_borderSafeZone",
+    "Keywords": "borderSafeZone World border damage buffer (blocks) 存档 配置",
+    "PageTitle": "存档",
+    "TargetText": "世界边界伤害缓冲距离（格）",
+    "TabIndex": 0
+  },
+  {
+    "Id": "worlds.field.borderDamagePerBlock",
+    "PageKey": "worlds",
+    "Title": "超出边界后每格每秒的伤害",
+    "ResourceKey": "Str_Preview_Field_borderDamagePerBlock",
+    "Keywords": "borderDamagePerBlock Damage per block per second beyond the border 存档 配置",
+    "PageTitle": "存档",
+    "TargetText": "超出边界后每格每秒的伤害",
+    "TabIndex": 0
+  },
+  {
+    "Id": "worlds.field.player.score",
+    "PageKey": "worlds",
+    "Title": "玩家分数",
+    "ResourceKey": "Str_Preview_Field_player_score",
+    "Keywords": "player.score Player score 存档 配置",
+    "PageTitle": "存档",
+    "TargetText": "玩家分数",
+    "TabIndex": 0
+  },
+  {
+    "Id": "worlds.field.player.selectedItemSlot",
+    "PageKey": "worlds",
+    "Title": "选中的快捷栏槽位（0–8）",
+    "ResourceKey": "Str_Preview_Field_player_selectedItemSlot",
+    "Keywords": "player.selectedItemSlot Selected hotbar slot (0–8) 存档 配置",
+    "PageTitle": "存档",
+    "TargetText": "选中的快捷栏槽位（0–8）",
+    "TabIndex": 0
+  },
+  {
+    "Id": "worlds.field.player.foodExhaustion",
+    "PageKey": "worlds",
+    "Title": "玩家饥饿消耗值",
+    "ResourceKey": "Str_Preview_Field_player_foodExhaustion",
+    "Keywords": "player.foodExhaustion Player food exhaustion 存档 配置",
+    "PageTitle": "存档",
+    "TargetText": "玩家饥饿消耗值",
+    "TabIndex": 0
   }
 ]

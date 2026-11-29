@@ -18,41 +18,41 @@
             <Grid DockPanel.Dock="Top" Margin="0,0,0,14">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBlock Text="离线账户" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock Text="{DynamicResource Str_Ui_Offline_Account}" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
                 <TextBox x:Name="OfflineNameBox" Grid.Column="1" MinHeight="34" Padding="8,5" Margin="0,0,8,0"
-                         VerticalContentAlignment="Center" Text="Player" ToolTip="游戏内用户名" AutomationProperties.Name="离线账户用户名"/>
+                         VerticalContentAlignment="Center" Text="Player" ToolTip="{DynamicResource Str_Legacy_0a466b4c5be25c8c}" AutomationProperties.Name="{DynamicResource Str_Ui_Offline_Username}"/>
                 <Button Grid.Column="2" Content="{DynamicResource Str_Ui_Add_Offline_Account}" Style="{StaticResource PrimaryButton}"
                         MinHeight="34" Padding="12,5" Click="AddOffline_Click"/>
-                <TextBlock Grid.Row="1" Text="微软账户" VerticalAlignment="Center" Margin="0,10,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock Grid.Row="1" Text="{DynamicResource Str_Ui_Microsoft_Account}" VerticalAlignment="Center" Margin="0,10,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
                 <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,10,0,0">
-                    <Button Content="微软账户登录" Style="{StaticResource PrimaryButton}" MinHeight="34" Padding="14,5"
-                            ToolTip="通过系统默认浏览器登录微软账户" Click="AddMicrosoft_Click"/>
-                    <Button Content="其他方式" MinHeight="34" Padding="12,5" Margin="8,0,0,0" ToolTip="更多微软账户登录方式"
+                    <Button Content="{DynamicResource Str_Ui_Sign_In_With_Microsoft}" Style="{StaticResource PrimaryButton}" MinHeight="34" Padding="14,5"
+                            ToolTip="{DynamicResource Str_Legacy_35d5185190bed5cc}" Click="AddMicrosoft_Click"/>
+                    <Button Content="{DynamicResource Str_Legacy_b49d8fce0f0c9118}" MinHeight="34" Padding="12,5" Margin="8,0,0,0" ToolTip="{DynamicResource Str_Legacy_44b65e430aed2601}"
                             Click="AccountActions_Click">
                         <Button.ContextMenu><ContextMenu>
-                            <MenuItem Header="在启动器内登录（WebView2）" Click="AddMicrosoftEmbedded_Click"/>
+                            <MenuItem Header="{DynamicResource Str_Legacy_cb2e59dd62f02558}" Click="AddMicrosoftEmbedded_Click"/>
                         </ContextMenu></Button.ContextMenu>
                     </Button>
                 </StackPanel>
             </Grid>
 
-            <Expander DockPanel.Dock="Top" Header="第三方认证服务器登录" IsExpanded="False" Margin="0,0,0,12">
+            <Expander DockPanel.Dock="Top" Header="{DynamicResource Str_Legacy_6c4345b7b00c9913}" IsExpanded="False" Margin="0,0,0,12">
                 <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12" Margin="0,8,0,0">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource Str_Ui_Sign_In_With_A_Third_Party_Auth_Server_A}"
                                    FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" TextWrapping="Wrap"/>
                         <TextBlock Text="{DynamicResource Str_Ui_Auth_Server_Address_Api_Root}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5"/>
                         <TextBox x:Name="AuthServerRootBox" Padding="8,5" MinHeight="34" VerticalContentAlignment="Center" Margin="0,0,0,10"
-                                 AutomationProperties.Name="认证服务器 API 地址" ToolTip="{DynamicResource Str_Ui_Auth_Server_Api_Root_E_G_Https_Example_C}"/>
+                                 AutomationProperties.Name="{DynamicResource Str_Legacy_161091750fe4830d}" ToolTip="{DynamicResource Str_Ui_Auth_Server_Api_Root_E_G_Https_Example_C}"/>
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <TextBlock Text="用户名或邮箱" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,5"/>
-                            <TextBlock Grid.Column="1" Text="密码" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,5"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_fa1769fc7ff67698}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,5"/>
+                            <TextBlock Grid.Column="1" Text="{DynamicResource Str_Legacy_ae8da37f6b5558a9}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,5"/>
                             <TextBox x:Name="AuthServerUsernameBox" Grid.Row="1" MinWidth="70" Padding="8,5" MinHeight="34" VerticalContentAlignment="Center" Margin="0,0,8,0"
-                                     AutomationProperties.Name="认证服务器用户名或邮箱" ToolTip="{DynamicResource Str_Ui_Skin_Server_Email_Or_Username}"/>
+                                     AutomationProperties.Name="{DynamicResource Str_Legacy_f6f172df30bf8c0d}" ToolTip="{DynamicResource Str_Ui_Skin_Server_Email_Or_Username}"/>
                             <PasswordBox x:Name="AuthServerPasswordBox" Grid.Row="1" Grid.Column="1" MinWidth="70" Padding="8,5" MinHeight="34" Margin="0,0,8,0"
-                                         AutomationProperties.Name="认证服务器密码"/>
+                                         AutomationProperties.Name="{DynamicResource Str_Legacy_18792b4a1bffaa91}"/>
                             <Button Grid.Row="1" Grid.Column="2" Content="{DynamicResource Str_Ui_Sign_In}" Style="{StaticResource PrimaryButton}"
                                     MinHeight="34" MinWidth="70" Padding="12,5" Click="AddAuthServer_Click"/>
                         </Grid>
@@ -88,17 +88,17 @@
                             <Button Grid.Column="1" Content="{DynamicResource Str_Ui_Use}" Style="{StaticResource PrimaryButton}" Margin="0,0,6,0"
                                     VerticalAlignment="Center" Tag="{Binding}" Click="SelectAccount_Click"/>
                             <Button Grid.Column="2" Content="⋯" Padding="10,5" VerticalAlignment="Center" Tag="{Binding}"
-                                    ToolTip="账户操作" Click="AccountActions_Click">
+                                    ToolTip="{DynamicResource Str_Legacy_8dcc4cfd906dda6c}" Click="AccountActions_Click">
                                 <Button.ContextMenu>
                                     <ContextMenu DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
-                                        <MenuItem Header="3D 纸娃娃" Tag="{Binding}" Click="SkinModel_Click"/>
+                                        <MenuItem Header="{DynamicResource Str_Legacy_e0f3ba12e4bf10a8}" Tag="{Binding}" Click="SkinModel_Click"/>
                                         <MenuItem Header="{DynamicResource Str_Ui_Skin}" Tag="{Binding}" Click="Skin_Click"
                                                   Visibility="{Binding Type, Converter={StaticResource AccountTypeToOfflineVisibilityConverter}}"/>
                                         <Separator/>
-                                        <MenuItem Header="导入头像照片…" Tag="{Binding}" Click="ImportAvatarPhoto_Click"/>
-                                        <MenuItem Header="清除头像照片" Tag="{Binding}" Click="ClearAvatarPhoto_Click"/>
-                                        <MenuItem Header="复制 UUID" Tag="{Binding}" Click="CopyUuid_Click"/>
-                                        <MenuItem Header="账户页面" Tag="{Binding}" Click="OpenAccountPortal_Click"
+                                        <MenuItem Header="{DynamicResource Str_Legacy_49ffb12eff4f3ce2}" Tag="{Binding}" Click="ImportAvatarPhoto_Click"/>
+                                        <MenuItem Header="{DynamicResource Str_Legacy_6308e21bbaea3dd8}" Tag="{Binding}" Click="ClearAvatarPhoto_Click"/>
+                                        <MenuItem Header="{DynamicResource Str_Legacy_f98e28befbc1068e}" Tag="{Binding}" Click="CopyUuid_Click"/>
+                                        <MenuItem Header="{DynamicResource Str_Nav_Accounts}" Tag="{Binding}" Click="OpenAccountPortal_Click"
                                                   Visibility="{Binding Type, Converter={StaticResource AccountTypeToNonOfflineVisibilityConverter}}"/>
                                         <Separator/>
                                         <MenuItem Header="{DynamicResource Str_Common_Delete}" Tag="{Binding}" Click="RemoveAccount_Click"/>

@@ -25,8 +25,8 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       services:ScrollWheelBehavior.EnableFastWheel="True">
             <StackPanel>
-                <TextBlock Text="陶瓦联机" FontSize="26" FontWeight="Bold"/>
-                <TextBlock Text="邀请朋友，进入同一个世界。" Style="{StaticResource RoomHint}" Margin="0,5,0,18"/>
+                <TextBlock Text="{DynamicResource Str_Legacy_7bd2c732e9424b06}" FontSize="26" FontWeight="Bold"/>
+                <TextBlock Text="{DynamicResource Str_Legacy_f77acab8b400caeb}" Style="{StaticResource RoomHint}" Margin="0,5,0,18"/>
 
                 <Border Style="{StaticResource RoomCard}">
                     <StackPanel>
@@ -34,29 +34,29 @@
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="Terracotta" FontSize="18" FontWeight="SemiBold"/>
-                                <TextBlock x:Name="VersionText" Text="内置联机服务 · 0.4.2" Style="{StaticResource RoomHint}" Margin="0,3,12,0"/>
+                                <TextBlock x:Name="VersionText" Text="{DynamicResource Str_Legacy_65b7cc2b273a3810}" Style="{StaticResource RoomHint}" Margin="0,3,12,0"/>
                             </StackPanel>
                             <Border Grid.Column="1" Background="{DynamicResource PanelBrush}" CornerRadius="16" Padding="12,6" VerticalAlignment="Top">
-                                <TextBlock x:Name="ServiceStatusText" Text="尚未启动" FontSize="12" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="ServiceStatusText" Text="{DynamicResource Str_Legacy_2f4df5f644754fd3}" FontSize="12" FontWeight="SemiBold"/>
                             </Border>
                         </Grid>
                         <TextBlock x:Name="ExecutableStatusText" Style="{StaticResource RoomHint}" Margin="0,0,0,12"/>
                         <WrapPanel>
-                            <Button x:Name="StartServiceButton" Content="启动联机" Style="{StaticResource PrimaryButton}" Padding="18,9" Margin="0,0,8,8" Click="StartService_Click"/>
-                            <Button x:Name="RefreshStateButton" Content="刷新状态" Style="{StaticResource RoomAction}" Click="RefreshState_Click" IsEnabled="False"/>
-                            <Button x:Name="OpenProgramButton" Content="打开程序" Style="{StaticResource RoomAction}" Click="OpenProgram_Click" ToolTip="单独运行陶瓦官方程序"/>
-                            <Button x:Name="CancelOperationButton" Content="取消等待" Style="{StaticResource RoomAction}" Click="CancelOperation_Click" Visibility="Collapsed"/>
-                            <Button x:Name="ExecutableOptionsButton" Content="程序选项 ▾" Style="{StaticResource RoomAction}" Click="ExecutableOptions_Click">
+                            <Button x:Name="StartServiceButton" Content="{DynamicResource Str_Legacy_32504f6eb896de9e}" Style="{StaticResource PrimaryButton}" Padding="18,9" Margin="0,0,8,8" Click="StartService_Click"/>
+                            <Button x:Name="RefreshStateButton" Content="{DynamicResource Str_Legacy_769309d9a68021a9}" Style="{StaticResource RoomAction}" Click="RefreshState_Click" IsEnabled="False"/>
+                            <Button x:Name="OpenProgramButton" Content="{DynamicResource Str_Legacy_c1c217c98ab5d5b1}" Style="{StaticResource RoomAction}" Click="OpenProgram_Click" ToolTip="{DynamicResource Str_Legacy_5e9a8be39a601dcd}"/>
+                            <Button x:Name="CancelOperationButton" Content="{DynamicResource Str_Legacy_2e360262f3f2826f}" Style="{StaticResource RoomAction}" Click="CancelOperation_Click" Visibility="Collapsed"/>
+                            <Button x:Name="ExecutableOptionsButton" Content="{DynamicResource Str_Legacy_4d487629966f027d}" Style="{StaticResource RoomAction}" Click="ExecutableOptions_Click">
                                 <Button.ContextMenu>
                                     <ContextMenu>
-                                        <MenuItem Header="选择其他版本…" Click="BrowseExecutable_Click"/>
-                                        <MenuItem Header="恢复内置版本" Click="ResetExecutable_Click"/>
+                                        <MenuItem Header="{DynamicResource Str_Ui_Use_Another_Version}" Click="BrowseExecutable_Click"/>
+                                        <MenuItem Header="{DynamicResource Str_Ui_Restore_Bundled_Version}" Click="ResetExecutable_Click"/>
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>
                         </WrapPanel>
                         <Border x:Name="NoticeBorder" Background="{DynamicResource PanelBrush}" CornerRadius="8" Padding="12" Margin="0,4,0,0">
-                            <TextBlock x:Name="NoticeText" Text="先启动联机，再创建房间或输入朋友分享的房间码。" Style="{StaticResource RoomHint}"/>
+                            <TextBlock x:Name="NoticeText" Text="{DynamicResource Str_Legacy_fd9705bc7cbca810}" Style="{StaticResource RoomHint}"/>
                         </Border>
                     </StackPanel>
                 </Border>
@@ -65,25 +65,25 @@
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                     <Border Style="{StaticResource RoomCard}">
                         <StackPanel>
-                            <TextBlock Text="创建房间" FontSize="17" FontWeight="SemiBold"/>
-                            <TextBlock Text="先启动游戏并在暂停菜单选择“对局域网开放”，陶瓦会自动找到你的世界。" Style="{StaticResource RoomHint}" Margin="0,7,0,14"/>
-                            <TextBlock Text="自定义房间码（可选）" FontSize="12" Margin="0,0,0,6"/>
-                            <TextBox x:Name="CreateCodeBox" MaxLength="4096" Padding="10,8" MinHeight="36" ToolTip="留空由陶瓦生成；也可填入兼容的陶瓦房间码"/>
-                            <TextBlock Text="留空即可自动生成新的房间码。" Style="{StaticResource RoomHint}" Margin="0,6,0,14"/>
-                            <Button x:Name="CreateRoomButton" Content="创建并扫描世界" Style="{StaticResource PrimaryButton}" Padding="14,9" HorizontalAlignment="Left" Click="CreateRoom_Click"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_fafc88f1469d69d1}" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_5ca1ae4af43de00e}" Style="{StaticResource RoomHint}" Margin="0,7,0,14"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_bcee15ceb463f435}" FontSize="12" Margin="0,0,0,6"/>
+                            <TextBox x:Name="CreateCodeBox" MaxLength="4096" Padding="10,8" MinHeight="36" ToolTip="{DynamicResource Str_Legacy_250cfffa92918210}"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_f79b23e5fbba4576}" Style="{StaticResource RoomHint}" Margin="0,6,0,14"/>
+                            <Button x:Name="CreateRoomButton" Content="{DynamicResource Str_Legacy_f13d83125f99f867}" Style="{StaticResource PrimaryButton}" Padding="14,9" HorizontalAlignment="Left" Click="CreateRoom_Click"/>
                         </StackPanel>
                     </Border>
                     <Border Grid.Column="2" Style="{StaticResource RoomCard}">
                         <StackPanel>
-                            <TextBlock Text="加入朋友" FontSize="17" FontWeight="SemiBold"/>
-                            <TextBlock Text="让房主把房间码发给你，连接成功后返回游戏的多人游戏列表。" Style="{StaticResource RoomHint}" Margin="0,7,0,14"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_488fbad231a4fbf1}" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_4d11a39cf6db0a18}" Style="{StaticResource RoomHint}" Margin="0,7,0,14"/>
                             <DockPanel Margin="0,0,0,6">
-                                <Button DockPanel.Dock="Right" Content="粘贴" Padding="8,2" HorizontalAlignment="Right" Click="PasteRoomCode_Click"/>
-                                <TextBlock Text="房间码" FontSize="12" VerticalAlignment="Center"/>
+                                <Button DockPanel.Dock="Right" Content="{DynamicResource Str_Legacy_ced4a09aa9b719cd}" Padding="8,2" HorizontalAlignment="Right" Click="PasteRoomCode_Click"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_e863f3e113695502}" FontSize="12" VerticalAlignment="Center"/>
                             </DockPanel>
                             <TextBox x:Name="JoinCodeBox" MaxLength="4096" Padding="10,8" MinHeight="36" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="110"/>
-                            <TextBlock Text="游戏版本、模组与加载器需要和房主保持兼容。" Style="{StaticResource RoomHint}" Margin="0,6,0,14"/>
-                            <Button x:Name="JoinRoomButton" Content="加入房间" Style="{StaticResource PrimaryButton}" Padding="14,9" HorizontalAlignment="Left" Click="JoinRoom_Click"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_427f8d4fb9740333}" Style="{StaticResource RoomHint}" Margin="0,6,0,14"/>
+                            <Button x:Name="JoinRoomButton" Content="{DynamicResource Str_Legacy_dd84043656fc83cb}" Style="{StaticResource PrimaryButton}" Padding="14,9" HorizontalAlignment="Left" Click="JoinRoom_Click"/>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -93,29 +93,29 @@
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock x:Name="RoomStateTitle" Text="联机状态" FontSize="18" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="RoomStateTitle" Text="{DynamicResource Str_Legacy_b9312646d657945a}" FontSize="18" FontWeight="SemiBold"/>
                                 <TextBlock x:Name="RoomStateDescription" Style="{StaticResource RoomHint}" Margin="0,6,12,0"/>
                             </StackPanel>
-                            <Button x:Name="LeaveRoomButton" Grid.Column="1" Content="断开联机" Style="{StaticResource RoomAction}" VerticalAlignment="Top" Click="LeaveRoom_Click"/>
+                            <Button x:Name="LeaveRoomButton" Grid.Column="1" Content="{DynamicResource Str_Legacy_1d9de6122f323856}" Style="{StaticResource RoomAction}" VerticalAlignment="Top" Click="LeaveRoom_Click"/>
                         </Grid>
                         <StackPanel x:Name="ShareCodePanel" Margin="0,16,0,0" Visibility="Collapsed">
-                            <TextBlock Text="房间码" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_e863f3e113695502}" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
                             <TextBox x:Name="ShareCodeBox" IsReadOnly="True" Padding="10" TextWrapping="Wrap" MinHeight="40" MaxHeight="100" VerticalScrollBarVisibility="Auto"/>
                             <WrapPanel Margin="0,10,0,0">
-                                <Button Content="复制房间码" Style="{StaticResource RoomAction}" Click="CopyRoomCode_Click"/>
-                                <Button Content="复制邀请信息" Style="{StaticResource RoomAction}" Click="CopyInvitation_Click"/>
+                                <Button Content="{DynamicResource Str_Legacy_fc5406823faea65a}" Style="{StaticResource RoomAction}" Click="CopyRoomCode_Click"/>
+                                <Button Content="{DynamicResource Str_Legacy_ac009451dae6bebc}" Style="{StaticResource RoomAction}" Click="CopyInvitation_Click"/>
                             </WrapPanel>
                         </StackPanel>
                         <StackPanel x:Name="ConnectAddressPanel" Margin="0,14,0,0" Visibility="Collapsed">
-                            <TextBlock Text="游戏连接地址" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_d1a39fea5d5834a4}" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
                             <DockPanel>
-                                <Button DockPanel.Dock="Right" Content="复制地址" Padding="12,8" Margin="8,0,0,0" Click="CopyAddress_Click"/>
+                                <Button DockPanel.Dock="Right" Content="{DynamicResource Str_Legacy_aaebbf382105d24c}" Padding="12,8" Margin="8,0,0,0" Click="CopyAddress_Click"/>
                                 <TextBox x:Name="ConnectAddressBox" IsReadOnly="True" Padding="10,8"/>
                             </DockPanel>
                         </StackPanel>
                         <TextBlock x:Name="LastUpdatedText" Style="{StaticResource RoomHint}" Margin="0,12,0,0"/>
                         <StackPanel x:Name="MembersSection" Margin="0,18,0,0" Visibility="Collapsed">
-                            <TextBlock x:Name="MembersTitle" Text="房间成员" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="MembersTitle" Text="{DynamicResource Str_Legacy_0d704433b441555a}" FontWeight="SemiBold" FontSize="14" Margin="0,0,0,8"/>
                             <ItemsControl x:Name="MembersList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -138,30 +138,30 @@
 
                 <Border Style="{StaticResource RoomCard}" Margin="0,16,0,0">
                     <StackPanel>
-                        <Expander Header="高级设置" FontSize="14">
+                        <Expander Header="{DynamicResource Str_Legacy_c66d1d761c9b248a}" FontSize="14">
                             <StackPanel Margin="0,14,0,0">
-                                <TextBlock Text="玩家显示名称（可选）" FontSize="12" Margin="0,0,0,6"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_d58c7353eddc7c31}" FontSize="12" Margin="0,0,0,6"/>
                                 <TextBox x:Name="PlayerNameBox" Padding="10,8" MaxLength="128" LostFocus="AdvancedOptions_LostFocus"/>
-                                <TextBlock Text="留空使用陶瓦默认匿名名称。修改后在下一次创建或加入时生效。" Style="{StaticResource RoomHint}" Margin="0,6,0,14"/>
-                                <TextBlock Text="附加公共节点（每行一个）" FontSize="12" Margin="0,0,0,6"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_5188f98422ff1b5c}" Style="{StaticResource RoomHint}" Margin="0,6,0,14"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_a998ea69b1ed884a}" FontSize="12" Margin="0,0,0,6"/>
                                 <TextBox x:Name="PublicNodesBox" LostFocus="AdvancedOptions_LostFocus" Padding="10" AcceptsReturn="True" MinHeight="88" MaxHeight="180" MaxLength="16384" VerticalScrollBarVisibility="Auto" FontFamily="Consolas"/>
-                                <TextBlock Text="留空使用陶瓦默认节点；填写的节点将追加到默认列表。仅填写兼容的 EasyTier 地址，下次创建或加入时生效。" Style="{StaticResource RoomHint}" Margin="0,6,0,10"/>
-                                <Button Content="恢复默认节点" Style="{StaticResource RoomAction}" HorizontalAlignment="Left" Click="ResetPublicNodes_Click"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_2117ffc9aa336bd5}" Style="{StaticResource RoomHint}" Margin="0,6,0,10"/>
+                                <Button Content="{DynamicResource Str_Legacy_06b18783ac4df724}" Style="{StaticResource RoomAction}" HorizontalAlignment="Left" Click="ResetPublicNodes_Click"/>
                             </StackPanel>
                         </Expander>
                         <Border Height="1" Background="{DynamicResource BorderBrush2}" Margin="0,16"/>
-                        <Expander x:Name="LogPanel" Header="联机日志" FontSize="14">
+                        <Expander x:Name="LogPanel" Header="{DynamicResource Str_Legacy_b8b7aea84e5b3367}" FontSize="14">
                             <StackPanel Margin="0,12,0,0">
                                 <WrapPanel>
-                                    <Button x:Name="ReadLogButton" Content="读取最新日志" Style="{StaticResource RoomAction}" IsEnabled="False" Click="ReadLog_Click"/>
-                                    <Button Content="复制当前日志" Style="{StaticResource RoomAction}" Click="CopyLog_Click"/>
+                                    <Button x:Name="ReadLogButton" Content="{DynamicResource Str_Legacy_009f0ec40acf8ec4}" Style="{StaticResource RoomAction}" IsEnabled="False" Click="ReadLog_Click"/>
+                                    <Button Content="{DynamicResource Str_Legacy_9f15e6c03d1491b0}" Style="{StaticResource RoomAction}" Click="CopyLog_Click"/>
                                 </WrapPanel>
                                 <TextBox x:Name="LogTextBox" Height="230" Padding="10" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
                             </StackPanel>
                         </Expander>
                     </StackPanel>
                 </Border>
-                <TextBlock Text="Terracotta 0.4.2 · © burningtnt 与贡献者 · AGPL-3.0-or-later（含上游分发与 IPC 例外）" Style="{StaticResource RoomHint}" Margin="2,16,0,4"/>
+                <TextBlock Text="{DynamicResource Str_Legacy_d7c69b74d628afa6}" Style="{StaticResource RoomHint}" Margin="2,16,0,4"/>
             </StackPanel>
         </ScrollViewer>
     </Border>

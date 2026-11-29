@@ -5,8 +5,8 @@
     <Grid>
         <Button x:Name="SearchEntry" Click="SearchEntry_Click" Padding="12,6" Height="36" MinHeight="0"
                 FontSize="13" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
-                ToolTip="搜索功能（Ctrl+K 或 Ctrl+F）"
-                AutomationProperties.Name="打开功能搜索">
+                ToolTip="{DynamicResource Str_Legacy_01c7d6da2dbaed36}"
+                AutomationProperties.Name="{DynamicResource Str_Legacy_2e3d505995c74106}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -17,7 +17,7 @@
                       Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.8"
                       StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       Data="M 11,6 A 5,5 0 1 1 1,6 A 5,5 0 1 1 11,6 M 10,10 L 15,15"/>
-                <TextBlock x:Name="SearchEntryText" Grid.Column="1" Text="搜索功能" TextTrimming="CharacterEllipsis"
+                <TextBlock x:Name="SearchEntryText" Grid.Column="1" Text="{DynamicResource Str_Legacy_9a2e4daf9a5c0bc1}" TextTrimming="CharacterEllipsis"
                            TextWrapping="NoWrap" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="2" Text="Ctrl+K" FontSize="10" Margin="12,0,0,0"
                            Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
@@ -26,18 +26,6 @@
         <Border x:Name="LayoutEditFrame" Visibility="Collapsed" IsHitTestVisible="False"
                 VerticalAlignment="Top" Height="{Binding ElementName=SearchEntry, Path=ActualHeight}"
                 BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2" CornerRadius="6"/>
-        <Border x:Name="EmptyClickHint" Visibility="Collapsed" VerticalAlignment="Top" Margin="0,42,0,0" Padding="14"
-                CornerRadius="10" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="1"
-                Effect="{StaticResource GlowEffect}">
-            <StackPanel>
-                <TextBlock Text="如果需要将悬浮窗关闭或者移至正上方，请转到设置" TextWrapping="Wrap" FontSize="13"
-                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="我知道了" Padding="14,6" Margin="0,0,8,0" Click="HintDismiss_Click"/>
-                    <Button Content="转到设置" Padding="14,6" Style="{StaticResource PrimaryButton}" Click="HintSettings_Click"/>
-                </StackPanel>
-            </StackPanel>
-        </Border>
         <Popup x:Name="SearchPopup" PlacementTarget="{Binding ElementName=SearchEntry}" Placement="Bottom"
                StaysOpen="False" AllowsTransparency="True" VerticalOffset="6" Closed="SearchPopup_Closed">
             <Border x:Name="FloatingSearchCard" Width="520" Padding="12" CornerRadius="8"
@@ -56,19 +44,19 @@
                                  AcceptsReturn="False" AcceptsTab="False" TextWrapping="NoWrap"
                                  VerticalContentAlignment="Center" VerticalScrollBarVisibility="Disabled"
                                  HorizontalScrollBarVisibility="Hidden" MaxLength="200" TextChanged="QueryBox_TextChanged"
-                                 ToolTip="输入功能名称；↑↓ 选择，Enter 定位，Esc 关闭"
-                                 AutomationProperties.Name="功能搜索关键词"/>
+                                 ToolTip="{DynamicResource Str_Legacy_1151ebc7428f148e}"
+                                 AutomationProperties.Name="{DynamicResource Str_Legacy_1075d111de3313e3}"/>
                         <Button Grid.Column="1" Content="×" Width="36" Height="36" MinHeight="0" Padding="0"
                                 Margin="8,0,0,0" Click="Close_Click"
-                                ToolTip="关闭搜索（Esc）" AutomationProperties.Name="关闭搜索"/>
+                                ToolTip="{DynamicResource Str_Legacy_d40b0dc18563f120}" AutomationProperties.Name="{DynamicResource Str_Legacy_8ac6e783969de5c4}"/>
                     </Grid>
                     <Grid Grid.Row="1" Margin="0,8,0,8">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <ComboBox x:Name="ScopeCombo" Width="156" Height="32" MinHeight="0" FontSize="12"
-                                  SelectionChanged="ScopeCombo_SelectionChanged" ToolTip="选择搜索当前主页面或全部页面"
-                                  AutomationProperties.Name="功能搜索范围">
-                            <ComboBoxItem Content="当前主页面"/>
-                            <ComboBoxItem Content="搜索全部"/>
+                                  SelectionChanged="ScopeCombo_SelectionChanged" ToolTip="{DynamicResource Str_Legacy_b310f048a629a22a}"
+                                  AutomationProperties.Name="{DynamicResource Str_Legacy_f18f2798e2988da7}">
+                            <ComboBoxItem Content="{DynamicResource Str_Legacy_b6392721dc23b515}"/>
+                            <ComboBoxItem Content="{DynamicResource Str_Legacy_67e29017c4778944}"/>
                         </ComboBox>
                         <TextBlock x:Name="ResultCount" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"
                                    Margin="10,0,0,0" FontSize="11" TextWrapping="NoWrap"
@@ -79,7 +67,7 @@
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                                  SelectionChanged="ResultList_SelectionChanged" PreviewMouseLeftButtonUp="ResultList_MouseLeftButtonUp"
-                                 AutomationProperties.Name="功能搜索结果">
+                                 AutomationProperties.Name="{DynamicResource Str_Legacy_cbf7b042e5ebe7fb}">
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -92,15 +80,17 @@
                                                 <Border x:Name="ResultCard" Background="{DynamicResource SideBrush}" CornerRadius="6"
                                                         BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="1"
                                                         Padding="{TemplateBinding Padding}">
-                                                    <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                                                    <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="ResultCard" Property="Background" Value="{DynamicResource GlowSoftBrush}"/>
+                                                        <Setter TargetName="ResultCard" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource HoverForegroundBrush}"/>
                                                         <Setter TargetName="ResultCard" Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}"/>
                                                     </Trigger>
                                                     <Trigger Property="IsSelected" Value="True">
-                                                        <Setter TargetName="ResultCard" Property="Background" Value="{DynamicResource GlowSoftBrush}"/>
+                                                        <Setter TargetName="ResultCard" Property="Background" Value="{DynamicResource SelectionBackgroundBrush}"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}"/>
                                                         <Setter TargetName="ResultCard" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
@@ -112,17 +102,21 @@
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel>
-                                        <TextBlock services:SearchMatchText.Text="{Binding Title}" services:SearchMatchText.Query="{Binding Tag.Text, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                        <TextBlock Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" services:SearchMatchText.Text="{Binding Title}" services:SearchMatchText.Query="{Binding Tag.Text, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                    services:SearchMatchText.Enabled="{Binding Tag.Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" FontSize="13" TextWrapping="Wrap"/>
-                                        <TextBlock Text="{Binding DisplayPath}" FontSize="11" Margin="0,3,0,0"
-                                                   Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Text="{Binding DisplayPath}" FontSize="11" Margin="0,3,0,0"
+                                                   TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-                        <TextBlock x:Name="NoResultsText" Text="没有匹配的功能，试试更短的词或“搜索全部”。"
-                                   Visibility="Collapsed" TextWrapping="Wrap" Margin="2,8,2,4" FontSize="12"
-                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <StackPanel>
+                            <TextBlock x:Name="NoResultsText" Text="{DynamicResource Str_Legacy_1d3e2b1dd72bd3a6}"
+                                       Visibility="Collapsed" TextWrapping="Wrap" Margin="2,8,2,4" FontSize="12"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <Button x:Name="SearchAllButton" HorizontalAlignment="Left" Margin="2,4,0,0" Padding="12,5"
+                                    Content="{DynamicResource Str_Legacy_67e29017c4778944}" Visibility="Collapsed" Click="SearchAllButton_Click"/>
+                        </StackPanel>
                     </Grid>
                     <TextBlock x:Name="SearchStatus" Grid.Row="3" Visibility="Collapsed" TextWrapping="Wrap" FontSize="11"
                                Margin="0,8,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>

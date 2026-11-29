@@ -32,8 +32,26 @@ public partial class AiAssistantPanel
                 EffectiveWorkMode = AiWorkMode.Plan;
         }
         public TaskCompletionSource<bool> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public DateTime StartedUtc { get; } = DateTime.UtcNow;
+        public System.Diagnostics.Stopwatch Clock { get; } = System.Diagnostics.Stopwatch.StartNew();
         public bool Completed { get; set; }
+        public Task? RequestTask { get; set; }
+        public AiRunSilenceHints SilenceHints { get; } = new();
+        public AiRunSilenceTracker SilenceTracker { get; } = new();
+        public long LastHintRotationMilliseconds { get; set; } = -1;
+        private readonly Dictionary<string, AiActivityStatus> _activityStatuses = new(StringComparer.Ordinal);
+
+        /// <summary>Only new, directly displayed answer characters reset the quiet timer.
+        /// Reasoning, tool state and repeated stream snapshots do not count as reply text.</summary>
+        public void ObserveVisibleAnswer(string text)
+            => SilenceTracker.Observe(text, Clock.ElapsedMilliseconds);
+
+        public void ObserveActivity(AiAssistantActivity activity)
+            => _activityStatuses[activity.Id] = activity.Status;
+
+        public bool WaitingForUser => Question?.IsAsking == true || Elevation?.IsPending == true
+            || _activityStatuses.Values.Any(status => status == AiActivityStatus.Pending);
+        public bool HasLiveRequest => !Completed && !Cancellation.IsCancellationRequested
+            && Clock.IsRunning && RequestTask is { IsCompleted: false };
         public string RouteStatus { get; set; } = "正在生成…";
         public string? FailureText { get; set; }
         public AiQuestionCard? Question { get; set; }
@@ -59,7 +77,7 @@ public partial class AiAssistantPanel
         var session = run.Session;
         var last = session.Messages.LastOrDefault();
         if (last?.Role != AiMessageRole.Assistant || ReferenceEquals(last, previousAssistant))
-            session.Messages.Add(new AiChatMessage { Role = AiMessageRole.Assistant, Content = run.FailureText ?? "请求失败。" });
+            session.Messages.Add(new AiChatMessage { Role = AiMessageRole.Assistant, Content = run.FailureText ?? XCL2.App.Services.Loc.T("Str_Legacy_ed62c2e9d69e2408", "请求失败。") });
         try
         {
             service.SaveSession(session);
@@ -80,13 +98,14 @@ public partial class AiAssistantPanel
     {
         if (_service == null) return;
         try { SwitchToSession(_service.CreateNewSession()); }
-        catch (Exception ex) { ToastService.ShowWarning("新建会话失败：" + ex.Message); }
+        catch (Exception ex) { ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_d82dd4e4669e35cc", "新建会话失败：{0}", (ex.Message))); }
     }
 
     /// <summary>Restore the live object for a running session, including its stream, question and stop button.</summary>
     private void SwitchToSession(AiChatSession session)
     {
         if (_session.Id == session.Id) return;
+        RememberReadingPosition();
         _sessionDrafts[_session.Id] = InputTextBox.Text;
         _sessionWorkModes[_session.Id] = CurrentRun?.WorkMode ?? _config.WorkMode;
         SaveAttachmentDraft(_session.Id);
@@ -107,7 +126,7 @@ public partial class AiAssistantPanel
         RouteStatusText.Text = run?.RouteStatus ?? "";
         RefreshHistory();
         UpdateRoutingText();
-        ScrollToBottom();
+        RestoreReadingPosition();
         if (InputArea.IsEnabled) InputTextBox.Focus();
     }
 
@@ -140,7 +159,7 @@ public partial class AiAssistantPanel
         {
             if (run.Completed || run.Cancellation.IsCancellationRequested) return;
             card.AllowStopping = false;
-            run.RouteStatus = "正在停止生成…";
+            run.RouteStatus = XCL2.App.Services.Loc.T("Str_Legacy_742ff8ce66e9e08c", "正在停止生成…");
             if (IsCurrentRun(run))
             {
                 RouteStatusText.Text = run.RouteStatus;
@@ -154,10 +173,10 @@ public partial class AiAssistantPanel
         {
             var answer = card.AskAsync(set, ct);
             using var notice = AiAttentionService.Track(() => AiInteractionWindow,
-                () => IsLoaded && IsVisible && IsCurrentRun(run), "AI 助手正在询问",
+                () => IsLoaded && IsVisible && IsCurrentRun(run), XCL2.App.Services.Loc.T("Str_Legacy_920e59de30225069", "AI 助手正在询问"),
                 string.Join("\n", set.Questions.Select(q => q.Text)), () => ActivateAiInteraction(run));
             RefreshSessionQuestionVisibility();
-            if (IsCurrentRun(run)) ScrollToBottom();
+            if (IsCurrentRun(run)) FollowLatest();
             else RefreshHistory();
             return await answer;
         }

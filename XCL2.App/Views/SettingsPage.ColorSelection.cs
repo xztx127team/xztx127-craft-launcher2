@@ -8,12 +8,27 @@ namespace XCL2.App.Views;
 
 public partial class SettingsPage
 {
+    private void AccentSpectrum_ColorChanged(object? sender, EventArgs e)
+    {
+        if (_suppressAccentPickerSync || AccentSpectrum == null) return;
+        SetAccentPickerColor(AccentSpectrum.SelectedColor);
+    }
+
+    private void AccentSpectrum_ColorCommitted(object? sender, EventArgs e)
+    {
+        if (_suppressDirtyTracking || _suppressAccentPickerSync || AccentSpectrum == null) return;
+        CommitCustomAccent(AccentSpectrum.SelectedColor);
+    }
+
     // 只遍历真正的逻辑设置控件，不包含模板临时生成的输入框/滚动条/列表行。
     // 下拉打开、收起、主题重套和滚动虚拟化不会增删指纹中的“设置”。
     private static IEnumerable<T> FindSettingsControls<T>(DependencyObject root) where T : DependencyObject
     {
         foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
         {
+            // This editor owns an explicit save action and must not enter the page-wide
+            // dirty fingerprint merely because its expandable section was opened.
+            if (child is PreviewStyleEditor or ExperimentalKeySettingsPanel or GlobalInstanceDefaultsEditor or GameProcessModeSettingsPanel or ColorSpectrumPicker) continue;
             if (child is T match) yield return match;
             foreach (var descendant in FindSettingsControls<T>(child)) yield return descendant;
         }
@@ -54,9 +69,9 @@ public partial class SettingsPage
         if (changed && showReplacement && ParseRotationMode(UiSkinRotationModeCombo) == AppearanceRotationMode.Fixed)
         {
             var previous = string.Equals(_committedUiSkin, ThemeService.SkinCustom, StringComparison.Ordinal)
-                ? $"自定义颜色（{_committedCustomAccentColor ?? "#4C9AFF"}）"
+                ? Loc.T("Str_Legacy_3f1c3d7b34784a6c", "自定义颜色") + $" ({_committedCustomAccentColor ?? "#4C9AFF"})"
                 : ThemeService.GetDisplayName(_committedUiSkin);
-            ToastService.Show($"之前已经选择了一个颜色，将自动取消上一个颜色。你上一个颜色是：{previous}。",
+            ToastService.Show(XCL2.App.Services.Loc.F("Str_Legacy_3242d099031d5adc", "之前已经选择了一个颜色，将自动取消上一个颜色。你上一个颜色是：{0}。", (previous)),
                 ToastService.ToastKind.Info, 6);
         }
         _committedUiSkin = skin;
@@ -69,13 +84,14 @@ public partial class SettingsPage
             _pendingSkinCandidates = skin == ThemeService.SkinCustom ? new() : new() { skin };
             RunWithoutDirtyTracking(RefreshSkinCandidateUi);
         }
+        if (!changed) return;
         if (accent.HasValue) ThemeService.ApplyCustomAccent(accent.Value);
         else
         {
             var cfg = _owner.ConfigService.Config;
             ThemeService.ApplyForCurrentState(cfg.GuestModeEnabled, skin, cfg.IsDarkMode, _committedCustomAccentColor);
         }
-        if (changed && !UiSkinCombo.IsDropDownOpen) OnSettingsEdited();
+        if (!UiSkinCombo.IsDropDownOpen) OnSettingsEdited();
     }
 
     private void CommitCustomAccent(Color color, bool showSuccess = false)
@@ -90,7 +106,7 @@ public partial class SettingsPage
         });
         UpdateCustomThemePanelVisibility();
         CommitThemeChoice(ThemeService.SkinCustom, color);
-        if (showSuccess) ToastService.ShowSuccess("已预览自定义主题颜色，保存设置后会持久生效");
+        if (showSuccess) ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_7f1cf96ef476a4f7", "已预览自定义主题颜色，保存设置后会持久生效"));
     }
 
     private void CommitPendingAccentInput()

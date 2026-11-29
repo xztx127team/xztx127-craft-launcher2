@@ -18,16 +18,12 @@ internal sealed partial class PluginHostBridge
     internal PluginInstanceDirectories CopyInstanceDirectories(IndexedInstance instance)
     {
         var detail = instance.Details;
-        return new(detail.Instance.Id, detail.InstanceDirectory, detail.GameDirectory, Path.Combine(detail.GameDirectory, "mods"),
-            Path.Combine(ManagedResourceDirectory(instance), "resourcepacks"), Path.Combine(ManagedResourceDirectory(instance), "shaderpacks"), Path.Combine(detail.GameDirectory, "saves"));
+        var layout = InstanceDirectoryLayout.Resolve(_config.Config, instance.Root, instance.VersionId);
+        return new(detail.Instance.Id, detail.InstanceDirectory, layout.GameDirectory, layout.DirectoryFor("mods"),
+            layout.DirectoryFor("resourcepacks"), layout.DirectoryFor("shaderpacks"), layout.DirectoryFor("saves"));
     }
-    internal string ManagedResourceDirectory(IndexedInstance instance)
-    {
-        var cfg = _config.Config;
-        var isolated = cfg.VersionResourcePackIsolationOverrides.TryGetValue(instance.VersionId, out var value)
-            ? value : cfg.IsolateResourcePacksByDefault;
-        return isolated ? instance.Details.InstanceDirectory : instance.Root;
-    }
+    internal string ManagedCategoryDirectory(IndexedInstance instance, string category)
+        => InstanceDirectoryPaths.ForCategory(_config.Config, instance.Root, instance.VersionId, category);
     internal void EnsureNoRunningGame()
     {
         if (_owner.PluginLaunchInProgress || _gameHooks.Keys.Any(p => { try { return !p.HasExited; } catch { return false; } }))
@@ -66,13 +62,12 @@ internal sealed partial class PluginHostBridge
     }
     internal bool SetInstanceIsolation(IndexedInstance instance, bool? isolated)
     {
-        EnsureInstanceWritable(instance); EnsureUniqueInstanceSettings(instance); _owner.EnsurePluginSettingsWritable();
+        EnsureInstanceWritable(instance); _owner.EnsurePluginSettingsWritable();
         var settings = InstanceConfigService.TryLoad(instance.Details.InstanceDirectory) ?? new InstanceSettings();
         settings.IsolateVersion = isolated;
+        settings.FollowGlobalIsolationDefault = !isolated.HasValue;
         PluginManagedPaths.RequireNoLinks(instance.Root, InstanceConfigService.GetSettingsPath(instance.Details.InstanceDirectory));
         InstanceConfigService.Save(instance.Details.InstanceDirectory, settings);
-        if (isolated.HasValue) _config.Config.VersionIsolationOverrides[instance.VersionId] = isolated.Value;
-        else _config.Config.VersionIsolationOverrides.Remove(instance.VersionId);
         _config.Save(); return isolated ?? _config.Config.IsolateVersionsByDefault;
     }
     internal ImmutableArray<PluginJavaRuntime> CopyManagedJavas() => _config.Config.InstalledJavas.OrderBy(j => j.Priority)
@@ -110,7 +105,7 @@ internal sealed partial class PluginHostBridge
         PluginManagedPaths.RequireLeafName(fileName); EnsureInstanceWritable(instance);
         if (!(fileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".jar.disabled", StringComparison.OrdinalIgnoreCase)))
             throw new PluginOperationException("InvalidModFile", "只能操作模组列表中的 JAR 文件。");
-        var mods = Path.Combine(instance.Details.GameDirectory, "mods");
+        var mods = ManagedCategoryDirectory(instance, "mods");
         var path = Path.Combine(mods, fileName); PluginManagedPaths.RequireNoLinks(instance.Root, path);
         if (!File.Exists(path)) throw new PluginResourceNotFoundException();
         var isEnabled = !fileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
@@ -120,7 +115,7 @@ internal sealed partial class PluginHostBridge
             if (File.Exists(destination)) throw new PluginOperationException("AlreadyExists", "目标状态已有同名模组，请先处理冲突。");
             path = enabled ? new LocalModService().Enable(path) : new LocalModService().Disable(path);
         }
-        return ReadMods(instance.Details.GameDirectory, CancellationToken.None).First(m => m.FileName.Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));
+        return ReadMods(Path.GetDirectoryName(mods)!, CancellationToken.None).First(m => m.FileName.Equals(Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));
     }
     private DownloadQueueItem RequireDownload(Guid id) => DownloadQueueService.Instance.Items.FirstOrDefault(i => i.Id == id)
         ?? throw new PluginResourceNotFoundException();

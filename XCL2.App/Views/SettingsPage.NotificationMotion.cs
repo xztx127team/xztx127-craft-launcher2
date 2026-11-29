@@ -22,7 +22,7 @@ public partial class SettingsPage
         row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var label = new TextBlock
         {
-            Text = "动画时长（秒）", FontSize = 12, Margin = new Thickness(20, 8, 0, 6),
+            Text = XCL2.App.Services.Loc.T("Str_Legacy_3825504c5bbf4b05", "动画时长（秒）"), FontSize = 12, Margin = new Thickness(20, 8, 0, 6),
             VerticalAlignment = VerticalAlignment.Center
         };
         label.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
@@ -31,9 +31,9 @@ public partial class SettingsPage
             Name = $"Animation_{kind}_Duration", Width = 220, Minimum = 0.05, Maximum = 2,
             TickFrequency = 0.05, IsSnapToTickEnabled = true, IsMoveToPointEnabled = true,
             Value = durationSeconds, Margin = new Thickness(0, 8, 0, 6),
-            ToolTip = "单次入场或退场的时长；默认 0.2 秒，独立于全局动画速度。"
+            ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_ae3a5fcd7c1bf5c0", "单次入场或退场的时长；默认 0.2 秒，独立于全局动画速度。")
         };
-        AutomationProperties.SetName(duration, kind == AnimationKind.Toast ? "消息通知动画时长" : "弹窗动画时长");
+        AutomationProperties.SetName(duration, kind == AnimationKind.Toast ? XCL2.App.Services.Loc.T("Str_Legacy_89cf827ef684707f", "消息通知动画时长") : XCL2.App.Services.Loc.T("Str_Legacy_a7cc712b95cfa58e", "弹窗动画时长"));
         var value = new TextBlock
         {
             Text = $"{duration.Value:0.00} s", Margin = new Thickness(8, 8, 0, 6),

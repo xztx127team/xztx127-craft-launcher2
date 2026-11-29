@@ -3,17 +3,32 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:services="clr-namespace:XCL2.App.Services"
              xmlns:models="clr-namespace:XCL2.App.Models">
-    <!-- StartupUri 移除：改由 Program.cs 里自定义的 Main 入口先做 .NET8 运行时前置检测，
-         检测通过后才 new App().Run(new MainWindow())，保证"你需要安装 .NET8 运行时才可以
-         继续使用本程序"这句中文提示能在窗口真正创建前弹出，而不是等 WPF 初始化过程中途
-         才失败。 -->
+    <!-- StartupUri is intentionally absent. OnStartup handles isolated worker/host
+         arguments before normal launcher initialization and main-window creation. -->
     <Application.Resources>
         <ResourceDictionary>
             <!-- 科技感配色：冷调主蓝 + 青色高亮，白底不变。
                  AccentBrush 从原来偏暖的 #2F76E0 换成更冷更亮的 #1868E8，
                  新增 GlowBrush(#00D4FF 青) 用于 focus/hover 发光描边和数据强调色，
                  边框从纯灰 #DCE2EA 换成半透明蓝灰，让描边看起来像"电路线"而不是普通表单框线。 -->
-            <SolidColorBrush x:Key="AccentBrush" Color="#1868E8"/>
+            <!-- Opaque, paired interaction surfaces; ThemeService updates these semantic tokens together. -->
+            <SolidColorBrush x:Key="InputBackgroundBrush" Color="#F3F6FA"/>
+            <SolidColorBrush x:Key="InputForegroundBrush" Color="#0B1220"/>
+            <SolidColorBrush x:Key="InputPlaceholderBrush" Color="#455366"/>
+            <SolidColorBrush x:Key="InputBorderBrush" Color="#858F9B"/>
+            <SolidColorBrush x:Key="InputFocusBrush" Color="#165DD0"/>
+            <SolidColorBrush x:Key="PopupSurfaceBrush" Color="#FFFFFF"/>
+            <SolidColorBrush x:Key="HoverBackgroundBrush" Color="#DDE7F6"/>
+            <SolidColorBrush x:Key="HoverForegroundBrush" Color="#0B1220"/>
+            <SolidColorBrush x:Key="CaptionArrowBrush" Color="#20242B"/>
+            <SolidColorBrush x:Key="SelectionBackgroundBrush" Color="#CBDAF2"/>
+            <SolidColorBrush x:Key="SelectionForegroundBrush" Color="#0B1220"/>
+            <SolidColorBrush x:Key="DisabledBackgroundBrush" Color="#F9FAFC"/>
+            <SolidColorBrush x:Key="DisabledForegroundBrush" Color="#455366"/>
+            <SolidColorBrush x:Key="AccentTextBrush" Color="#F5F6F6"/>
+            <SolidColorBrush x:Key="DangerForegroundBrush" Color="#F5F6F6"/>
+            <SolidColorBrush x:Key="DangerHoverBrush" Color="#A34646"/>
+            <SolidColorBrush x:Key="AccentBrush" Color="#165DD0"/>
             <SolidColorBrush x:Key="AccentHoverBrush" Color="#0F52C4"/>
             <!-- 按钮背景专用的浅蓝色：之前所有按钮（PrimaryButton + 隐式默认 Button 样式）
                  都直接拿 AccentBrush(#1868E8，深蓝) 当背景 + 白字，界面上大片按钮堆在一起
@@ -34,7 +49,7 @@
             <SolidColorBrush x:Key="BorderBrush2" Color="#BCCBDB"/>
             <SolidColorBrush x:Key="BorderHoverBrush" Color="#7FA7D8"/>
             <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0B1220"/>
-            <SolidColorBrush x:Key="TextSecondaryBrush" Color="#465568"/>
+            <SolidColorBrush x:Key="TextSecondaryBrush" Color="#455366"/>
 
             
             <SolidColorBrush x:Key="PopupPanelBrush" Color="#FFFFFF"/>
@@ -50,10 +65,10 @@
             <SolidColorBrush x:Key="TileBadgeGreenBrush" Color="#E7F6EC"/>
             <SolidColorBrush x:Key="TileBadgeOrangeBrush" Color="#FFF1E3"/>
             <SolidColorBrush x:Key="TileBadgePurpleBrush" Color="#F1E9FF"/>
-            <SolidColorBrush x:Key="SuccessTextBrush" Color="#1E9E4F"/>
-            <SolidColorBrush x:Key="WarningTextBrush" Color="#D9822B"/>
+            <SolidColorBrush x:Key="SuccessTextBrush" Color="#167239"/>
+            <SolidColorBrush x:Key="WarningTextBrush" Color="#8F561C"/>
             <SolidColorBrush x:Key="WarningBannerBrush" Color="#FFF7E6"/>
-            <SolidColorBrush x:Key="DangerBrush" Color="#D64545"/>
+            <SolidColorBrush x:Key="DangerBrush" Color="#B13939"/>
             <!-- 细分隔线/步骤圆点用的中性灰边框，之前很多地方直接写死 #DDDDDD/#E0E0E0/#EEEEEE，
                  同样的"只在白皮肤下能看清"问题，改成跟随皮肤的资源。 -->
             <SolidColorBrush x:Key="DividerBrush" Color="#D2DAE4"/>
@@ -120,7 +135,10 @@
                  任务栏/Alt-Tab/标题栏左上角统一显示，而不是系统默认的白纸图标。
                  MainWindow.xaml 已经显式设置了同一个 Icon，不受影响。 -->
             
-            <Style TargetType="Window"/>
+            <Style TargetType="Window">
+                <Setter Property="Background" Value="{DynamicResource PopupSurfaceBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            </Style>
 
             <Style TargetType="ToolTip">
                 <Setter Property="services:PageTransitionBehavior.PopupFadeOnVisible" Value="True"/>
@@ -152,7 +170,7 @@
                                         <Setter Property="TextWrapping" Value="Wrap"/>
                                     </Style>
                                 </Border.Resources>
-                                <ContentPresenter TextBlock.Foreground="{TemplateBinding Foreground}"
+                                <ContentPresenter
                                                    TextBlock.FontSize="{TemplateBinding FontSize}"
                                                    TextElement.Foreground="{TemplateBinding Foreground}"/>
                             </Border>
@@ -228,6 +246,7 @@
 
             
             <Style TargetType="Button" x:Key="CaptionButton">
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
                 <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
                 <Setter Property="Background" Value="Transparent"/>
                 <Setter Property="BorderThickness" Value="0"/>
@@ -336,6 +355,25 @@
             
             <Style TargetType="TextBlock">
                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                <!-- Explicit local Foreground still wins; unlabeled template text follows its stateful container. -->
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=TabItem}}" Value="True"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=TabItem}}" Value="False"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="False"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=DataGridCell}}" Value="True"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=DataGridCell}}" Value="False"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=MenuItem}}" Value="True"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=MenuItem}}" Value="False"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=MenuItem}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ComboBox}}" Value="True"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ComboBox}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ComboBox}}" Value="False"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ComboBox}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ComboBoxItem}}" Value="True"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ComboBoxItem}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ComboBoxItem}}" Value="False"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ComboBoxItem}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="False"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=Button}}" Value="True"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></DataTrigger>
+                    <DataTrigger Binding="{Binding IsEnabled, RelativeSource={RelativeSource AncestorType=Button}}" Value="False"><Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></DataTrigger>
+                </Style.Triggers>
             </Style>
             <Style TargetType="UserControl">
                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
@@ -380,12 +418,12 @@
                         <Setter Property="Background" Value="{DynamicResource GlowSoftBrush}"/>
                         <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}"/>
                     </MultiTrigger>
-                    <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value="0.78"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter Property="BorderThickness" Value="2"/></Trigger>
                     <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
                     <Trigger Property="IsDefaulted" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger>
                     <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Opacity" Value="0.48"/>
-                        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                        <Setter Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/>
                         <Setter Property="Cursor" Value="Arrow"/>
                     </Trigger>
                 </Style.Triggers>
@@ -405,6 +443,14 @@
                         <Setter Property="Background" Value="{DynamicResource ButtonHoverBackgroundBrush}"/>
                         <Setter Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}"/>
                     </MultiTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style TargetType="Button" x:Key="DangerButton" BasedOn="{StaticResource ActionButtonBase}">
+                <Setter Property="Background" Value="{DynamicResource DangerBrush}"/><Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
+                <Style.Triggers>
+                    <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True"/><Condition Property="IsEnabled" Value="True"/></MultiTrigger.Conditions><Setter Property="Background" Value="{DynamicResource DangerHoverBrush}"/><Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource DangerHoverBrush}"/></MultiTrigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value="1"/><Setter Property="Background" Value="{DynamicResource DangerHoverBrush}"/><Setter Property="Foreground" Value="{DynamicResource DangerForegroundBrush}"/></Trigger>
+                    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="1"/><Setter Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/></Trigger>
                 </Style.Triggers>
             </Style>
             <Style TargetType="Button" x:Key="SecondaryButton" BasedOn="{StaticResource ActionButtonBase}">
@@ -435,7 +481,7 @@
             <Style TargetType="Button" x:Key="FloatingButton">
                 <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
                 <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
-                <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
                 <Setter Property="BorderThickness" Value="0"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Width" Value="44"/>
@@ -457,7 +503,7 @@
                                     </Setter>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Opacity" Value="0.5"/>
+                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -483,7 +529,7 @@
                                     <Setter TargetName="bd" Property="Background" Value="{DynamicResource GlowSoftBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Opacity" Value="0.4"/>
+                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/>
                                     <Setter Property="Cursor" Value="No"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
@@ -587,7 +633,7 @@
                                      "该功能能点"。补一个禁用态：整体降低不透明度 + 鼠标显示"禁止"光标，
                                      跟其它控件（比如 TextBox）的禁用态处理方式保持一致。 -->
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter TargetName="bd" Property="Opacity" Value="0.4"/>
+                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/>
                                     <Setter Property="Cursor" Value="No"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
@@ -601,12 +647,14 @@
             
             <Style TargetType="TextBox">
                 <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
-                <Setter Property="Background" Value="{DynamicResource SideBrush}"/>
-                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}"/>
+                <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource InputForegroundBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource InputBorderBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
-                <Setter Property="SelectionBrush" Value="{DynamicResource GlowSoftBrush}"/>
+                <Setter Property="CaretBrush" Value="{DynamicResource InputForegroundBrush}"/>
+                <Setter Property="SelectionBrush" Value="{DynamicResource SelectionBackgroundBrush}"/>
+                <Setter Property="SelectionTextBrush" Value="{DynamicResource SelectionForegroundBrush}"/>
+                <Setter Property="SelectionOpacity" Value="0.55"/>
                 <Setter Property="VerticalContentAlignment" Value="Center"/>
                 <Setter Property="Template">
                     <Setter.Value>
@@ -618,13 +666,13 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsFocused" Value="True">
-                                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource GlowBrush}"/>
+                                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource InputFocusBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}"/>
+                                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource InputFocusBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter TargetName="bd" Property="Opacity" Value="0.6"/>
+                                    <Setter Property="Opacity" Value="1"/><Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/><Setter Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter TargetName="bd" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -639,12 +687,14 @@
                  输入控件。ControlTemplate 结构跟 TextBox 完全一致，只是 PART_ContentHost
                  是 PasswordBox 专属的模板部件名。 -->
             <Style TargetType="PasswordBox">
-                <Setter Property="Background" Value="{DynamicResource SideBrush}"/>
-                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}"/>
+                <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource InputForegroundBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource InputBorderBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="CaretBrush" Value="{DynamicResource AccentBrush}"/>
-                <Setter Property="SelectionBrush" Value="{DynamicResource GlowSoftBrush}"/>
+                <Setter Property="CaretBrush" Value="{DynamicResource InputForegroundBrush}"/>
+                <Setter Property="SelectionBrush" Value="{DynamicResource SelectionBackgroundBrush}"/>
+                <Setter Property="SelectionTextBrush" Value="{DynamicResource SelectionForegroundBrush}"/>
+                <Setter Property="SelectionOpacity" Value="0.55"/>
                 <Setter Property="VerticalContentAlignment" Value="Center"/>
                 <Setter Property="Template">
                     <Setter.Value>
@@ -656,13 +706,13 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsFocused" Value="True">
-                                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource GlowBrush}"/>
+                                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource InputFocusBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}"/>
+                                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource InputFocusBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter TargetName="bd" Property="Opacity" Value="0.6"/>
+                                    <Setter Property="Opacity" Value="1"/><Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/><Setter Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter TargetName="bd" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -670,138 +720,62 @@
                 </Setter>
             </Style>
 
+            <Style TargetType="RichTextBox">
+                <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource InputForegroundBrush}"/>
+                <Setter Property="CaretBrush" Value="{DynamicResource InputForegroundBrush}"/>
+                <Setter Property="SelectionBrush" Value="{DynamicResource SelectionBackgroundBrush}"/>
+                <Setter Property="SelectionTextBrush" Value="{DynamicResource SelectionForegroundBrush}"/>
+                <Setter Property="SelectionOpacity" Value="0.55"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource InputBorderBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/><Setter Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter Property="Opacity" Value="1"/></Trigger></Style.Triggers>
+            </Style>
             <Style TargetType="ComboBox">
                 <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
-                <Setter Property="Background" Value="{DynamicResource SideBrush}"/>
-                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}"/>
+                <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource InputForegroundBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource InputBorderBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="Padding" Value="8,6"/>
+                <Setter Property="Padding" Value="8,6,32,6"/>
                 <Setter Property="VerticalContentAlignment" Value="Center"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ComboBox">
-                            <Grid>
-                                <ToggleButton x:Name="toggle" Background="{TemplateBinding Background}"
-                                              BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                                              IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                              Focusable="False" ClickMode="Press">
-                                    <ToggleButton.Template>
-                                        <ControlTemplate TargetType="ToggleButton">
-                                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="20"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="1" Text="▾" FontSize="10" HorizontalAlignment="Center"
-                                                               VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                                </Grid>
-                                            </Border>
-                                        </ControlTemplate>
-                                    </ToggleButton.Template>
-                                </ToggleButton>
-                                <ContentPresenter x:Name="content" IsHitTestVisible="False" Margin="{TemplateBinding Padding}"
-                                                   HorizontalAlignment="Left" VerticalAlignment="Center"
-                                                   Content="{TemplateBinding SelectionBoxItem}"
-                                                   ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                                   ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
-                                                   ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
-                                <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom"
-                                       AllowsTransparency="True" Focusable="False" PopupAnimation="None">
-                                    <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="1"
-                                            CornerRadius="4" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="260"
-                                            services:PageTransitionBehavior.PopupFadeOnVisible="True">
-                                        <ScrollViewer>
-                                            <ItemsPresenter/>
-                                        </ScrollViewer>
-                                    </Border>
-                                </Popup>
-                            </Grid>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="toggle" Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}"/>
-                                </Trigger>
-                                <Trigger Property="IsDropDownOpen" Value="True">
-                                    <Setter TargetName="toggle" Property="BorderBrush" Value="{DynamicResource GlowBrush}"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
+                <Setter Property="MaxDropDownHeight" Value="260"/>
+                <Setter Property="Template"><Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4"/>
+                            <ToggleButton x:Name="toggle" Focusable="False" ClickMode="Press" Background="Transparent" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"><Path Data="M0 0 L4 4 L8 0" Stroke="{DynamicResource InputForegroundBrush}" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"/></Border></ControlTemplate></ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="content" IsHitTestVisible="False" Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" TextElement.Foreground="{TemplateBinding Foreground}"/>
+                            <TextBox x:Name="PART_EditableTextBox" Visibility="Hidden" Margin="8,4,32,4" IsReadOnly="{TemplateBinding IsReadOnly}" Foreground="{TemplateBinding Foreground}" Background="Transparent" VerticalContentAlignment="Center">
+                                <TextBox.Style><Style TargetType="TextBox">
+                                    <Setter Property="CaretBrush" Value="{DynamicResource InputForegroundBrush}"/>
+                                    <Setter Property="SelectionBrush" Value="{DynamicResource SelectionBackgroundBrush}"/>
+                                    <Setter Property="SelectionTextBrush" Value="{DynamicResource SelectionForegroundBrush}"/>
+                                    <Setter Property="SelectionOpacity" Value="0.55"/>
+                                    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox"><ScrollViewer x:Name="PART_ContentHost"/></ControlTemplate></Setter.Value></Setter>
+                                </Style></TextBox.Style>
+                            </TextBox>
+                            <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="None">
+                                <Border Background="{DynamicResource PopupSurfaceBrush}" BorderBrush="{DynamicResource InputBorderBrush}" BorderThickness="1" CornerRadius="4" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}" services:PageTransitionBehavior.PopupFadeOnVisible="True">
+                                    <ScrollViewer CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource InputFocusBrush}"/></Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource InputFocusBrush}"/></Trigger>
+                            <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource InputFocusBrush}"/></Trigger>
+                            <Trigger Property="IsEditable" Value="True"><Setter TargetName="content" Property="Visibility" Value="Hidden"/><Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible"/><Setter TargetName="toggle" Property="Width" Value="32"/><Setter TargetName="toggle" Property="HorizontalAlignment" Value="Right"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/><Setter Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter TargetName="Surface" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter Property="Opacity" Value="1"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value></Setter>
             </Style>
-
-            <!-- 兼容旧代码：部分 XAML 显式写了 Style="{StaticResource FilterComboBox}"，
-                 保留该 key 名并直接复用上面的默认样式，避免逐个改动引用处。 -->
             <Style TargetType="ComboBox" x:Key="FilterComboBox" BasedOn="{StaticResource {x:Type ComboBox}}"/>
-
-            
-            <Style TargetType="ComboBox" x:Key="TallPopupComboBox">
-                <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
-                <Setter Property="Background" Value="{DynamicResource SideBrush}"/>
-                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}"/>
-                <Setter Property="BorderThickness" Value="1"/>
-                <Setter Property="Padding" Value="8,6"/>
-                <Setter Property="VerticalContentAlignment" Value="Center"/>
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="ComboBox">
-                            <Grid>
-                                <ToggleButton x:Name="toggle" Background="{TemplateBinding Background}"
-                                              BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                                              IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                              Focusable="False" ClickMode="Press">
-                                    <ToggleButton.Template>
-                                        <ControlTemplate TargetType="ToggleButton">
-                                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="20"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="1" Text="▾" FontSize="10" HorizontalAlignment="Center"
-                                                               VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                                </Grid>
-                                            </Border>
-                                        </ControlTemplate>
-                                    </ToggleButton.Template>
-                                </ToggleButton>
-                                <ContentPresenter x:Name="content" IsHitTestVisible="False" Margin="{TemplateBinding Padding}"
-                                                   HorizontalAlignment="Left" VerticalAlignment="Center"
-                                                   Content="{TemplateBinding SelectionBoxItem}"
-                                                   ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                                   ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
-                                                   ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
-                                <!-- 同上面默认 ComboBox 样式：该 Popup 必须叫 "PART_Popup"，
-                                     ComboBox 才能在 OnApplyTemplate 里找到它并挂上 DropDownClosed 等事件。 -->
-                                <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom"
-                                       AllowsTransparency="True" Focusable="False" PopupAnimation="None">
-                                    <!-- 关键改动：MaxHeight 从固定的 260 换成屏幕高度的 0.55 倍，
-                                         其余（背景/圆角/滚动条）跟默认 ComboBox 模板保持一致。 -->
-                                    <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="1"
-                                            CornerRadius="4" MinWidth="{TemplateBinding ActualWidth}"
-                                            MaxHeight="{Binding Source={x:Static SystemParameters.PrimaryScreenHeight}, Converter={StaticResource ScreenHeightFractionConverter}, ConverterParameter=0.55}"
-                                            services:PageTransitionBehavior.PopupFadeOnVisible="True">
-                                        <ScrollViewer>
-                                            <ItemsPresenter/>
-                                        </ScrollViewer>
-                                    </Border>
-                                </Popup>
-                            </Grid>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="toggle" Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}"/>
-                                </Trigger>
-                                <Trigger Property="IsDropDownOpen" Value="True">
-                                    <Setter TargetName="toggle" Property="BorderBrush" Value="{DynamicResource GlowBrush}"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
+            <Style TargetType="ComboBox" x:Key="TallPopupComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+                <Setter Property="MaxDropDownHeight" Value="{Binding Source={x:Static SystemParameters.PrimaryScreenHeight}, Converter={StaticResource ScreenHeightFractionConverter}, ConverterParameter=0.55}"/>
             </Style>
 
             <!-- 下拉框展开后每一项的外观：默认系统样式选中态是刺眼的蓝色系统高亮条，
@@ -900,7 +874,7 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter TargetName="bd" Property="Opacity" Value="0.6"/>
+                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -913,6 +887,7 @@
                  不加 x:Key，自动套用到所有未显式指定 Style/ItemContainerStyle 的 ListBox 条目
                  （DownloadListItem 等显式 x:Key 引用的地方不受影响）。 -->
             <Style TargetType="ListBoxItem">
+                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
                 <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
                 <Setter Property="Padding" Value="8,6"/>
                 <Setter Property="Margin" Value="0,1"/>
@@ -922,21 +897,22 @@
                         <ControlTemplate TargetType="ListBoxItem">
                             <Border x:Name="bd" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"
                                     CornerRadius="4" Padding="{TemplateBinding Padding}">
-                                <ContentPresenter/>
+                                <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource GlowSoftBrush}"/>
+                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource HoverForegroundBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource GlowSoftBrush}"/>
+                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource SelectionBackgroundBrush}"/>
                                     <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}"/>
                                     <Setter Property="FontWeight" Value="SemiBold"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
-                                    <Setter Property="Opacity" Value="0.55"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/><Setter TargetName="bd" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/>
+                                    <Setter Property="Opacity" Value="1"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -946,7 +922,7 @@
 
             
             <Style TargetType="ComboBoxItem">
-                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource InputForegroundBrush}"/>
                 <Setter Property="Padding" Value="8,6"/>
                 <Setter Property="Template">
                     <Setter.Value>
@@ -954,7 +930,7 @@
                             <Border x:Name="bd" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
                                 <Grid>
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <ContentPresenter Grid.Column="0" TextBlock.Foreground="{TemplateBinding Foreground}"
+                                    <ContentPresenter Grid.Column="0"
                                                    TextElement.Foreground="{TemplateBinding Foreground}"/>
                                     <Path x:Name="selectionCheck" Grid.Column="1" Width="12" Height="10" Margin="14,0,0,0"
                                           VerticalAlignment="Center" Visibility="Hidden" IsHitTestVisible="False"
@@ -964,20 +940,21 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsHighlighted" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource GlowSoftBrush}"/>
+                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource HoverForegroundBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
                                     <Setter TargetName="selectionCheck" Property="Visibility" Value="Visible"/>
-                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource GlowSoftBrush}"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource SelectionBackgroundBrush}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}"/>
                                     <Setter Property="FontWeight" Value="SemiBold"/>
                                 </Trigger>
                                 <!-- "开发中"的锁定项（比如蓝色/黄色配色皮肤）IsEnabled=False，
                                      用半透明+次要文字色显示为灰置状态，让用户一眼看出这项现在点不了，
                                      而不是误以为下拉框卡住了或者是 bug。 -->
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
-                                    <Setter Property="Opacity" Value="0.55"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/><Setter TargetName="bd" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/>
+                                    <Setter Property="Opacity" Value="1"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -1141,7 +1118,7 @@
                                 <Border x:Name="box" Grid.Column="0" Width="18" Height="18" CornerRadius="4"
                                         Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush2}"
                                         BorderThickness="1.5" VerticalAlignment="Center">
-                                    <Path x:Name="check" Data="M 2,8 L 6,12 L 14,3" Stroke="White" StrokeThickness="2"
+                                    <Path x:Name="check" Data="M 2,8 L 6,12 L 14,3" Stroke="{DynamicResource AccentTextBrush}" StrokeThickness="2"
                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                           Opacity="0" Stretch="Uniform" Margin="2"/>
                                 </Border>
@@ -1159,12 +1136,12 @@
                                     <Setter TargetName="check" Property="Opacity" Value="1"/>
                                 </Trigger>
                                 <Trigger Property="IsChecked" Value="{x:Null}">
-                                    <Setter TargetName="box" Property="Background" Value="{DynamicResource BorderBrush2}"/>
+                                    <Setter TargetName="box" Property="Background" Value="{DynamicResource AccentBrush}"/>
                                     <Setter TargetName="check" Property="Opacity" Value="1"/>
                                     <Setter TargetName="check" Property="Data" Value="M 3,7 L 15,7"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Opacity" Value="0.5"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/><Setter TargetName="box" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter TargetName="check" Property="Stroke" Value="{DynamicResource DisabledForegroundBrush}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -1182,8 +1159,8 @@
             </Style>
             <Style x:Key="ThemedDataGridEditor" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
                 <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusRing}"/>
-                <Setter Property="Background" Value="{DynamicResource SideBrush}"/>
-                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource InputForegroundBrush}"/>
                 <Setter Property="FontFamily" Value="{DynamicResource AppFontFamily}"/>
                 <Setter Property="Padding" Value="3,2"/>
                 <Setter Property="MinHeight" Value="24"/>
@@ -1393,7 +1370,7 @@
                                     <Setter TargetName="dot" Property="Opacity" Value="1"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Opacity" Value="0.5"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/><Setter TargetName="circle" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/><Setter TargetName="dot" Property="Fill" Value="{DynamicResource DisabledForegroundBrush}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -1480,7 +1457,7 @@
                  圆角、间距、配色都跟应用其它弹层（下拉框、Popup 卡片）保持一致，且完全走
                  DynamicResource，跟随 ThemeService 切皮肤自动刷新。 -->
             <Style TargetType="ContextMenu">
-                <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+                <Setter Property="Background" Value="{DynamicResource PopupSurfaceBrush}"/>
                 <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}"/>
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="Padding" Value="5"/>
@@ -1529,7 +1506,7 @@
                                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True"
                                                        HorizontalAlignment="Left" VerticalAlignment="Center"
-                                                       TextBlock.Foreground="{TemplateBinding Foreground}"
+                                                      
                                                        TextElement.Foreground="{TemplateBinding Foreground}"/>
                                     <TextBlock x:Name="gestureText" Grid.Column="2" Text="{TemplateBinding InputGestureText}"
                                                Margin="22,0,0,0" VerticalAlignment="Center" FontSize="11"
@@ -1543,7 +1520,7 @@
                                 <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
                                        Placement="Right" PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
                                        AllowsTransparency="True" Focusable="False" PopupAnimation="None">
-                                    <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush2}"
+                                    <Border Background="{DynamicResource PopupSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush2}"
                                             BorderThickness="1" CornerRadius="10" Padding="5" MinWidth="150"
                                             services:PageTransitionBehavior.PopupFadeOnVisible="True">
                                         <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
@@ -1563,7 +1540,7 @@
                                 <Trigger Property="IsChecked" Value="True">
                                     <Setter TargetName="checkedGlyph" Property="Visibility" Value="Visible"/>
                                     <Setter TargetName="iconPresenter" Property="Visibility" Value="Collapsed"/>
-                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource GlowSoftBrush}"/>
+                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/><Setter Property="Foreground" Value="{DynamicResource HoverForegroundBrush}"/>
                                     <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
                                     <Setter Property="FontWeight" Value="SemiBold"/>
                                 </Trigger>
@@ -1574,11 +1551,11 @@
                                     <Setter TargetName="arrow" Property="Visibility" Value="Visible"/>
                                 </Trigger>
                                 <Trigger Property="IsHighlighted" Value="True">
-                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource GlowSoftBrush}"/>
+                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/><Setter Property="Foreground" Value="{DynamicResource HoverForegroundBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
-                                    <Setter Property="Opacity" Value="0.5"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/><Setter TargetName="bd" Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/>
+                                    <Setter Property="Opacity" Value="1"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>

@@ -29,16 +29,16 @@ public partial class SettingsPage
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
         var button = new Button
         {
-            Content = kind == AnimationKind.ControlFeedback ? "点我体验" : "预览",
+            Content = kind == AnimationKind.ControlFeedback ? XCL2.App.Services.Loc.T("Str_Legacy_3ac6b083d5029e50", "点我体验") : XCL2.App.Services.Loc.T("Str_Toolbox_Preview", "预览"),
             Width = 64, Height = 24, MinWidth = 0, MinHeight = 0,
             Margin = new Thickness(4, 0, 4, 0), Padding = new Thickness(4, 1, 4, 1),
             FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
             RenderTransformOrigin = new Point(0.5, 0.5),
             ToolTip = kind switch
             {
-                AnimationKind.ControlFeedback => "点击此按钮体验实际点击反馈，不改变设置。",
-                AnimationKind.Toast => "显示一条通知，体验当前通知强度。",
-                _ => $"在此按钮上预览{label}，不改变真实窗口状态；0% 时保持静止。"
+                AnimationKind.ControlFeedback => XCL2.App.Services.Loc.T("Str_Legacy_62c188368ac9da5f", "点击此按钮体验实际点击反馈，不改变设置。"),
+                AnimationKind.Toast => XCL2.App.Services.Loc.T("Str_Legacy_5b4e4d2ae12cf893", "显示一条通知，体验当前通知强度。"),
+                _ => XCL2.App.Services.Loc.F("Str_Legacy_cc029975a6a7740c", "在此按钮上预览{0}，不改变真实窗口状态；0% 时保持静止。", (label))
             }
         };
         var move = new TranslateTransform();
@@ -98,7 +98,7 @@ public partial class SettingsPage
         if (kind == AnimationKind.Toast)
         {
             // 0% 时通知仍应可见，只关闭动画；此入口只由明确点击触发。
-            ToastService.ShowInfo("这是一条动画预览通知");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_63aa1a49c56159af", "这是一条动画预览通知"));
             return;
         }
         if (!AnimationSettingsService.IsEnabled(kind)) return;

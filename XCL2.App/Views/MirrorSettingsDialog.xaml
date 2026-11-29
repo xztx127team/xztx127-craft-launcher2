@@ -97,39 +97,39 @@
  </local:OverlayDialogControl.Resources>
  <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="680">
   <StackPanel Margin="24">
-   <TextBlock Text="下载源与镜像管理" FontSize="20" FontWeight="Bold" Margin="0,0,0,12"/>
-   <TextBlock Text="按下载源偏好排序；失败自动换源，并暂时降低故障主机的优先级。" TextWrapping="Wrap" Margin="0,0,0,12"/>
-   <TextBlock Text="游戏与加载器：BMCLAPI（bangbang93.com）与官方源相互回退。" TextWrapping="Wrap" Margin="0,0,0,8"/>
-   <CheckBox x:Name="CurseForgeCdnCheck" Content="优先使用 CurseForge 官方 CDN" Margin="0,0,0,4"/>
-   <TextBlock Text="用于 CurseForge 模组与资源（含 NeoForge 模组）；NeoForge 安装器有对应 CDN 地址时优先使用，否则回退到 Maven 与镜像。" TextWrapping="Wrap" Opacity="0.75" Margin="20,0,0,10"/>
-   <CheckBox x:Name="ModrinthCdnCheck" Content="优先使用 Modrinth 官方 CDN" Margin="0,0,0,4"/>
-   <TextBlock Text="用于 Modrinth 模组、资源与整合包文件。官方 CDN 不可用时，仍可回退到已启用的社区镜像。" TextWrapping="Wrap" Opacity="0.75" Margin="20,0,0,12"/>
-   <CheckBox x:Name="CommunityCheck" Content="启用社区资源镜像 MCIM（Modrinth / CurseForge 文件）" Margin="0,0,0,8"/>
-   <CheckBox x:Name="GithubCheck" Content="启用 GitHub 公开文件镜像 GH-Proxy（.org / .com，同一运营方）" Margin="0,0,0,12"/>
-   <TextBlock Text="第三方镜像可能延迟同步。下载保留官方清单提供的哈希和大小校验；支持作者可选择官网直接下载。CurseForge 未提供第三方下载链接的文件仍需从官网获取。" TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,16"/>
-   <TextBlock Text="自定义镜像映射" FontWeight="SemiBold" Margin="0,0,0,6"/>
-   <TextBlock Text="填写原始 HTTPS 前缀与对应镜像前缀，保持其余路径不变。只添加你信任且规则明确的镜像。带账号、签名或未知查询参数的链接保持直连，不会交给镜像。" TextWrapping="Wrap" Margin="0,0,0,10"/>
+   <TextBlock Text="{DynamicResource Str_Legacy_ad35176752255542}" FontSize="20" FontWeight="Bold" Margin="0,0,0,12"/>
+   <TextBlock Text="{DynamicResource Str_Legacy_1ed1995961b2b2d1}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+   <TextBlock Text="{DynamicResource Str_Legacy_2fc8ac77af448919}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+   <CheckBox x:Name="CurseForgeCdnCheck" Content="{DynamicResource Str_Legacy_04e88b304d9dfa80}" Margin="0,0,0,4"/>
+   <TextBlock Text="{DynamicResource Str_Legacy_ded572aa4cebd2ac}" TextWrapping="Wrap" Opacity="0.75" Margin="20,0,0,10"/>
+   <CheckBox x:Name="ModrinthCdnCheck" Content="{DynamicResource Str_Legacy_1478f03f0ffa2859}" Margin="0,0,0,4"/>
+   <TextBlock Text="{DynamicResource Str_Legacy_d09e72772a738862}" TextWrapping="Wrap" Opacity="0.75" Margin="20,0,0,12"/>
+   <CheckBox x:Name="CommunityCheck" Content="{DynamicResource Str_Legacy_a3037c61c962d037}" Margin="0,0,0,8"/>
+   <CheckBox x:Name="GithubCheck" Content="{DynamicResource Str_Legacy_9476eb62203a56e7}" Margin="0,0,0,12"/>
+   <TextBlock Text="{DynamicResource Str_Legacy_d0b794d6c640b656}" TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,16"/>
+   <TextBlock Text="{DynamicResource Str_Legacy_2e63754b3912f38d}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+   <TextBlock Text="{DynamicResource Str_Legacy_33edeadeee82130d}" TextWrapping="Wrap" Margin="0,0,0,10"/>
    <DataGrid x:Name="RulesGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" MinHeight="170" MaxHeight="300" SelectionMode="Single" HeadersVisibility="Column"
              Background="{DynamicResource PanelBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
              BorderBrush="{DynamicResource BorderBrush2}" BorderThickness="1" RowHeaderWidth="0"
              AlternationCount="2" GridLinesVisibility="Horizontal"
              HorizontalGridLinesBrush="{DynamicResource BorderBrush2}" VerticalGridLinesBrush="{DynamicResource BorderBrush2}">
     <DataGrid.Columns>
-     <DataGridCheckBoxColumn Header="启用" Binding="{Binding Enabled}" Width="55" ElementStyle="{StaticResource MirrorCellCheck}" EditingElementStyle="{StaticResource MirrorCellCheckEditor}"/>
-     <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="110" ElementStyle="{StaticResource MirrorCellText}" EditingElementStyle="{StaticResource MirrorCellEditor}"/>
-     <DataGridTextColumn Header="原始前缀" Binding="{Binding SourcePrefix}" Width="*" ElementStyle="{StaticResource MirrorCellText}" EditingElementStyle="{StaticResource MirrorCellEditor}"/>
-     <DataGridTextColumn Header="镜像前缀" Binding="{Binding MirrorPrefix}" Width="*" ElementStyle="{StaticResource MirrorCellText}" EditingElementStyle="{StaticResource MirrorCellEditor}"/>
+     <DataGridCheckBoxColumn Header="{DynamicResource Str_Ui_Enable}" Binding="{Binding Enabled}" Width="55" ElementStyle="{StaticResource MirrorCellCheck}" EditingElementStyle="{StaticResource MirrorCellCheckEditor}"/>
+     <DataGridTextColumn Header="{DynamicResource Str_Ui_Name}" Binding="{Binding Name}" Width="110" ElementStyle="{StaticResource MirrorCellText}" EditingElementStyle="{StaticResource MirrorCellEditor}"/>
+     <DataGridTextColumn Header="{DynamicResource Str_Legacy_a09011832d30be6f}" Binding="{Binding SourcePrefix}" Width="*" ElementStyle="{StaticResource MirrorCellText}" EditingElementStyle="{StaticResource MirrorCellEditor}"/>
+     <DataGridTextColumn Header="{DynamicResource Str_Legacy_6de46fffc4dc9d68}" Binding="{Binding MirrorPrefix}" Width="*" ElementStyle="{StaticResource MirrorCellText}" EditingElementStyle="{StaticResource MirrorCellEditor}"/>
     </DataGrid.Columns>
    </DataGrid>
    <StackPanel Orientation="Horizontal" Margin="0,10,0,12">
-    <Button Content="添加" Click="Add_Click" Padding="14,7"/>
-    <Button Content="删除选中" Click="Remove_Click" Padding="14,7" Margin="8,0,0,0"/>
-    <Button Content="重置源健康记录" Click="ResetHealth_Click" Padding="14,7" Margin="8,0,0,0"/>
+    <Button Content="{DynamicResource Str_Legacy_4d19c4d0ec46dbd9}" Click="Add_Click" Padding="14,7"/>
+    <Button Content="{DynamicResource Str_Legacy_19254964175116ea}" Click="Remove_Click" Padding="14,7" Margin="8,0,0,0"/>
+    <Button Content="{DynamicResource Str_Legacy_bdb6bc8224dac47a}" Click="ResetHealth_Click" Padding="14,7" Margin="8,0,0,0"/>
    </StackPanel>
    <TextBlock x:Name="ValidationText" TextWrapping="Wrap" Foreground="{DynamicResource WarningTextBrush}" Margin="0,0,0,8"/>
    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-    <Button Content="取消" Click="Cancel_Click" Padding="18,8"/>
-    <Button Content="保存" Click="Save_Click" Padding="18,8" Margin="8,0,0,0"/>
+    <Button Content="{DynamicResource Str_Lang_Cancel}" Click="Cancel_Click" Padding="18,8"/>
+    <Button Content="{DynamicResource Str_Common_Save}" Click="Save_Click" Padding="18,8" Margin="8,0,0,0"/>
    </StackPanel>
   </StackPanel>
  </ScrollViewer>

@@ -109,7 +109,7 @@ public partial class VersionSelectPage : UserControl
             InstalledListBox.IsEnabled = true;
             ShowHiddenInstancesBtn.Visibility = Visibility.Collapsed;
             RefreshIncompleteVersionsButtonVisibility();
-            InstanceEmptyMessage.Text = "还没有游戏文件夹。请先在左侧添加已有文件夹。";
+            InstanceEmptyMessage.Text = XCL2.App.Services.Loc.T("Str_Legacy_fd7b82c314b17823", "还没有游戏文件夹。请先在左侧添加已有文件夹。");
             InstanceEmptyMessage.Visibility = Visibility.Visible;
             return;
         }
@@ -147,7 +147,7 @@ public partial class VersionSelectPage : UserControl
         catch (Exception ex)
         {
             if (!automatic && IsLoaded && generation == _refreshGeneration)
-                MessageBoxDialog.ShowWarning("扫描已安装版本失败：\n" + ex.Message, Loc.T("Str_Cs_Error", "错误"));
+                MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_5a3c32030e6bb496", "扫描已安装版本失败：\n{0}", (ex.Message)), Loc.T("Str_Cs_Error", "错误"));
         }
         finally
         {
@@ -309,7 +309,7 @@ public partial class VersionSelectPage : UserControl
             return;
         }
         IncompleteVersionsBtn.Visibility = Visibility.Visible;
-        IncompleteVersionsBtn.Content = $"未完成的安装 ({_incompleteVersions.Count})...";
+        IncompleteVersionsBtn.Content = XCL2.App.Services.Loc.F("Str_Legacy_0ba41d15887b5544", "未完成的安装 ({0})...", (_incompleteVersions.Count));
     }
 
     /// <summary>列出需要修复的实例；它们已在主列表中显示。</summary>
@@ -356,7 +356,7 @@ public partial class VersionSelectPage : UserControl
             await ImportExternalInstancesAsync();
             return;
         }
-        var dialog = new CompatibleFolderDialog { Title = "选择 .minecraft 文件夹" };
+        var dialog = new CompatibleFolderDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_f49be584b094c260", "选择 .minecraft 文件夹") };
         if (dialog.ShowDialog() != true) return;
         try
         {
@@ -365,7 +365,7 @@ public partial class VersionSelectPage : UserControl
             if (!_folders.Contains(folder)) _folders.Add(folder);
             FolderListBox.SelectedItem = folder;
         }
-        catch (Exception ex) { ErrorPresenter.ShowFriendlyError("添加游戏目录失败。", ex.ToString(), "添加失败"); }
+        catch (Exception ex) { ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_558592d175478785", "添加游戏目录失败。"), ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_b63d6ad281bb81a8", "添加失败")); }
     }
 
     /// <summary>"导入整合包..."按钮：跟拖拽整合包进窗口是同一条路，只是不用拖，直接弹文件选择框。
@@ -375,8 +375,8 @@ public partial class VersionSelectPage : UserControl
     {
         var dialog = new OpenFileDialog
         {
-            Title = "选择整合包文件",
-            Filter = "整合包文件 (*.zip;*.mrpack)|*.zip;*.mrpack|所有文件 (*.*)|*.*"
+            Title = XCL2.App.Services.Loc.T("Str_Ui_Choose_A_Modpack_File", "选择整合包文件"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_9b9011a5742f0816", "整合包文件 (*.zip;*.mrpack)|*.zip;*.mrpack|所有文件 (*.*)|*.*")
         };
         if (dialog.ShowDialog() != true) return;
 
@@ -387,17 +387,17 @@ public partial class VersionSelectPage : UserControl
     {
         if (FolderListBox.SelectedItem is not GameFolder folder)
         {
-            MessageBoxDialog.ShowInfo("请先在左侧选择/添加一个 .minecraft 文件夹，再导入实例。", "提示");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_1ce5c167dcf2947c", "请先在左侧选择/添加一个 .minecraft 文件夹，再导入实例。"), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
             return;
         }
 
-        var pickDialog = new OpenFolderDialog { Title = "选择要导入的版本文件夹" };
+        var pickDialog = new OpenFolderDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_23b1462299c8f701", "选择要导入的版本文件夹") };
         if (pickDialog.ShowDialog() != true) return;
         var sourceFolder = pickDialog.FolderName;
 
         if (Directory.GetFiles(sourceFolder, "*.json", SearchOption.TopDirectoryOnly).Length == 0)
         {
-            MessageBoxDialog.ShowInfo("所选文件夹里没有找到版本 json 文件，这可能不是一个完整的版本文件夹。", "无法导入");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_75837c486bd718ec", "所选文件夹里没有找到版本 json 文件，这可能不是一个完整的版本文件夹。"), XCL2.App.Services.Loc.T("Str_Legacy_bfb2e93eeaad77e7", "无法导入"));
             return;
         }
 
@@ -408,7 +408,7 @@ public partial class VersionSelectPage : UserControl
                 : Array.Empty<string>(),
             StringComparer.OrdinalIgnoreCase);
 
-        var nameDialog = new RenameInstanceDialog(suggested, n => existingNames.Contains(n), "导入实例文件夹");
+        var nameDialog = new RenameInstanceDialog(suggested, n => existingNames.Contains(n), XCL2.App.Services.Loc.T("Str_Legacy_f14d1745c1557269", "导入实例文件夹"));
         if (OverlayDialogService.ShowModal(nameDialog) != true) return;
 
         try
@@ -416,12 +416,12 @@ public partial class VersionSelectPage : UserControl
             if (!await ImportPreviewDialog.ConfirmAsync(sourceFolder, InstanceUxService.GetVersionDirectory(folder.Path, nameDialog.NewName), nameDialog.NewName, ImportPreviewKind.InstanceFolder)) return;
             await _folderService.ImportVersionFolderAsync(folder.Path, sourceFolder, nameDialog.NewName);
             _owner.NotifyInstanceImported(folder.Path, nameDialog.NewName);
-            ToastService.ShowSuccess($"已导入实例「{nameDialog.NewName}」");
+            ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_6666d0f456614772", "已导入实例「{0}」", (nameDialog.NewName)));
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("导入实例文件夹失败，请确认源文件夹完整且磁盘空间足够。",
-                ex.ToString(), "导入失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_0c447c8f1de81ed1", "导入实例文件夹失败，请确认源文件夹完整且磁盘空间足够。"),
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Cs_Import_Failed", "导入失败"));
         }
     }
 
@@ -431,11 +431,11 @@ public partial class VersionSelectPage : UserControl
     {
         if (FolderListBox.SelectedItem is not GameFolder folder)
         {
-            MessageBoxDialog.ShowInfo("请先在左侧选择/添加一个 .minecraft 文件夹，再导入实例。", "提示");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_1ce5c167dcf2947c", "请先在左侧选择/添加一个 .minecraft 文件夹，再导入实例。"), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
             return;
         }
 
-        var pickDialog = new OpenFileDialog { Title = "选择要导入的实例文件", Filter = "实例压缩包 (*.zip)|*.zip|所有文件 (*.*)|*.*" };
+        var pickDialog = new OpenFileDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_f359a23b0c4c6428", "选择要导入的实例文件"), Filter = XCL2.App.Services.Loc.T("Str_Legacy_d4fbb3896327e5f1", "实例压缩包 (*.zip)|*.zip|所有文件 (*.*)|*.*") };
         if (pickDialog.ShowDialog() != true) return;
 
         var suggested = Path.GetFileNameWithoutExtension(pickDialog.FileName);
@@ -445,23 +445,23 @@ public partial class VersionSelectPage : UserControl
                 : Array.Empty<string>(),
             StringComparer.OrdinalIgnoreCase);
 
-        var nameDialog = new RenameInstanceDialog(suggested, n => existingNames.Contains(n), "导入实例文件");
+        var nameDialog = new RenameInstanceDialog(suggested, n => existingNames.Contains(n), XCL2.App.Services.Loc.T("Str_Legacy_bc2ea17b8d0f9a28", "导入实例文件"));
         if (OverlayDialogService.ShowModal(nameDialog) != true) return;
         if (!await ImportPreviewDialog.ConfirmAsync(pickDialog.FileName, InstanceUxService.GetVersionDirectory(folder.Path, nameDialog.NewName), nameDialog.NewName, ImportPreviewKind.InstanceZip)) return;
 
-        var pd = new ProgressDialog($"正在导入实例文件「{Path.GetFileName(pickDialog.FileName)}」...");
+        var pd = new ProgressDialog(XCL2.App.Services.Loc.F("Str_Legacy_fcc2c4bc27a8d815", "正在导入实例文件「{0}」...", (Path.GetFileName(pickDialog.FileName))));
         pd.Show();
         try
         {
             await _folderService.ImportVersionZipAsync(folder.Path, pickDialog.FileName, nameDialog.NewName);
             _owner.NotifyInstanceImported(folder.Path, nameDialog.NewName);
-            ToastService.ShowSuccess($"已导入实例「{nameDialog.NewName}」");
+            ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_6666d0f456614772", "已导入实例「{0}」", (nameDialog.NewName)));
         }
         catch (Exception ex)
         {
             ErrorPresenter.ShowFriendlyError(
-                ex is InvalidOperationException ? ex.Message : "导入实例文件失败，可能是文件损坏或磁盘空间不足。",
-                ex.ToString(), "导入失败");
+                ex is InvalidOperationException ? ex.Message : XCL2.App.Services.Loc.T("Str_Legacy_512a37dfdf4490c0", "导入实例文件失败，可能是文件损坏或磁盘空间不足。"),
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Cs_Import_Failed", "导入失败"));
         }
         finally
         {
@@ -473,8 +473,8 @@ public partial class VersionSelectPage : UserControl
     {
         if (FolderListBox.SelectedItem is not GameFolder folder)
         {
-            MessageBoxDialog.ShowInfo("请先在左侧选择/添加一个 .minecraft 文件夹，再安装新版本。",
-                "提示");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_062eb52e7952434e", "请先在左侧选择/添加一个 .minecraft 文件夹，再安装新版本。"),
+                XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
             return;
         }
 
@@ -538,7 +538,7 @@ public partial class VersionSelectPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowWarning("打开浏览器失败：\n" + ex.Message, Loc.T("Str_Cs_Error", "错误"));
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_0913454baf99ea95", "打开浏览器失败：\n{0}", (ex.Message)), Loc.T("Str_Cs_Error", "错误"));
         }
     }
 
@@ -561,14 +561,14 @@ public partial class VersionSelectPage : UserControl
             v.Id,
             isNameTaken: candidate => candidate != v.Id &&
                 _installed.Any(other => other.Id != v.Id && string.Equals(other.Id, candidate, StringComparison.OrdinalIgnoreCase)),
-            title: "重命名实例");
+            title: XCL2.App.Services.Loc.T("Str_Legacy_050ae71bb41df360", "重命名实例"));
 
         if (OverlayDialogService.ShowModal(dlg) != true) return;
 
         try
         {
             if (_owner.ConfigService.Config.Ux50RenamePreview && !MessageBoxDialog.ShowConfirm(
-                $"原名称：{v.Id}\n新名称：{dlg.NewName}\n目标目录：{InstanceUxService.GetVersionDirectory(folderPath, dlg.NewName)}\n\n确认后才会重命名实例。", "重命名预览")) return;
+                XCL2.App.Services.Loc.F("Str_Legacy_2fe35824d9e5c026", "原名称：{0}\n新名称：{1}\n目标目录：{2}\n\n确认后才会重命名实例。", (v.Id), (dlg.NewName), (InstanceUxService.GetVersionDirectory(folderPath, dlg.NewName))), XCL2.App.Services.Loc.T("Str_Legacy_6e81cddcdaca8e91", "重命名预览"))) return;
             EnsureInstanceMutationAllowed(folderPath, v.Id);
             InstanceDeletionService.Rename(_owner.ConfigService.Config, folderPath, v.Id, dlg.NewName);
             InstanceUxService.Rename(_owner.ConfigService.Config, folderPath, v.Id, dlg.NewName);
@@ -580,7 +580,7 @@ public partial class VersionSelectPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError("重命名失败：\n" + ex.Message);
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_68900eea1eb870a1", "重命名失败：\n{0}", (ex.Message)));
         }
     }
 
@@ -637,15 +637,15 @@ public partial class VersionSelectPage : UserControl
             }
             catch (Exception ex)
             {
-                MessageBoxDialog.ShowError("删除失败：\n" + ex.Message);
+                MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_8ef6d099e713004a", "删除失败：\n{0}", (ex.Message)));
             }
             return;
         }
 
         // 从电脑中删除：物理删除，需要再过一道 xztx127 确认码，不可撤销。
         var confirmDlg = new DangerousConfirmDialog(
-            "从电脑中删除实例",
-            $"将彻底删除「{v.Id}」该实例目录下的所有文件（存档、mod、资源包、日志等），此操作不可撤销。");
+            XCL2.App.Services.Loc.T("Str_Legacy_80561a4b465a8fa2", "从电脑中删除实例"),
+            XCL2.App.Services.Loc.F("Str_Legacy_7ad8dfe4b5c857a5", "将彻底删除「{0}」该实例目录下的所有文件（存档、mod、资源包、日志等），此操作不可撤销。", (v.Id)));
         if (OverlayDialogService.ShowModal(confirmDlg) != true || !confirmDlg.Confirmed) return;
 
         try
@@ -659,7 +659,7 @@ public partial class VersionSelectPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError("删除失败：\n" + ex.Message);
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_8ef6d099e713004a", "删除失败：\n{0}", (ex.Message)));
         }
     }
 
@@ -721,7 +721,8 @@ public partial class VersionSelectPage : UserControl
 
     private async void ManageComponents_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { Tag: GameVersion version }) return;
+        var version = sender is MenuItem { Tag: GameVersion tagged } ? tagged : InstalledListBox.SelectedItem as GameVersion;
+        if (version == null) { MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_536eb1a16d7ffea1", "请先选择一个已安装实例，再更改版本或加载器。"), XCL2.App.Services.Loc.T("Str_Legacy_efe5ce4378841a5d", "实例迁移")); return; }
         var root = GetSelectedFolderPath();
         if (string.IsNullOrWhiteSpace(root)) return;
         var dialog = new InstalledVersionComponentsDialog(_owner, root, version);
@@ -729,6 +730,11 @@ public partial class VersionSelectPage : UserControl
         if (!dialog.Changed) return;
         await RefreshInstalledVersionsAsync();
         _owner.RefreshSidebar();
+    }
+
+    private void GlobalInstanceDefaults_Click(object sender, RoutedEventArgs e)
+    {
+        new GlobalInstanceDefaultsDialog(_owner).ShowDialog();
     }
 
     private void InstalledListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -761,11 +767,11 @@ public partial class VersionSelectPage : UserControl
         if (sender is not MenuItem { Tag: GameFolder f }) return;
         if (string.IsNullOrEmpty(f.Path) || !Directory.Exists(f.Path))
         {
-            MessageBoxDialog.ShowWarning("文件夹路径不存在：\n" + f.Path, Loc.T("Str_Cs_Error", "错误"));
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_a00b548a811dc64a", "文件夹路径不存在：\n{0}", (f.Path)), Loc.T("Str_Cs_Error", "错误"));
             return;
         }
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", f.Path) { UseShellExecute = true }); }
-        catch (Exception ex) { MessageBoxDialog.ShowError($"打开文件夹失败：{ex.Message}"); }
+        try { ShellLocationService.OpenDirectory(f.Path); }
+        catch (Exception ex) { MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_736cc61f4b2aafe7", "打开文件夹失败：{0}", (ex.Message))); }
     }
 
     /// <summary>菜单"重命名文件夹..."：只改列表里的显示名（GameFolder.Name），不改磁盘目录名。</summary>
@@ -775,7 +781,7 @@ public partial class VersionSelectPage : UserControl
         var dlg = new RenameInstanceDialog(
             f.Name,
             candidate => _folders.Any(other => !ReferenceEquals(other, f) && string.Equals(other.Name, candidate, StringComparison.OrdinalIgnoreCase)),
-            title: "重命名文件夹");
+            title: XCL2.App.Services.Loc.T("Str_Legacy_8e1bcead718f8735", "重命名文件夹"));
         if (OverlayDialogService.ShowModal(dlg) != true) return;
         f.Name = dlg.NewName;
         _owner.ConfigService.Save();
@@ -797,8 +803,8 @@ public partial class VersionSelectPage : UserControl
     {
         if (sender is not MenuItem { Tag: GameFolder f }) return;
         if (!MessageBoxDialog.ShowConfirm(
-            $"确定要将文件夹「{f.Name}」从列表中移除吗？\n（不会删除磁盘上的任何文件，之后仍可通过「添加已有文件夹」重新加入。）",
-            "移除文件夹")) return;
+            XCL2.App.Services.Loc.F("Str_Legacy_fdb3d0792c50728a", "确定要将文件夹「{0}」从列表中移除吗？\n（不会删除磁盘上的任何文件，之后仍可通过「添加已有文件夹」重新加入。）", (f.Name)),
+            XCL2.App.Services.Loc.T("Str_Legacy_685b15c05a5375f7", "移除文件夹"))) return;
 
         RemoveFolderFromLists(f);
         if (FolderListBox.SelectedItem == null)
@@ -811,13 +817,13 @@ public partial class VersionSelectPage : UserControl
         if (sender is not MenuItem { Tag: GameFolder f }) return;
         if (!Directory.Exists(f.Path))
         {
-            MessageBoxDialog.ShowWarning("文件夹路径不存在，无法从电脑中删除：\n" + f.Path, Loc.T("Str_Cs_Error", "错误"));
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_500f61f6b0db2c8f", "文件夹路径不存在，无法从电脑中删除：\n{0}", (f.Path)), Loc.T("Str_Cs_Error", "错误"));
             return;
         }
 
         var confirmDlg = new DangerousConfirmDialog(
-            "从电脑中删除文件夹",
-            $"将彻底删除「{f.Name}」文件夹下的所有内容（存档、mod、资源包、版本文件等）：\n{f.Path}\n\n此操作不可撤销！");
+            XCL2.App.Services.Loc.T("Str_Legacy_906f2abe468ff50d", "从电脑中删除文件夹"),
+            XCL2.App.Services.Loc.F("Str_Legacy_25be5172b7fe23ff", "将彻底删除「{0}」文件夹下的所有内容（存档、mod、资源包、版本文件等）：\n{1}\n\n此操作不可撤销！", (f.Name), (f.Path)));
         if (OverlayDialogService.ShowModal(confirmDlg) != true || !confirmDlg.Confirmed) return;
 
         try
@@ -826,11 +832,11 @@ public partial class VersionSelectPage : UserControl
             RemoveFolderFromLists(f);
             if (FolderListBox.SelectedItem == null)
                 FolderListBox.SelectedItem = _folders.FirstOrDefault();
-            MessageBoxDialog.ShowInfo($"已从电脑中删除文件夹：\n{f.Path}", "删除完成");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_214f5ca4a95241a1", "已从电脑中删除文件夹：\n{0}", (f.Path)), XCL2.App.Services.Loc.T("Str_Legacy_074d80bf5240dad1", "删除完成"));
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError("删除文件夹失败：\n" + ex.Message);
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_aec5793073b39786", "删除文件夹失败：\n{0}", (ex.Message)));
         }
     }
 

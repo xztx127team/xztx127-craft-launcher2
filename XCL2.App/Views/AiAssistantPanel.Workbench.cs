@@ -12,8 +12,8 @@ public partial class AiAssistantPanel
         {
             TaskSelectionBar.Visibility = Visibility.Collapsed;
             RefreshPlanUi(null);
-            TaskSummaryText.Text = "纯聊天 · 不创建任务或 Plan，不使用工作目录和命令权限。";
-            TaskTrackingButton.Content = "纯聊天";
+            TaskSummaryText.Text = XCL2.App.Services.Loc.T("Str_Legacy_87c352aa0a218592", "纯聊天 · 不创建任务或 Plan，不使用工作目录和命令权限。");
+            TaskTrackingButton.Content = XCL2.App.Services.Loc.T("Str_Legacy_5ec41a1da13f9885", "纯聊天");
             TaskTrackingButton.IsEnabled = false;
             ResumeTaskButton.IsEnabled = false;
             ChangeHistoryButton.IsEnabled = !_sending;
@@ -25,13 +25,10 @@ public partial class AiAssistantPanel
             var task = _service?.GetTask(_session);
             RefreshPlanUi(task);
             TaskSummaryText.Text = task == null ? (_session.TaskTrackingEnabled
-                ? "任务对话 · 发送后创建任务并保存步骤。可点击“设为非任务”改为普通聊天。"
-                : "普通对话 · 不自动创建或更新任务。需要保存新的任务时，点击“设为任务”。") :
-                $"{task.Title} · {TaskStatusLabel(task.Status)} · {task.Steps.Count(s => s.Status == "completed")}/{task.Steps.Count} 步完成 · {task.Mode}\n" +
-                string.Join("\n", task.Steps.Select((s, i) => $"{i + 1}. [{s.Status}] {s.Title}")) +
-                (string.IsNullOrWhiteSpace(task.NextAction) ? "" : "\n下一步：" + task.NextAction) +
-                (task.Status == "completed" ? "\n任务已完成；继续聊天不会把它放回当前任务列表。" : "");
-            TaskTrackingButton.Content = _session.TaskTrackingEnabled ? "设为非任务" : "设为任务";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_2bb7f1a3d9372fbb", "任务对话 · 发送后创建任务并保存步骤。可点击“设为非任务”改为普通聊天。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_e96575b7afb09cc0", "普通对话 · 不自动创建或更新任务。需要保存新的任务时，点击“设为任务”。")) :
+                XCL2.App.Services.Loc.F("Str_Legacy_a685b1998cc65104", "{0} · {1} · {2}/{3} 步完成 · {4}\n{5}{6}{7}", (task.Title), (TaskStatusLabel(task.Status)), (task.Steps.Count(s => s.Status == "completed")), (task.Steps.Count), (task.Mode), (string.Join("\n", task.Steps.Select((s, i) => $"{i + 1}. [{s.Status}] {s.Title}"))), ((string.IsNullOrWhiteSpace(task.NextAction) ? "" : "\n下一步：" + task.NextAction)), ((task.Status == "completed" ? "\n任务已完成；继续聊天不会把它放回当前任务列表。" : "")));
+            TaskTrackingButton.Content = _session.TaskTrackingEnabled ? XCL2.App.Services.Loc.T("Str_Legacy_ca77b7ce5750cbd8", "设为非任务") : XCL2.App.Services.Loc.T("Str_Legacy_93c349fa369a37f4", "设为任务");
             TaskTrackingButton.IsEnabled = !_sending && !_newSessionDecisionPending;
             ResumeTaskButton.IsEnabled = !_sending && !_newSessionDecisionPending && task?.Status is not ("completed" or "archived");
             ChangeHistoryButton.IsEnabled = !_sending;
@@ -39,8 +36,8 @@ public partial class AiAssistantPanel
         catch (Exception ex)
         {
             RefreshPlanUi(null, "读取任务计划失败：" + ex.Message);
-            TaskSummaryText.Text = "读取任务断点失败：" + ex.Message + "\n聊天仍会保留并按普通对话继续；点击“设为任务”可开始新任务。";
-            TaskTrackingButton.Content = _session.TaskTrackingEnabled ? "设为非任务" : "设为任务";
+            TaskSummaryText.Text = XCL2.App.Services.Loc.F("Str_Legacy_a6325e4c00736694", "读取任务断点失败：{0}\n聊天仍会保留并按普通对话继续；点击“设为任务”可开始新任务。", (ex.Message));
+            TaskTrackingButton.Content = _session.TaskTrackingEnabled ? XCL2.App.Services.Loc.T("Str_Legacy_ca77b7ce5750cbd8", "设为非任务") : XCL2.App.Services.Loc.T("Str_Legacy_93c349fa369a37f4", "设为任务");
             TaskTrackingButton.IsEnabled = !_sending && !_newSessionDecisionPending;
             ResumeTaskButton.IsEnabled = false;
             ChangeHistoryButton.IsEnabled = !_sending;
@@ -54,12 +51,12 @@ public partial class AiAssistantPanel
             var task = _service.GetTask(_session);
             if (task?.Status is "completed" or "archived") task = null;
             task ??= _service.Tasks.List().FirstOrDefault(t => t.Status is not ("completed" or "archived"));
-            if (task == null) { MessageBoxDialog.ShowInfo("暂无已保存任务。", "继续任务"); return; }
+            if (task == null) { MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_c5d20cda93d18c4f", "暂无已保存任务。"), XCL2.App.Services.Loc.T("Str_Legacy_ff4721be7c39c9e4", "继续任务")); return; }
             SwitchToSession(FindRunningSession(task.Id) ?? _service.ResumeTask(task.Id));
-            InputTextBox.Text = "从保存的断点继续任务，先核对当前项目文件和已完成步骤。";
+            InputTextBox.Text = XCL2.App.Services.Loc.T("Str_Legacy_e4a2deba1c111e3b", "从保存的断点继续任务，先核对当前项目文件和已完成步骤。");
             InputTextBox.Focus();
         }
-        catch (Exception ex) { MessageBoxDialog.ShowWarning(ex.Message, "继续任务失败"); }
+        catch (Exception ex) { MessageBoxDialog.ShowWarning(ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_b5c4fe34932679c4", "继续任务失败")); }
     }
     private void TaskTrackingButton_Click(object sender, RoutedEventArgs e)
     {
@@ -71,7 +68,7 @@ public partial class AiAssistantPanel
             RefreshTaskUi();
             RefreshHistory();
         }
-        catch (Exception ex) { MessageBoxDialog.ShowWarning(ex.Message, "更改任务状态失败"); }
+        catch (Exception ex) { MessageBoxDialog.ShowWarning(ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_a0f3a77857804274", "更改任务状态失败")); }
     }
     private void CompletedTasksButton_Click(object sender, RoutedEventArgs e)
     {
@@ -94,13 +91,13 @@ public partial class AiAssistantPanel
             var session = _service.ListSessions().FirstOrDefault(s => s.TaskId == id);
             if (session == null)
             {
-                MessageBoxDialog.ShowInfo("此任务没有保留的对话，任务步骤仍可在已完成任务窗口查看。", "查看已完成任务");
+                MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_7db07ee93566ccbb", "此任务没有保留的对话，任务步骤仍可在已完成任务窗口查看。"), XCL2.App.Services.Loc.T("Str_Legacy_d9cbec20018179af", "查看已完成任务"));
                 return;
             }
             SwitchToSession(_service.LoadSession(session.Id) ?? session);
             RefreshTaskUi();
         }
-        catch (Exception ex) { MessageBoxDialog.ShowWarning(ex.Message, "已完成任务"); }
+        catch (Exception ex) { MessageBoxDialog.ShowWarning(ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_ac1c66e9c6ab0275", "已完成任务")); }
     }
     private void ChangeHistoryButton_Click(object sender, RoutedEventArgs e)
     {
@@ -113,7 +110,7 @@ public partial class AiAssistantPanel
             ids = ids.Concat(AiFileAccessService.Changes.List().Where(c => c.State is "Applied" or "Applying" or "RollingBack").Select(c => c.Id)).Distinct().ToList();
             AiWorkbenchDialogs.History(Window.GetWindow(this), ids);
         }
-        catch (Exception ex) { MessageBoxDialog.ShowWarning(ex.Message, "变更历史"); }
+        catch (Exception ex) { MessageBoxDialog.ShowWarning(ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_8428e8edb9e61b25", "变更历史")); }
     }
     private bool _suppressTaskSelection;
     private sealed record TaskSelectionItem(string Id, string Label);
@@ -143,7 +140,7 @@ public partial class AiAssistantPanel
         }
         catch (Exception ex)
         {
-            TaskSelectionCombo.ItemsSource = new[] { new TaskSelectionItem("", "读取任务失败：" + ex.Message) };
+            TaskSelectionCombo.ItemsSource = new[] { new TaskSelectionItem("", XCL2.App.Services.Loc.F("Str_Legacy_3d1c0f520aa1effa", "读取任务失败：{0}", (ex.Message))) };
             TaskSelectionCombo.SelectedIndex = 0;
         }
         finally { _suppressTaskSelection = false; }
@@ -151,12 +148,12 @@ public partial class AiAssistantPanel
 
     private static string TaskStatusLabel(string status) => status switch
     {
-        "running" => "运行中", "completed" => "已完成", "interrupted" => "已中断",
-        "archived" => "已归档", _ => "已暂停"
+        "running" => XCL2.App.Services.Loc.T("Str_Legacy_db6874422884f714", "运行中"), "completed" => XCL2.App.Services.Loc.T("Str_Legacy_aeeb902fd37a5a0c", "已完成"), "interrupted" => XCL2.App.Services.Loc.T("Str_Legacy_bb0071b047ea0ddd", "已中断"),
+        "archived" => XCL2.App.Services.Loc.T("Str_Legacy_ae9ba5bec4dd940a", "已归档"), _ => XCL2.App.Services.Loc.T("Str_Legacy_1507f2dc61c1435d", "已暂停")
     };
     private static string TaskModeLabel(string mode) => mode switch
     {
-        "Plan" => "规划", "Agent" => "智能执行", _ => "执行"
+        "Plan" => XCL2.App.Services.Loc.T("Str_Legacy_bad215b56aa78530", "规划"), "Agent" => XCL2.App.Services.Loc.T("Str_Legacy_88559b439109d9a8", "智能执行"), _ => XCL2.App.Services.Loc.T("Str_Legacy_7fb85e73abe14b2c", "执行")
     };
 
     private void TaskSelectionCombo_DropDownOpened(object sender, EventArgs e) => RefreshTaskSelection();
@@ -177,7 +174,7 @@ public partial class AiAssistantPanel
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowWarning(ex.Message, "选择任务失败");
+            MessageBoxDialog.ShowWarning(ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_b649944fdc76474f", "选择任务失败"));
             RefreshTaskSelection();
         }
     }

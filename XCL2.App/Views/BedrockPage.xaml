@@ -49,7 +49,7 @@
         <DataTemplate x:Key="MarketEntryContent">
             <StackPanel Orientation="Horizontal">
                 <Path Data="M3,8 L5,3 19,3 21,8 M3,8 L3,11 C3,14 8,14 8,11 C8,14 13,14 13,11 C13,14 18,14 18,11 C18,14 21,14 21,11 L21,8 Z M5,14 L5,21 19,21 19,14 M10,21 L10,16 14,16 14,21" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" Width="20" Height="20" Stretch="Uniform" Margin="0,0,9,0"/>
-                <TextBlock Text="资源市场" VerticalAlignment="Center"/>
+                <TextBlock Text="{DynamicResource Str_Legacy_02cba765ac95aba8}" VerticalAlignment="Center"/>
                 <Path Data="M0,0 L4,4 0,8" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" Width="5" Height="9" Stretch="Uniform" Margin="12,0,0,0" VerticalAlignment="Center"/>
             </StackPanel>
         </DataTemplate>
@@ -69,14 +69,14 @@
             </StackPanel>
 
             <WrapPanel Grid.Row="1" Margin="0,0,0,16">
-                <RadioButton x:Name="BedrockClientTab" Content="客户端" Tag="client" IsChecked="True" Style="{StaticResource DownloadCategoryButton}" Checked="DownloadSection_Checked" Margin="0,0,8,4"/>
-                <RadioButton x:Name="BedrockServerTab" Content="服务端" Tag="server" Style="{StaticResource DownloadCategoryButton}" Checked="DownloadSection_Checked" Margin="0,0,8,4"/>
+                <RadioButton x:Name="BedrockClientTab" Content="{DynamicResource Str_Legacy_419cf0320f9d7f42}" Tag="client" IsChecked="True" Style="{StaticResource DownloadCategoryButton}" Checked="DownloadSection_Checked" Margin="0,0,8,4"/>
+                <RadioButton x:Name="BedrockServerTab" Content="{DynamicResource Str_Legacy_ac07082f72c11336}" Tag="server" Style="{StaticResource DownloadCategoryButton}" Checked="DownloadSection_Checked" Margin="0,0,8,4"/>
             </WrapPanel>
             <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                 <StackPanel Margin="0,0,4,0">
                     <StackPanel x:Name="ClientDownloadSection" services:PageTransitionBehavior.AnimateOnVisible="True">
                     <DockPanel Margin="0,0,0,6" LastChildFill="True">
-                        <Button x:Name="ClientMarketplaceButton" DockPanel.Dock="Right" Content="资源市场" Style="{StaticResource MarketEntryButton}" ContentTemplate="{StaticResource MarketEntryContent}" Margin="12,0,0,0" Click="BedrockClientMarketplace_Click" ToolTip="浏览并下载基岩版行为包、资源包和附加包"/>
+                        <Button x:Name="ClientMarketplaceButton" DockPanel.Dock="Right" Content="{DynamicResource Str_Legacy_02cba765ac95aba8}" Style="{StaticResource MarketEntryButton}" ContentTemplate="{StaticResource MarketEntryContent}" Margin="12,0,0,0" Click="BedrockClientMarketplace_Click" ToolTip="{DynamicResource Str_Legacy_7d10661793a913c8}"/>
                         <TextBlock Text="{DynamicResource Str_Ui_Bedrock_Client}" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
                     </DockPanel>
                     <TextBlock x:Name="BedrockStatusText" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" Text="{DynamicResource Str_Ui_Detecting}"/>
@@ -89,21 +89,21 @@
                              下载安装往列表里加一个之后才能点亮。 -->
                         <Button Content="{DynamicResource Str_Ui_Re_Detect}" Padding="14,7" Margin="10,0,0,0" Click="BedrockDetect_Click"/>
                         <Button Content="{DynamicResource Str_Ui_Open_Data_Folder}" Padding="14,7" Margin="10,0,0,0" Click="BedrockOpenDataDir_Click"/>
-                        <Button Content="登录 / 获取试用 / 购买正版" Padding="14,7" Margin="10,0,0,0" Click="BedrockOpenStore_Click" ToolTip="打开 Microsoft Store 商品页：登录账户、领取官方 Trial、购买正版都在这里完成"/>
-                        <Button Content="手动导入已有基岩版" Padding="14,7" Margin="10,0,0,0" Click="BedrockImportExisting_Click" ToolTip="选择电脑上已经存在的基岩版安装文件夹或 Minecraft.Windows.exe（比如别的启动器下载的）。&#10;正版登录能否完整生效取决于该文件夹本身有没有正确的应用包信息；如果不完整，只能进入离线/Demo（试用）模式。"/>
+                        <Button Content="{DynamicResource Str_Legacy_4072a871cacf69b6}" Padding="14,7" Margin="10,0,0,0" Click="BedrockOpenStore_Click" ToolTip="{DynamicResource Str_Legacy_cff26748ea6a40b8}"/>
+                        <Button Content="{DynamicResource Str_Legacy_eac9446f8b0fa14c}" Padding="14,7" Margin="10,0,0,0" Click="BedrockImportExisting_Click" ToolTip="{DynamicResource Str_Legacy_5009a66b276e67ff}"/>
                     </WrapPanel>
 
                     <!-- 运行中的基岩版进程管理：支持一键关闭全部，也可以按 PID/已知实例选择关闭。
                          进程枚举只识别 Minecraft.Windows*，不会误杀 Java 版的 java/javaw。 -->
                     <StackPanel x:Name="BedrockProcessActions" Orientation="Horizontal" Margin="0,0,0,8">
-                        <Button x:Name="BedrockCloseAllBtn" Content="一键关闭基岩版" Padding="14,7" Click="BedrockCloseAll_Click" IsEnabled="False"/>
-                        <ComboBox x:Name="BedrockRunningProcessCombo" Width="360" Margin="10,0,0,0" VerticalContentAlignment="Center" ToolTip="运行中的 Minecraft for Windows 进程；能读取路径时会标出对应的本地实例" SelectionChanged="BedrockRunningProcessCombo_SelectionChanged"/>
-                        <Button Content="刷新运行实例" Padding="14,7" Margin="10,0,0,0" Click="BedrockRefreshRunningProcesses_Click"/>
-                        <Button x:Name="BedrockCloseSelectedProcessBtn" Content="关闭选中实例" Padding="14,7" Margin="10,0,0,0" Click="BedrockCloseSelectedProcess_Click" IsEnabled="False"/>
+                        <Button x:Name="BedrockCloseAllBtn" Content="{DynamicResource Str_Legacy_4a2bd7ecb1fc2fcc}" Padding="14,7" Click="BedrockCloseAll_Click" IsEnabled="False"/>
+                        <ComboBox x:Name="BedrockRunningProcessCombo" Width="360" Margin="10,0,0,0" VerticalContentAlignment="Center" ToolTip="{DynamicResource Str_Legacy_16c6e909a4a09668}" SelectionChanged="BedrockRunningProcessCombo_SelectionChanged"/>
+                        <Button Content="{DynamicResource Str_Legacy_27b9f86bb1843a1c}" Padding="14,7" Margin="10,0,0,0" Click="BedrockRefreshRunningProcesses_Click"/>
+                        <Button x:Name="BedrockCloseSelectedProcessBtn" Content="{DynamicResource Str_Legacy_f7a6fe0457efd30e}" Padding="14,7" Margin="10,0,0,0" Click="BedrockCloseSelectedProcess_Click" IsEnabled="False"/>
                     </StackPanel>
-                    <TextBlock x:Name="BedrockProcessStatusText" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,8" Foreground="{DynamicResource TextSecondaryBrush}" Text="没有检测到正在运行的基岩版进程。"/>
+                    <TextBlock x:Name="BedrockProcessStatusText" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,8" Foreground="{DynamicResource TextSecondaryBrush}" Text="{DynamicResource Str_Legacy_637eb4b60950dd9a}"/>
 
-                    <TextBlock TextWrapping="Wrap" FontSize="11" Margin="0,0,0,10" Foreground="{DynamicResource TextSecondaryBrush}" Text="点「启动基岩版」后由 Minecraft for Windows 自己判断当前账户的授权状态：正版直接进入游戏，只有官方 Trial/Demo 就进入 Trial，都没有则由它自己引导登录/试用/购买——启动器不读取、不修改该状态。"/>
+                    <TextBlock TextWrapping="Wrap" FontSize="11" Margin="0,0,0,10" Foreground="{DynamicResource TextSecondaryBrush}" Text="{DynamicResource Str_Legacy_606e4e2dc108dd18}"/>
 
                     <!-- 基岩版客户端下载 -->
                     <TextBlock Text="{DynamicResource Str_Ui_Bedrock_Client_Download}" FontWeight="Bold" FontSize="13" Margin="0,0,0,4"/>
@@ -137,10 +137,10 @@
                     </WrapPanel>
 
                     <WrapPanel Margin="0,8,0,12">
-                        <Button x:Name="ClientFavoriteButton" Content="☆ 收藏选中版本" Tag="client" Style="{StaticResource SecondaryButton}" Click="ToggleBedrockFavorite_Click" Margin="0,0,8,4"/>
-                        <Button Content="版本 Wiki ↗" Tag="client" Style="{StaticResource SecondaryButton}" Click="OpenBedrockWiki_Click" Margin="0,0,8,4"/>
+                        <Button x:Name="ClientFavoriteButton" Content="{DynamicResource Str_Legacy_57110830059beb9b}" Tag="client" Style="{StaticResource SecondaryButton}" Click="ToggleBedrockFavorite_Click" Margin="0,0,8,4"/>
+                        <Button Content="{DynamicResource Str_Legacy_939792c015117c07}" Tag="client" Style="{StaticResource SecondaryButton}" Click="OpenBedrockWiki_Click" Margin="0,0,8,4"/>
                     </WrapPanel>
-                    <TextBlock Text="已收藏版本" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <TextBlock Text="{DynamicResource Str_Legacy_03111d3f3c54fd56}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
                     <ComboBox x:Name="ClientFavoriteCombo" DisplayMemberPath="Title" SelectionChanged="FavoriteVersion_SelectionChanged" HorizontalAlignment="Left" MinWidth="260" Margin="0,0,0,12"/>
                     <!-- 已下载客户端实例列表 -->
                     <TextBlock Text="{DynamicResource Str_Ui_Installed_Client_Instances}" FontWeight="Bold" FontSize="13" Margin="0,10,0,4"/>
@@ -157,7 +157,7 @@
                     </StackPanel>
                     <StackPanel x:Name="ServerDownloadSection" Visibility="Collapsed" services:PageTransitionBehavior.AnimateOnVisible="True">
                     <DockPanel Margin="0,0,0,6" LastChildFill="True">
-                        <Button x:Name="ServerMarketplaceButton" DockPanel.Dock="Right" Content="资源市场" Style="{StaticResource MarketEntryButton}" ContentTemplate="{StaticResource MarketEntryContent}" Margin="12,0,0,0" Click="BedrockServerMarketplace_Click" ToolTip="浏览并下载供基岩版服务器使用的行为包、资源包和附加包"/>
+                        <Button x:Name="ServerMarketplaceButton" DockPanel.Dock="Right" Content="{DynamicResource Str_Legacy_02cba765ac95aba8}" Style="{StaticResource MarketEntryButton}" ContentTemplate="{StaticResource MarketEntryContent}" Margin="12,0,0,0" Click="BedrockServerMarketplace_Click" ToolTip="{DynamicResource Str_Legacy_08e57e16e6f78f46}"/>
                         <TextBlock Text="{DynamicResource Str_Ui_Bedrock_Dedicated_Server}" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
                     </DockPanel>
                     <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10" Foreground="{DynamicResource TextSecondaryBrush}" Text="{DynamicResource Str_Ui_Bedrock_Dedicated_Server_Is_Published_Fr}"/>
@@ -190,10 +190,10 @@
                     <TextBlock x:Name="BedrockServerStatusText" FontSize="12" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
 
                     <WrapPanel Margin="0,8,0,12">
-                        <Button x:Name="ServerFavoriteButton" Content="☆ 收藏选中版本" Tag="server" Style="{StaticResource SecondaryButton}" Click="ToggleBedrockFavorite_Click" Margin="0,0,8,4"/>
-                        <Button Content="版本 Wiki ↗" Tag="server" Style="{StaticResource SecondaryButton}" Click="OpenBedrockWiki_Click" Margin="0,0,8,4"/>
+                        <Button x:Name="ServerFavoriteButton" Content="{DynamicResource Str_Legacy_57110830059beb9b}" Tag="server" Style="{StaticResource SecondaryButton}" Click="ToggleBedrockFavorite_Click" Margin="0,0,8,4"/>
+                        <Button Content="{DynamicResource Str_Legacy_939792c015117c07}" Tag="server" Style="{StaticResource SecondaryButton}" Click="OpenBedrockWiki_Click" Margin="0,0,8,4"/>
                     </WrapPanel>
-                    <TextBlock Text="已收藏版本" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <TextBlock Text="{DynamicResource Str_Legacy_03111d3f3c54fd56}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
                     <ComboBox x:Name="ServerFavoriteCombo" DisplayMemberPath="Title" SelectionChanged="FavoriteVersion_SelectionChanged" HorizontalAlignment="Left" MinWidth="260" Margin="0,0,0,12"/>
                     <!-- 已安装实例列表：下过不止一个版本时，选哪个启动一目了然。 -->
                     <TextBlock Text="{DynamicResource Str_Ui_Installed_Instances}" FontWeight="Bold" FontSize="13" Margin="0,14,0,4"/>

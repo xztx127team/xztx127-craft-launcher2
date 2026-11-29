@@ -18,6 +18,7 @@ internal static class PluginLaunchPrivacy
         UseHighPerformanceGpu = source.UseHighPerformanceGpu,
         ShowConsoleWindow = source.ShowConsoleWindow,
         UseTouchMode = source.UseTouchMode,
+        ProcessMode = source.ProcessMode,
         IsolateVersion = source.IsolateVersion,
         GameLanguage = source.GameLanguage,
         GraphicsApiPreference = source.GraphicsApiPreference,

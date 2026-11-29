@@ -26,9 +26,11 @@ public sealed class PerformanceMetricsService
 
     /// <summary>请先在进程列表所属的 UI 线程取得 Running 快照；这里不访问任何原生计数。</summary>
     public static IReadOnlyList<PerformanceGameTarget> CreateJavaTargets(IEnumerable<GameProcessInfo> games)
-        => games.Select(game => new PerformanceGameTarget(game.Pid,
+        => games.Where(game => !game.HasExited).Select(game => new PerformanceGameTarget(game.Pid,
             PerformanceMetricsMath.CreateInstanceId(game.VersionId, game.GameDir, game.Pid),
-            game.VersionId, "Java") { TrackedProcess = game.Process })
+            game.VersionId + (game.IsInProcessJvm ? "（内嵌 · 与启动器共用进程）" : ""), "Java")
+            { TrackedProcess = game.DetachedProcess, SharesLauncherProcess = game.IsInProcessJvm,
+                IsSessionAlive = () => !game.HasExited })
             .Where(game => game.ProcessId > 0).DistinctBy(game => game.ProcessId).ToArray();
 
     /// <summary>CPU 百分比按整机逻辑核总算力计算。长时间暂停后重新建立基线，不显示暂停期均值。</summary>
@@ -71,7 +73,13 @@ public sealed class PerformanceMetricsService
         {
             token.ThrowIfCancellationRequested();
             active.Add(target.ProcessId);
-            games.Add(ReadProcess(target, logicalProcessors));
+            if (target.IsSessionAlive?.Invoke() == false) continue;
+            // Read the host only once per interval: a second read would consume its CPU baseline.
+            games.Add(target.SharesLauncherProcess
+                ? new PerformanceGameSample(target.ProcessId, target.InstanceId, target.DisplayName, target.Edition,
+                    launcher.CpuPercent, launcher.WorkingSetBytes, launcher.CpuUnavailableReason, launcher.MemoryUnavailableReason)
+                    { SharesLauncherProcess = true }
+                : ReadProcess(target, logicalProcessors));
         }
         foreach (var pid in _processBaselines.Keys.Where(pid => !active.Contains(pid)).ToArray())
             _processBaselines.Remove(pid);
@@ -94,7 +102,7 @@ public sealed class PerformanceMetricsService
         try
         {
             // 使用原跟踪句柄验证仍是同一次启动，不能仅凭 PID 认定身份。
-            if (target.TrackedProcess?.HasExited == true)
+            if (target.IsSessionAlive?.Invoke() == false || target.TrackedProcess?.HasExited == true)
                 return Unavailable(target, "进程已退出。");
             using var process = Process.GetProcessById(target.ProcessId);
             if (process.HasExited) return Unavailable(target, "进程已退出。");

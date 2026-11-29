@@ -237,8 +237,8 @@ public partial class SettingsPage
                 .Select(game => new PerformanceInstanceChoice(game.InstanceId, game.DisplayName, game.DisplayName + $" · PID {game.ProcessId}")))
             .DistinctBy(choice => choice.Id).OrderBy(choice => choice.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         if (!string.IsNullOrEmpty(selectedId) && targets.All(choice => choice.Id != selectedId))
-            targets.Insert(0, new PerformanceInstanceChoice(selectedId, selectedName ?? "", (selectedName ?? "已选实例") + "（未运行）"));
-        targets.Insert(0, new PerformanceInstanceChoice("", "", "请选择一个运行实例"));
+            targets.Insert(0, new PerformanceInstanceChoice(selectedId, selectedName ?? "", XCL2.App.Services.Loc.F("Str_Legacy_761b69182422d41d", "{0}（未运行）", ((selectedName ?? "已选实例")))));
+        targets.Insert(0, new PerformanceInstanceChoice("", "", XCL2.App.Services.Loc.T("Str_Legacy_8e587bd5c64d54e1", "请选择一个运行实例")));
         var suppress = _suppressDirtyTracking;
         _suppressDirtyTracking = true;
         try

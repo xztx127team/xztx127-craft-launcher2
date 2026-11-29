@@ -21,7 +21,7 @@ public partial class MainWindow
     }
 
     /// <summary>只读崩溃分析放在非模态右侧抽屉；收起保留报告和后台请求。</summary>
-    internal Task ShowCrashAnalysisOverlayAsync(string prompt, string sessionTitle)
+    internal Task ShowCrashAnalysisOverlayAsync(string prompt, string sessionTitle, Action? onOpened = null)
     {
         if (!EnsureNotRestrictedModeForAi() || !EnsureAiTermsAccepted()) return Task.CompletedTask;
         EnsureAiSideDrawer();
@@ -31,6 +31,7 @@ public partial class MainWindow
         report.SetRevealAction(() => ShowAiSideDrawer(report.DrawerEntry));
         PreviewFluentTheme.ApplyTo(report);
         ShowAiSideDrawer(report.DrawerEntry);
+        onOpened?.Invoke();
         return Task.CompletedTask;
     }
 }

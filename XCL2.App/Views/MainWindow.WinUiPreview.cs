@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Shell;
 using System.Windows.Threading;
@@ -14,6 +16,9 @@ public partial class MainWindow
     private bool _previewVisualMode;
     private bool _previewSwitching;
     private bool _updatingPreviewNavigation;
+    private bool _previewNavigationRefreshQueued;
+    private string? _lastVisiblePreviewCategory;
+    private readonly Dictionary<Button, object?> _previewOriginalNavigationTags = new();
     private readonly PreviewNavigationState _previewNavigation = new();
     private readonly List<Action> _previewNavigationUnsubscribe = new();
     public event Action? NativePreviewStateChanged;
@@ -47,12 +52,19 @@ public partial class MainWindow
         ConfigService.Saved += QueuePreviewNavigationRefresh;
         ConfigService.Saved += QueuePreviewAppearanceRefresh;
         ThemeService.AppearanceChanged += QueuePreviewAppearanceRefresh;
+        PropertyChangedEventHandler highContrastChanged = (_, args) =>
+        {
+            if (args.PropertyName == nameof(SystemParameters.HighContrast)) QueuePreviewAppearanceRefresh();
+        };
+        SystemParameters.StaticPropertyChanged += highContrastChanged;
         PluginUiContributionRegistry.Changed += QueuePreviewNavigationRefresh;
         Closed += (_, _) =>
         {
             ConfigService.Saved -= QueuePreviewNavigationRefresh;
             ConfigService.Saved -= QueuePreviewAppearanceRefresh;
             ThemeService.AppearanceChanged -= QueuePreviewAppearanceRefresh;
+            SystemParameters.StaticPropertyChanged -= highContrastChanged;
+            _previewStyleResources.Restore();
             _previewPagePalette.Restore();
             PluginUiContributionRegistry.Changed -= QueuePreviewNavigationRefresh;
             foreach (var unsubscribe in _previewNavigationUnsubscribe) unsubscribe();
@@ -60,7 +72,20 @@ public partial class MainWindow
         };
         if (ConfigService.Config.PreviewModeEnabled || App.StartupArgs.EnterPreviewMode) SetPreviewVisualMode(true, persist: false);
     }
-    public bool OpenWinUiPreview() => SetPreviewVisualMode(true);
+    public bool OpenWinUiPreview()
+    {
+        if (_previewVisualMode) return true;
+        if (!PreviewStyleDialog.Show(this, enteringPreview: true)) return false;
+        return SetPreviewVisualMode(true);
+    }
+    internal void OpenPreviewWorkspace()
+    {
+        if (MainContent.Content is PreviewWorkspacePage) return;
+        NavigateLazy(() => new PreviewWorkspacePage(this));
+    }
+
+    internal void NavigateToPreviewCapture() => NavigateToToolboxTab(CaptureToolPolicy.TabIndex);
+
     public void CloseNativePreview() => SetPreviewVisualMode(false);
 
     private bool SetPreviewVisualMode(bool enabled, bool persist = true)
@@ -70,15 +95,12 @@ public partial class MainWindow
         if (_previewVisualMode == enabled) return true;
         bool previous = _previewVisualMode;
         bool previousConfig = ConfigService.Config.PreviewModeEnabled;
-        bool wasVisible = IsVisible;
-        var focused = Keyboard.FocusedElement;
+        var focused = IsKeyboardFocusWithin ? Keyboard.FocusedElement as UIElement : null;
         _previewSwitching = true;
         try
         {
             DownloadQueuePopup.IsOpen = false;
-            // Remove the old presentation before showing the new one.
-            // Existing page objects retain handlers, drafts and running tasks.
-            if (wasVisible) Hide();
+            // WPF presents this dispatcher turn together. Keep the window and its z-order in place.
             PreviewFluentTheme.SetEnabled(enabled, this);
             _previewVisualMode = enabled;
             ApplyPreviewLayout();
@@ -101,18 +123,14 @@ public partial class MainWindow
             catch (Exception restoreError) { LauncherLogService.AppendLine("[界面切换恢复] " + restoreError); }
             RaisePreviewStateChanged();
             LauncherLogService.AppendLine("[新界面预览] " + ex);
-            if (wasVisible) Show();
-            MessageBoxDialog.ShowWarning("新界面切换失败，已恢复原界面：" + ex.Message, "新界面预览");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_ab816505a609ac0a", "新界面切换失败，已恢复原界面：{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Legacy_53c303af1404da92", "新界面预览"));
             return false;
         }
         finally
         {
             _previewSwitching = false;
-            if (wasVisible)
-            {
-                Show(); Activate();
-                if (focused is UIElement { IsVisible: true } element) element.Focus();
-            }
+            if (IsActive && !IsKeyboardFocusWithin && focused is { IsVisible: true, IsEnabled: true })
+                focused.Focus();
         }
     }
     private void ApplyPreviewLayout()
@@ -156,16 +174,18 @@ public partial class MainWindow
 
     private void QueuePreviewNavigationRefresh()
     {
-        if (_isWindowClosed) return;
+        if (_isWindowClosed || _previewNavigationRefreshQueued) return;
+        _previewNavigationRefreshQueued = true;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
         {
+            _previewNavigationRefreshQueued = false;
             if (!_isWindowClosed) UpdatePreviewNavigationSelection();
         }));
     }
 
     private string? CurrentPreviewPage() => MainContent.Content?.GetType().Name switch
     {
-        "HomePage" => "home", "VersionSelectPage" => "instances",
+        "HomePage" => "home", "VersionSelectPage" or "PreviewWorkspacePage" => "instances",
         "DownloadCenterPage" or "ModDetailPage" => "downloads",
         "MultiplayerPage" => "multiplayer", "WorldArchivePage" => "worlds",
         "ModManagerPage" => "mods", "ServerManagerPage" => "servers",
@@ -177,11 +197,35 @@ public partial class MainWindow
         _ => _activePluginPage == null ? null : "plugin:" + _activePluginPage
     };
 
+    private void PreviewCategoryTabs_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || Keyboard.FocusedElement is not Button current)
+            return;
+        var tabs = PreviewCategoryTabs.Children.OfType<Button>().Where(tab => tab.IsVisible && tab.IsEnabled).ToList();
+        int index = tabs.IndexOf(current);
+        if (index < 0) return;
+        int forward = PreviewCategoryTabs.FlowDirection == FlowDirection.RightToLeft ? -1 : 1;
+        int next = e.Key switch
+        {
+            Key.Left => (index - forward + tabs.Count) % tabs.Count,
+            Key.Right => (index + forward + tabs.Count) % tabs.Count,
+            Key.Home => 0,
+            Key.End => tabs.Count - 1,
+            _ => -1
+        };
+        if (next < 0) return;
+        // Moving focus previews a destination. Space or Enter invokes the normal navigation guards.
+        tabs[next].Focus();
+        tabs[next].BringIntoView();
+        e.Handled = true;
+    }
+
     private void PreviewCategory_Click(object sender, RoutedEventArgs e)
     {
         if (!_previewVisualMode || sender is not Button { CommandParameter: string category }) return;
         var available = PreviewBuiltInNavigation().Where(item => item.Button.Visibility == Visibility.Visible && item.Button.IsEnabled).ToArray();
         var destination = _previewNavigation.SelectCategory(category, available.Select(item => item.Page));
+        if (destination == null) return;
         UpdatePreviewNavigationSelection(synchronizePage: false);
         var target = available.FirstOrDefault(item => item.Page == destination).Button;
         if (target != null && CurrentPreviewPage() != destination)
@@ -205,18 +249,51 @@ public partial class MainWindow
                     host.Visibility = !_previewVisualMode || PreviewNavigationState.CategoryForPage(pageKey) == _previewNavigation.Category
                         ? Visibility.Visible : Visibility.Collapsed;
             foreach (var (pageKey, button) in entries)
-                button.Tag = _previewVisualMode && pageKey == active ? "PreviewSelected" : null;
+                SetPreviewNavigationTag(button, pageKey == active);
             foreach (var categoryButton in PreviewCategoryTabs.Children.OfType<Button>())
             {
                 if (categoryButton.CommandParameter is not string category) continue;
-                categoryButton.Tag = category == _previewNavigation.Category ? "PreviewSelected" : null;
+                bool selectedCategory = category == _previewNavigation.Category;
+                SetPreviewNavigationTag(categoryButton, selectedCategory);
+                if (_previewVisualMode && selectedCategory)
+                    categoryButton.SetResourceReference(AutomationProperties.ItemStatusProperty, "Str_Legacy_60a4ff74899dd85c");
+                else categoryButton.ClearValue(AutomationProperties.ItemStatusProperty);
                 categoryButton.IsEnabled = entries.Any(item => PreviewNavigationState.CategoryForPage(item.Page) == category &&
                     item.Button.Visibility == Visibility.Visible && item.Button.IsEnabled);
             }
-            LogoText.Text = _previewVisualMode ? PreviewNavigationState.Categories.First(item => item.Id == _previewNavigation.Category).Title : "XCL2";
+            if (_previewVisualMode && _lastVisiblePreviewCategory != _previewNavigation.Category)
+            {
+                _lastVisiblePreviewCategory = _previewNavigation.Category;
+                var selected = PreviewCategoryTabs.Children.OfType<Button>()
+                    .FirstOrDefault(button => button.CommandParameter as string == _previewNavigation.Category);
+                // Keep the active group reachable when the top navigation has horizontal scrolling.
+                if (selected != null)
+                {
+                    LogoText.SetBinding(TextBlock.TextProperty, new Binding(nameof(Button.Content)) { Source = selected });
+                    _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded,
+                        new Action(() => { if (_previewVisualMode && selected.IsVisible) selected.BringIntoView(); }));
+                }
+            }
+            if (!_previewVisualMode)
+            {
+                LogoText.Text = "XCL2";
+                _lastVisiblePreviewCategory = null;
+                _previewOriginalNavigationTags.Clear();
+            }
             if (MainContent.Content is DependencyObject page) PreviewFluentTheme.ApplyTo(page);
         }
         finally { _updatingPreviewNavigation = false; }
+    }
+
+    private void SetPreviewNavigationTag(Button button, bool selected)
+    {
+        if (_previewVisualMode)
+        {
+            if (!_previewOriginalNavigationTags.ContainsKey(button)) _previewOriginalNavigationTags[button] = button.Tag;
+            button.Tag = selected ? "PreviewSelected" : _previewOriginalNavigationTags[button];
+        }
+        else if (_previewOriginalNavigationTags.TryGetValue(button, out var original) && Equals(button.Tag, "PreviewSelected"))
+            button.Tag = original;
     }
 
     private void NavPlugins_Click(object sender, RoutedEventArgs e) => OpenPluginManager();

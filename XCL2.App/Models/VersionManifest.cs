@@ -91,6 +91,7 @@ public static class VersionManifestSortExtensions
 /// <summary>version_id.json 的核心字段（客户端 jar、库、资源索引、主类等）</summary>
 public class VersionDetail
 {
+    [JsonPropertyName("type")] public string? Type { get; set; }
     [JsonPropertyName("id")] public string Id { get; set; } = "";
     [JsonPropertyName("mainClass")] public string MainClass { get; set; } = "";
     [JsonPropertyName("inheritsFrom")] public string? InheritsFrom { get; set; }
@@ -165,6 +166,7 @@ public class LibraryEntry
     [JsonPropertyName("downloads")] public LibraryDownloads? Downloads { get; set; }
     [JsonPropertyName("rules")] public List<LibraryRule>? Rules { get; set; }
     [JsonPropertyName("natives")] public Dictionary<string, string>? Natives { get; set; }
+    [JsonPropertyName("extract")] public LibraryExtraction? Extract { get; set; }
 
     /// <summary>
     /// Fabric/Quilt 风格的库条目没有 "downloads" 对象，只给 Maven 坐标 name + 仓库 url，
@@ -180,15 +182,18 @@ public class LibraryEntry
     public string? GetMavenPath()
     {
         if (string.IsNullOrWhiteSpace(Name)) return null;
-        var parts = Name.Split(':');
-        if (parts.Length < 3) return null;
+        var coordinate = Name.Split('@', 2);
+        var parts = coordinate[0].Split(':');
+        if (parts.Length is < 3 or > 4 || parts.Any(string.IsNullOrWhiteSpace)) return null;
+        var extension = coordinate.Length == 2 ? coordinate[1] : "jar";
+        if (extension.Length == 0 || extension.Any(c => !char.IsAsciiLetterOrDigit(c))) return null;
 
         var group = parts[0].Replace('.', '/');
         var artifact = parts[1];
         var version = parts[2];
         var classifier = parts.Length > 3 ? "-" + parts[3] : "";
 
-        return $"{group}/{artifact}/{version}/{artifact}-{version}{classifier}.jar";
+        return $"{group}/{artifact}/{version}/{artifact}-{version}{classifier}.{extension}";
     }
 
     /// <summary>
@@ -213,6 +218,11 @@ public class LibraryEntry
         }
         return allow;
     }
+}
+
+public class LibraryExtraction
+{
+    [JsonPropertyName("exclude")] public List<string>? Exclude { get; set; }
 }
 
 public class LibraryDownloads

@@ -16,19 +16,17 @@ public sealed class LoadedPluginInfo
     /// <summary>插件 DLL / EXE 的安装路径。</summary>
     public required string FilePath { get; init; }
 
-    /// <summary>成功加载时的插件实例；加载失败（缺依赖/没有实现 IPlugin/构造函数抛异常等）
-    /// 时为 null，具体原因看 LoadError。</summary>
+    /// <summary>保留旧二进制 API；插件实例仅存在于工作进程，宿主始终为 null。</summary>
     public IPlugin? Plugin { get; init; }
 
     /// <summary>加载失败时的异常描述；成功加载时为 null。</summary>
-    public string? LoadError { get; init; }
+    public string? LoadError { get; internal set; }
 
     /// <summary>用户是否已启用该插件（持久化在 plugins-state.json 里）。
     /// 被禁用的插件文件仍然会被扫描到、显示在列表里，但不会执行 Initialize。</summary>
     public bool Enabled { get; set; }
 
-    /// <summary>该插件对应的 PluginContext，仅在本轮 DLL 成功初始化时非 null，
-    /// "配置"按钮据此拿到 ctx 传给 Plugin.CreateSettingsPanel。</summary>
+    /// <summary>宿主 broker 上下文；配置界面只使用声明式注册，不直接调用插件 DLL。</summary>
     public PluginContext? Context { get; init; }
 
     /// <summary>外部进程插件；不会按 .NET IPlugin 接口加载。</summary>
@@ -38,10 +36,13 @@ public sealed class LoadedPluginInfo
     public Process? RunningProcess { get; init; }
 
     /// <summary>仅导入时运行模式下，该插件已成功启动过。</summary>
-    public bool StartedOnce { get; init; }
+    public bool StartedOnce { get; internal set; }
     public PluginMetadata? Metadata { get; init; }
     public ImmutableArray<PluginLoadDiagnostic> Diagnostics { get; init; } = ImmutableArray<PluginLoadDiagnostic>.Empty;
     public ImmutableArray<string> GrantedPermissions { get; init; } = ImmutableArray<string>.Empty;
+    public PluginExecutionMode ExecutionMode { get; init; } = PluginExecutionMode.Sandbox;
+    public string RuntimeStatus { get; internal set; } = "未运行";
+    public string? AuthorizationFingerprint { get; init; }
     internal ImmutableArray<string> RequiredDependencyPaths { get; set; } = ImmutableArray<string>.Empty;
 }
 
@@ -50,7 +51,7 @@ public enum PluginInstallConflictAction { Cancel, Copy, Replace }
 public sealed record PluginOperationResult(string FilePath, bool Success, string? Error = null);
 
 /// <summary>管理独立安装、影子加载、状态与单个插件的停止/删除。</summary>
-public sealed class PluginManager
+public sealed partial class PluginManager
 {
     private readonly Dictionary<string, PluginPipeSession> _exeSessions = new(StringComparer.OrdinalIgnoreCase);
     private sealed class PluginState
@@ -60,52 +61,24 @@ public sealed class PluginManager
         public bool StartedOnce { get; set; }
         public string? PermissionFingerprint { get; set; }
         public List<string> GrantedPermissions { get; set; } = new();
+        public List<string> RequestedPermissions { get; set; } = new();
+        public string? AuthorizedPluginId { get; set; }
+        public string? RetainedForFingerprint { get; set; }
+        public PluginExecutionMode ExecutionMode { get; set; } = PluginExecutionMode.Sandbox;
+        public string? ExecutionFingerprint { get; set; }
     }
-
-    private sealed class PluginLoadContext : AssemblyLoadContext
-    {
-        private readonly AssemblyDependencyResolver _resolver;
-        private readonly string _directory;
-        public PluginLoadContext(string path) : base($"XCL2Plugin:{Path.GetFileName(path)}", isCollectible: true)
-        {
-            _resolver = new AssemblyDependencyResolver(path);
-            _directory = Path.GetDirectoryName(path)!;
-        }
-
-        protected override Assembly? Load(AssemblyName name)
-        {
-            // 接口必须和宿主共享同一个程序集，否则 IsAssignableFrom 永远为 false。
-            if (name.Name == typeof(IPlugin).Assembly.GetName().Name) return null;
-            var path = _resolver.ResolveAssemblyToPath(name);
-            if (path == null && name.Name != null)
-            {
-                var adjacent = Path.Combine(_directory, name.Name + ".dll");
-                if (File.Exists(adjacent)) path = adjacent;
-            }
-            return path == null ? null : LoadFromAssemblyPath(path);
-        }
-
-        protected override nint LoadUnmanagedDll(string name)
-        {
-            var path = _resolver.ResolveUnmanagedDllToPath(name);
-            return path == null ? nint.Zero : LoadUnmanagedDllFromPath(path);
-        }
-    }
-
 
     private sealed class InstallManifest
     {
         public string EntryFile { get; set; } = "";
         public string? InstanceSuffix { get; set; }
     }
-    private sealed record Runtime(AssemblyLoadContext Context, string Directory);
     private const string ManifestName = ".xcl-plugin.json";
     private readonly string _pluginsRoot;
     private readonly string _installedDir;
     private readonly string _configDir;
     private readonly string _dataDir;
     private readonly string _stateFilePath;
-    private readonly Dictionary<string, Runtime> _runtimes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Action<string> _logSink;
     private readonly HashSet<string> _activePluginIds = new(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyList<LoadedPluginInfo> Plugins { get; private set; } = Array.Empty<LoadedPluginInfo>();
@@ -132,8 +105,8 @@ public sealed class PluginManager
     public string? LastBackupPath { get; private set; }
     public async Task<string> BackupBeforeUpgradeAsync(CancellationToken ct)
     {
-        ShutdownAll(); ct.ThrowIfCancellationRequested();
-        LastBackupPath = await Task.Run(() => PluginUpgradeBackup.Create(_pluginsRoot), ct);
+        ct.ThrowIfCancellationRequested(); ShutdownAll();
+        LastBackupPath = await Task.Run(() => PluginUpgradeBackup.Create(_pluginsRoot, ct), ct);
         return LastBackupPath;
     }
     public string BackupBeforeUpgrade()
@@ -148,8 +121,18 @@ public sealed class PluginManager
         ShutdownAll(); LastBackupPath = PluginUpgradeBackup.Create(_pluginsRoot);
         PluginUpgradeBackup.Restore(backup, _pluginsRoot);
     }
-    public string InstallUpgrade(string package, string targetEntry)
+    public async Task RestoreUpgradeBackupAsync(string backup, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested(); ShutdownAll();
+        LastBackupPath = await Task.Run(() => PluginUpgradeBackup.Create(_pluginsRoot, ct), ct);
+        await Task.Run(() => PluginUpgradeBackup.Restore(backup, _pluginsRoot, ct), ct);
+    }
+    public string InstallUpgrade(string package, string targetEntry) => InstallUpgrade(package, targetEntry, null);
+
+    internal string InstallUpgrade(string package, string targetEntry, string? expectedPackageHash)
+    {
+        // Hold the exact reviewed package open against writes/deletion until commit.
+        using var packageGuard = PluginUpgradeExport.OpenReviewedPackage(package, expectedPackageHash);
         var target = RequireInstalledEntry(targetEntry);
         var parent = Path.GetDirectoryName(target)!;
         var conflict = parent.Equals(_installedDir, StringComparison.OrdinalIgnoreCase) ? target : parent;
@@ -158,12 +141,10 @@ public sealed class PluginManager
         {
             ExtractPackage(package, unpack); var entry = PluginManifestReader.ReadEntry(unpack);
             if (entry != Path.GetFileName(target)) throw new IOException("升级包入口与原插件不一致。");
-            var previous = PluginManifestReader.Read(target, "");
+            var previous = GetAuthorizationSnapshot(target);
             var next = PluginManifestReader.Read(Path.Combine(unpack, entry), "")!;
-            var expectedId = previous?.DeclaredId ?? Plugins.FirstOrDefault(p => p.FilePath.Equals(target, StringComparison.OrdinalIgnoreCase))?.Plugin?.Id;
-            if (expectedId != null && next.DeclaredId != expectedId) throw new IOException("升级包的插件 ID 与原插件不一致。");
-            var retained = GetGrantedPermissions(target).Where(p => next.Permissions.Contains(p, StringComparer.Ordinal)).ToArray();
-            return InstallEntry(Path.Combine(unpack, entry), PluginInstallConflictAction.Replace, unpack, conflict, false, retained)!;
+            if (next.DeclaredId != previous.Metadata.DeclaredId) throw new IOException("升级包的插件 ID 与原插件不一致。");
+            return InstallEntry(Path.Combine(unpack, entry), PluginInstallConflictAction.Replace, unpack, conflict, false)!;
         }
         finally { TryDelete(unpack); }
     }
@@ -232,16 +213,34 @@ public sealed class PluginManager
     }
     private static void CopyDirectory(string source, string destination)
     {
-        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
-            throw new IOException("插件目录不能包含目录链接。");
-        Directory.CreateDirectory(destination);
-        foreach (var file in Directory.EnumerateFiles(source))
+        source = Path.GetFullPath(source); destination = Path.GetFullPath(destination);
+        PluginAuthorizationPolicy.RequirePhysicalPath(source);
+        PluginAuthorizationPolicy.RequirePhysicalPath(destination, allowMissing: true);
+        if (destination.Equals(source, StringComparison.OrdinalIgnoreCase) ||
+            destination.StartsWith(source.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("插件安装目标不能位于导入目录内部。");
+        long bytes = 0; var files = 0; var directories = 0;
+        void Copy(string from, string to, int depth)
         {
-            if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("插件目录不能包含文件链接。");
-            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), true);
+            if (depth > 64 || ++directories > 10000) throw new IOException("插件目录嵌套或目录数量超过安装上限。");
+            PluginAuthorizationPolicy.RequirePhysicalPath(from);
+            PluginAuthorizationPolicy.RequirePhysicalPath(to, allowMissing: true);
+            Directory.CreateDirectory(to);
+            PluginAuthorizationPolicy.RequirePhysicalPath(to);
+            foreach (var file in Directory.EnumerateFiles(from))
+            {
+                PluginAuthorizationPolicy.RequirePhysicalPath(file);
+                var target = Path.Combine(to, Path.GetFileName(file));
+                PluginAuthorizationPolicy.RequirePhysicalPath(target, allowMissing: true);
+                using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+                bytes = checked(bytes + input.Length);
+                if (++files > 10000 || bytes > 512L * 1024 * 1024) throw new IOException("插件文件数量或体积超过安装上限。");
+                using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+                input.CopyTo(output);
+            }
+            foreach (var child in Directory.EnumerateDirectories(from)) Copy(child, Path.Combine(to, Path.GetFileName(child)), depth + 1);
         }
-        foreach (var dir in Directory.EnumerateDirectories(source)) CopyDirectory(dir, Path.Combine(destination, Path.GetFileName(dir)));
+        Copy(source, destination, 0);
     }
     private static void ValidateSource(string path)
     {
@@ -267,7 +266,22 @@ public sealed class PluginManager
             // Copying only the entry/manifest discards the signature and can fall back to legacy permissions.
             var directory = Path.GetDirectoryName(Path.GetFullPath(sourcePath))!;
             var metadata = PluginManifestReader.Read(sourcePath, "");
-            return InstallEntry(sourcePath, action, metadata == null ? null : directory);
+            if (metadata != null) return InstallEntry(sourcePath, action, directory);
+            // An old loose DLL/EXE may share its folder with unrelated installed plugins.
+            // Import only its bounded dependency graph into a new per-plugin payload.
+            if (action == PluginInstallConflictAction.Cancel && FindInstallConflict(sourcePath) != null) return null;
+            ValidateSource(sourcePath);
+            var loose = Path.Combine(_pluginsRoot, "staging", Guid.NewGuid().ToString("N"));
+            try
+            {
+                PluginAuthorizationPolicy.RequirePhysicalPath(loose, allowMissing: true);
+                Directory.CreateDirectory(loose);
+                PluginAuthorizationPolicy.RequirePhysicalPath(loose);
+                foreach (var file in PluginAuthorizationPolicy.GetLoosePayloadFiles(sourcePath))
+                    File.Copy(file, Path.Combine(loose, Path.GetFileName(file)), false);
+                return InstallEntry(Path.Combine(loose, Path.GetFileName(sourcePath)), action, loose);
+            }
+            finally { TryDelete(loose); }
         }
         var unpack = Path.Combine(_pluginsRoot, "staging", Guid.NewGuid().ToString("N"));
         try
@@ -281,7 +295,10 @@ public sealed class PluginManager
 
     private static void ExtractPackage(string file, string destination)
     {
+        PluginAuthorizationPolicy.RequirePhysicalPath(file);
+        PluginAuthorizationPolicy.RequirePhysicalPath(destination, allowMissing: true);
         Directory.CreateDirectory(destination);
+        PluginAuthorizationPolicy.RequirePhysicalPath(destination);
         var root = Path.GetFullPath(destination) + Path.DirectorySeparatorChar;
         using var zip = System.IO.Compression.ZipFile.OpenRead(file);
         if (zip.Entries.Count > 10000) throw new InvalidDataException("插件包文件数超过限制。");
@@ -295,9 +312,10 @@ public sealed class PluginManager
             var relative = entry.FullName.Replace('\\', '/');
             if (relative.StartsWith('/') || relative.Contains(':') || relative.Split('/').Any(p => p is ".." or "."))
                 throw new InvalidDataException("插件包包含越界路径。");
-            var target = Path.GetFullPath(Path.Combine(destination, relative.Replace('/', Path.DirectorySeparatorChar)));
-            if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !names.Add(target))
+            var target = ArchiveImportSafety.Resolve(destination, relative.TrimEnd('/'));
+            if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !names.Add(target) || relative.Split('/').Length > 65)
                 throw new InvalidDataException("插件包包含越界或重复文件名。");
+            PluginAuthorizationPolicy.RequirePhysicalPath(target, allowMissing: true);
             if (relative.EndsWith('/')) Directory.CreateDirectory(target);
             else
             {
@@ -309,7 +327,7 @@ public sealed class PluginManager
         }
     }
 
-    private string? InstallEntry(string sourcePath, PluginInstallConflictAction action, string? payloadDirectory, string? targetOverride = null, bool enableOnInstall = true, IEnumerable<string>? retainedPermissions = null)
+    private string? InstallEntry(string sourcePath, PluginInstallConflictAction action, string? payloadDirectory, string? targetOverride = null, bool enableOnInstall = true)
     {
         if (!Enum.IsDefined(action)) throw new ArgumentOutOfRangeException(nameof(action));
         var conflict = targetOverride ?? FindInstallConflict(sourcePath);
@@ -333,8 +351,18 @@ public sealed class PluginManager
             f.Equals(conflict, StringComparison.OrdinalIgnoreCase) ||
             Path.GetDirectoryName(f)!.Equals(conflict, StringComparison.OrdinalIgnoreCase)).ToArray();
         var state = LoadState();
+        // Only a still-content-bound decision from the prior installation can survive.
+        // A copied installation, legacy boolean state or unreviewed replacement starts empty.
+        PluginAuthorizationSnapshot? previous = null;
+        if (oldEntries.Length == 1 && state.TryGetValue(StateKey(oldEntries[0]), out var oldState))
+        {
+            try { previous = InspectAuthorization(oldEntries[0], oldState); }
+            catch (Exception ex) when (ex is IOException or BadImageFormatException or JsonException or UnauthorizedAccessException)
+            { _logSink("[PluginManager] 旧插件内容无法验证，不保留旧授权：" + ex.GetType().Name); }
+        }
         var movedOld = false;
         var movedNew = false;
+        var preserveRecovery = false;
         try
         {
             // 先完整写入暂存区，再停止旧实例；依赖与原 DLL/EXE 文件名保持不变。
@@ -358,11 +386,31 @@ public sealed class PluginManager
                 _ = PluginManifestReader.Read(sourcePath, "");
                 File.Copy(publicManifest, Path.Combine(stage, PluginManifestReader.FileName), true);
             }
-            var stagedMetadata = PluginManifestReader.Read(Path.Combine(stage, entryName), "");
+            _ = PluginManifestReader.Read(Path.Combine(stage, entryName), "");
             File.WriteAllText(Path.Combine(stage, ManifestName), JsonSerializer.Serialize(new InstallManifest
             { EntryFile = entryName, InstanceSuffix = suffix }));
+            var stagedReview = InspectAuthorization(Path.Combine(stage, entryName), new PluginState());
+            var retained = previous != null && previous.Metadata.DeclaredId == stagedReview.Metadata.DeclaredId
+                ? previous.Review.Retained.Where(permission => stagedReview.Review.Required.Contains(permission, StringComparer.Ordinal)).ToList()
+                : new List<string>();
+            PluginAuthorizationPolicy.RequirePhysicalPath(destinationDir, allowMissing: true);
+            PluginAuthorizationPolicy.RequirePhysicalPath(backup, allowMissing: true);
             if (conflict != null) BackupBeforeUpgrade();
             foreach (var old in oldEntries) StopOne(old);
+            // A formerly unrestricted worker could have changed its files while exiting.
+            // Recheck after it stops; such a change cannot carry older grants forward.
+            if (previous != null)
+            {
+                try
+                {
+                    var stopped = GetAuthorizationSnapshot(oldEntries[0]);
+                    retained = stopped.Fingerprint == previous.Fingerprint
+                        ? retained.Where(permission => stopped.Review.Retained.Contains(permission, StringComparer.Ordinal)).ToList()
+                        : new List<string>();
+                }
+                catch (Exception ex) when (ex is IOException or BadImageFormatException or JsonException or UnauthorizedAccessException)
+                { retained.Clear(); _logSink("[PluginManager] 停止后旧内容无法复核，已清除保留授权：" + ex.GetType().Name); }
+            }
             if (conflict != null)
             {
                 if (Directory.Exists(conflict)) Directory.Move(conflict, backup);
@@ -373,170 +421,144 @@ public sealed class PluginManager
             movedNew = true;
             var destination = Path.Combine(destinationDir, entryName);
             foreach (var old in oldEntries) state.Remove(StateKey(old));
-            // Retain only grants still requested by an upgraded plugin. Its new fingerprint remains unregistered
-            // until the user clicks “插火”, so new capabilities can never inherit an unrelated/default grant.
+            var installedReview = InspectAuthorization(destination, new PluginState());
+            if (installedReview.Fingerprint != stagedReview.Fingerprint)
+                throw new IOException("插件安装过程中内容发生变化，已停止替换，请重新导入。");
+            // Retention is only a preselection in the next review. It grants neither execution
+            // nor the old unsandboxed/administrator mode, and cannot apply to changed files.
             state[StateKey(destination)] = new PluginState { Enabled = enableOnInstall,
-                GrantedPermissions = retainedPermissions?.Where(p => stagedMetadata?.Permissions.Contains(p, StringComparer.Ordinal) == true)
-                    .Distinct(StringComparer.Ordinal).ToList() ?? new() }; // 替换也算新导入，OnceOnImport 可运行新版本。
+                GrantedPermissions = retained,
+                RequestedPermissions = previous?.Metadata.DeclaredId == installedReview.Metadata.DeclaredId
+                    ? previous.Review.Required.ToList() : new(),
+                AuthorizedPluginId = installedReview.Metadata.DeclaredId,
+                RetainedForFingerprint = installedReview.Fingerprint,
+                ExecutionMode = PluginExecutionMode.Sandbox,
+                PermissionFingerprint = null, ExecutionFingerprint = null };
             WriteState(state);
             TryDelete(backup);
             return destination;
         }
-        catch
+        catch (Exception failure)
         {
-            if (movedNew) TryDelete(destinationDir);
+            var recoveryErrors = new List<Exception> { failure };
+            // Retain both versions until rollback finishes. A failed delete must not
+            // conceal the original error or destroy the only usable recovery copy.
+            if (movedNew)
+                try { Directory.Move(destinationDir, stage); }
+                catch (Exception error) { recoveryErrors.Add(error); }
             if (movedOld && conflict != null)
             {
-                if (Directory.Exists(backup)) Directory.Move(backup, conflict);
-                else if (File.Exists(backup)) File.Move(backup, conflict);
+                try
+                {
+                    if (Directory.Exists(backup)) Directory.Move(backup, conflict);
+                    else if (File.Exists(backup)) File.Move(backup, conflict);
+                }
+                catch (Exception error) { recoveryErrors.Add(error); }
+            }
+            if (recoveryErrors.Count > 1)
+            {
+                preserveRecovery = true;
+                throw new IOException(string.Format(Loc.T("Str_Plugin_RestoreRollbackFailed",
+                    "恢复未完成，自动回滚也未完全完成。已保留恢复文件用于重试：{0}"), stage + " / " + backup), new AggregateException(recoveryErrors));
             }
             throw;
         }
-        finally { TryDelete(stage); }
+        finally
+        {
+            if (!preserveRecovery) TryDelete(stage);
+            // Rebuild only the catalog; a failure must keep a retryable row visible
+            // without silently restarting plugins stopped for the transaction.
+            try { RefreshCatalog(); } catch (Exception error) { _logSink("[PluginManager] 刷新安装结果失败：" + error.Message); }
+        }
     }
 
     public void ScanAndLoad()
     {
         EnsureDirectories();
-        var state = LoadState();
         ShutdownAll();
+        var state = LoadState();
+        var snapshots = new Dictionary<string, PluginAuthorizationSnapshot>(StringComparer.OrdinalIgnoreCase);
         var candidates = Entries().OrderBy(f => f, StringComparer.OrdinalIgnoreCase).Select(file =>
         {
             if (!state.TryGetValue(StateKey(file), out var saved)) state[StateKey(file)] = saved = new PluginState();
             PluginMetadata? metadata = null;
             string? error = null;
-            try
-            {
-                var installation = ReadManifest(Path.GetDirectoryName(file)!);
-                var suffix = installation?.InstanceSuffix is { Length: > 0 } id ? "@" + SafeFileName(id) : "";
-                metadata = PluginManifestReader.Read(file, suffix);
-            }
-            catch (Exception ex) { error = ex is InvalidDataException ? ex.Message : "无法读取插件清单。"; }
+            try { var snapshot = InspectAuthorization(file, saved); snapshots[file] = snapshot; metadata = snapshot.Metadata; }
+            catch (Exception ex) { error = ex.Message; }
             var candidate = new PluginLoadCandidate { FilePath = file, Metadata = metadata,
                 WillRun = saved.Enabled && (StartPolicy == PluginLaunchMode.EachLaunch || !saved.StartedOnce) };
             if (error != null) candidate.Error("InvalidManifest", error);
-            if (metadata != null && saved.PermissionFingerprint != PermissionFingerprint(metadata))
-                candidate.Error("AuthorizationRequired", "首次启用或权限变更，请在插件管理中审核并授权。");
+            if (snapshots.TryGetValue(file, out var authorization) && authorization.NeedsReview)
+                candidate.Error("AuthorizationRequired", "首次启用或插件内容变更，请审核权限与运行方式。");
             return candidate;
         }).ToArray();
         var loaded = new List<LoadedPluginInfo>();
         foreach (var candidate in PluginDependencyPlanner.Sort(candidates))
         {
-            foreach (var dependency in candidate.Dependencies.Where(pair =>
-                candidate.Metadata!.Dependencies.Any(d => d.Id == pair.Key && !d.Optional)))
-                if (!loaded.Any(p => p.FilePath == dependency.Value.FilePath && p.LoadError == null &&
-                    (p.Context != null || p.RunningProcess != null)))
-                    candidate.Error("DependencyUnavailable", "必需依赖未成功初始化：" + dependency.Key, dependency.Key);
+            var requiredPaths = candidate.Dependencies.Where(pair =>
+                candidate.Metadata!.Dependencies.Any(d => d.Id == pair.Key && !d.Optional))
+                .Select(pair => pair.Value.FilePath).ToImmutableArray();
+            var waiting = false;
+            if (candidate.WillRun && candidate.Errors.Count == 0)
+                foreach (var path in requiredPaths)
+                {
+                    var dependency = loaded.FirstOrDefault(p => p.FilePath.Equals(path, StringComparison.OrdinalIgnoreCase));
+                    if (dependency?.RuntimeStatus == "运行中" && dependency.LoadError == null) continue;
+                    if (dependency?.RuntimeStatus is "正在初始化" or "等待依赖初始化") waiting = true;
+                    else candidate.Error("DependencyUnavailable", "必需依赖未成功初始化：" + Path.GetFileName(path));
+                }
             var saved = state[StateKey(candidate.FilePath)];
-            var info = candidate.Errors.Count == 0 ? LoadOne(candidate.FilePath, saved, candidate.Metadata) :
+            snapshots.TryGetValue(candidate.FilePath, out var snapshot);
+            var info = candidate.Errors.Count == 0 && !waiting ? LoadOne(candidate.FilePath, saved, candidate.Metadata) :
                 new LoadedPluginInfo { FilePath = candidate.FilePath, Enabled = saved.Enabled, StartedOnce = saved.StartedOnce,
                     IsExecutable = Path.GetExtension(candidate.FilePath).Equals(".exe", StringComparison.OrdinalIgnoreCase),
-                    Metadata = candidate.Metadata, GrantedPermissions = saved.GrantedPermissions.ToImmutableArray(),
-                    LoadError = string.Join("\n", candidate.Errors.Select(e => e.SafeMessage)), Diagnostics = candidate.Errors.ToImmutableArray() };
-            info.RequiredDependencyPaths = candidate.Dependencies.Where(pair => candidate.Metadata!.Dependencies.Any(d => d.Id == pair.Key && !d.Optional))
-                .Select(pair => pair.Value.FilePath).ToImmutableArray();
-            loaded.Add(info);
-            Plugins = loaded.ToArray();
-            saved.Enabled = info.Enabled; saved.StartedOnce = info.StartedOnce;
+                    Metadata = candidate.Metadata, GrantedPermissions = snapshot?.Review.Retained ?? ImmutableArray<string>.Empty,
+                    ExecutionMode = snapshot?.ExecutionMode ?? PluginExecutionMode.Sandbox,
+                    AuthorizationFingerprint = snapshot?.Fingerprint,
+                    RuntimeStatus = candidate.Errors.Count == 0 && waiting ? "等待依赖初始化" : "未运行",
+                    LoadError = candidate.Errors.Count == 0 ? null : string.Join("\n", candidate.Errors.Select(e => e.SafeMessage)),
+                    Diagnostics = candidate.Errors.ToImmutableArray() };
+            info.RequiredDependencyPaths = requiredPaths;
+            loaded.Add(info); Plugins = loaded.ToArray();
+            saved.StartedOnce = info.StartedOnce;
         }
         WriteState(state);
         NotifyChanged();
     }
-    private LoadedPluginInfo LoadOne(string filePath, PluginState state, PluginMetadata? metadata)
+
+    /// <summary>Refresh discovery without starting or interrupting any unrelated process.</summary>
+    public void RefreshCatalog()
     {
-        var executable = Path.GetExtension(filePath).Equals(".exe", StringComparison.OrdinalIgnoreCase);
-        var shouldStart = state.Enabled && (StartPolicy == PluginLaunchMode.EachLaunch || !state.StartedOnce);
-        PluginContext? context = null;
-        IPlugin? plugin = null;
-        string? reservedId = null;
-        try
+        EnsureDirectories();
+        var state = LoadState();
+        var current = Plugins.ToDictionary(p => p.FilePath, StringComparer.OrdinalIgnoreCase);
+        var rows = new List<LoadedPluginInfo>();
+        foreach (var path in Entries().OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
-            var parent = Path.GetDirectoryName(filePath)!;
-            var manifest = parent.Equals(_installedDir, StringComparison.OrdinalIgnoreCase) ? null : ReadManifest(parent);
-            var suffix = manifest?.InstanceSuffix is { Length: > 0 } id ? "@" + SafeFileName(id) : "";
-            if (executable)
-            {
-                Process? process = null;
-                if (shouldStart)
-                {
-                    var exeInstanceId = metadata?.InstanceId ?? "exe." + Path.GetFileNameWithoutExtension(filePath) + suffix;
-                    var data = EnsurePluginDataDir(exeInstanceId);
-                    context = new PluginContext(exeInstanceId, new PluginConfigService(Path.Combine(_pluginsRoot, "config", SafeFileName(exeInstanceId) + ".json")), data,
-                        message => _logSink("[Plugin:" + exeInstanceId + "] " + message));
-                    context.BindMetadata(metadata ?? PluginManifestReader.Legacy(exeInstanceId, Path.GetFileName(filePath), "0.0.0"), state.GrantedPermissions);
-                    if (_host != null) context.BindHost(_host);
-                    context.AuthorizationChanged += NotifyChanged;
-                    var session = new PluginPipeSession(context, () => ExecutableDisconnected(filePath));
-                    _exeSessions[filePath] = session;
-                    context.Track(session);
-                    var psi = new ProcessStartInfo(filePath) { UseShellExecute = false, WorkingDirectory = parent };
-                    psi.Environment["XCL2_PLUGIN_DATA_DIR"] = data;
-                    psi.Environment["XCL2_PLUGIN_PIPE"] = session.PipeName;
-                    psi.Environment["XCL2_PLUGIN_SESSION_TOKEN"] = session.SessionToken;
-                    psi.Environment["XCL2_PLUGIN_PROTOCOL_VERSION"] = "1";
-                    process = Process.Start(psi) ?? throw new InvalidOperationException("EXE 插件无法启动。");
-                    session.SetProcess(process.Id);
-                    state.StartedOnce = true;
-                }
-                return new LoadedPluginInfo { FilePath = filePath, IsExecutable = true, Enabled = state.Enabled,
-                    Context = context, RunningProcess = process, StartedOnce = state.StartedOnce, Metadata = context?.Metadata ?? metadata,
-                    GrantedPermissions = state.GrantedPermissions.ToImmutableArray() };
-            }
-            if (!shouldStart) return new LoadedPluginInfo { FilePath = filePath, Enabled = state.Enabled, StartedOnce = state.StartedOnce,
-                Metadata = metadata, GrantedPermissions = state.GrantedPermissions.ToImmutableArray() };
-            // 从影子目录加载，安装文件不会被 ALC 锁住，删除/替换无需强制 GC。
-            var shadow = Path.Combine(_pluginsRoot, "runtime", Guid.NewGuid().ToString("N"));
+            if (current.TryGetValue(path, out var running) && _processRuntimes.ContainsKey(path)) { rows.Add(running); continue; }
+            var saved = state.TryGetValue(StateKey(path), out var value) ? value : new PluginState();
             try
             {
-                if (parent.Equals(_installedDir, StringComparison.OrdinalIgnoreCase))
-                {
-                    Directory.CreateDirectory(shadow);
-                    foreach (var adjacent in Directory.EnumerateFiles(parent)) File.Copy(adjacent, Path.Combine(shadow, Path.GetFileName(adjacent)));
-                }
-                else CopyDirectory(parent, shadow);
-                var shadowEntry = Path.Combine(shadow, Path.GetFileName(filePath));
-                var alc = new PluginLoadContext(shadowEntry);
-                _runtimes[filePath] = new Runtime(alc, shadow);
-                var asm = alc.LoadFromAssemblyPath(shadowEntry);
-                var types = asm.GetTypes().Where(t => typeof(IPlugin).IsAssignableFrom(t) && t.IsPublic && !t.IsAbstract &&
-                    !t.IsInterface && t.GetConstructor(Type.EmptyTypes) != null).ToArray();
-                if (types.Length != 1) throw new InvalidDataException("DLL 必须包含且仅包含一个公共 IPlugin 实现（公共无参构造）。");
-                plugin = (IPlugin)Activator.CreateInstance(types[0])!;
+                var snapshot = InspectAuthorization(path, saved);
+                if (running?.RuntimeStatus == "等待依赖初始化" && saved.Enabled && !snapshot.NeedsReview &&
+                    running.AuthorizationFingerprint == snapshot.Fingerprint) { rows.Add(running); continue; }
+                rows.Add(new LoadedPluginInfo { FilePath = path, Metadata = snapshot.Metadata, Enabled = saved.Enabled,
+                    IsExecutable = Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase),
+                    StartedOnce = saved.StartedOnce, GrantedPermissions = snapshot.Review.Retained,
+                    ExecutionMode = snapshot.ExecutionMode, AuthorizationFingerprint = snapshot.Fingerprint,
+                    RuntimeStatus = snapshot.NeedsReview ? "等待授权审核" : "未运行",
+                    LoadError = snapshot.NeedsReview ? "请审核权限与运行方式后启用。" : null });
             }
-            catch { if (!_runtimes.ContainsKey(filePath)) TryDelete(shadow); throw; }
-            if (string.IsNullOrWhiteSpace(plugin.Id)) throw new InvalidDataException("插件 Id 不能为空。");
-            if (metadata != null && (plugin.Id != metadata.DeclaredId || plugin.Version != metadata.Version))
-                throw new InvalidDataException("IPlugin 的 Id/Version 与 plugin.json 声明不一致。");
-            var instanceId = plugin.Id + suffix;
-            reservedId = SafeFileName(instanceId);
-            if (!_activePluginIds.Add(reservedId))
-            {
-                reservedId = null;
-                throw new InvalidDataException($"插件 Id 或配置路径重复：{plugin.Id}；请通过“复制为副本”安装独立实例。");
-            }
-            context = new PluginContext(instanceId, new PluginConfigService(Path.Combine(_configDir, SafeFileName(instanceId) + ".json")),
-                EnsurePluginDataDir(instanceId), line => _logSink($"[Plugin:{instanceId}] {line}"));
-            context.BindMetadata(metadata ?? PluginManifestReader.Legacy(instanceId, plugin.DisplayName, plugin.Version), state.GrantedPermissions);
-            if (_host != null) context.BindHost(_host);
-            context.AuthorizationChanged += NotifyChanged;
-            plugin.Initialize(context);
-            state.StartedOnce = true;
-            return new LoadedPluginInfo { FilePath = filePath, Plugin = plugin, Enabled = state.Enabled, Context = context, StartedOnce = state.StartedOnce,
-                Metadata = context.Metadata, GrantedPermissions = state.GrantedPermissions.ToImmutableArray() };
+            catch (Exception error) { rows.Add(new LoadedPluginInfo { FilePath = path, Enabled = saved.Enabled, LoadError = error.Message }); }
         }
-        catch (Exception ex)
-        {
-            try { context?.Dispose(); } catch (Exception cleanup) { _logSink(cleanup.Message); }
-            if (context != null) try { plugin?.Shutdown(); } catch (Exception cleanup) { _logSink(cleanup.Message); }
-            if (reservedId != null) _activePluginIds.Remove(reservedId);
-            ReleaseRuntime(filePath);
-            _logSink($"[PluginManager] 加载 {Path.GetFileName(filePath)} 失败：{ex.Message}");
-            return new LoadedPluginInfo { FilePath = filePath, LoadError = ex.Message, Enabled = state.Enabled,
-                IsExecutable = executable, StartedOnce = state.StartedOnce, Metadata = metadata,
-                GrantedPermissions = state.GrantedPermissions.ToImmutableArray(),
-                Diagnostics = ImmutableArray.Create(new PluginLoadDiagnostic("InitializationFailed", ImmutableArray<string>.Empty, "插件初始化失败。")) };
-        }
+        // An externally removed installation can still own a live worker. Keep its stop action reachable.
+        rows.AddRange(current.Values.Where(p => _processRuntimes.ContainsKey(p.FilePath) &&
+            !rows.Any(row => row.FilePath.Equals(p.FilePath, StringComparison.OrdinalIgnoreCase))));
+        Plugins = rows.ToArray(); NotifyChanged();
     }
+    private LoadedPluginInfo LoadOne(string filePath, PluginState state, PluginMetadata? metadata)
+        => LoadIsolated(filePath, state, metadata);
+
     private string EnsurePluginDataDir(string id)
     {
         var path = Path.Combine(_dataDir, SafeFileName(id));
@@ -553,44 +575,48 @@ public sealed class PluginManager
     }
     public void SetEnabled(string filePath, bool enabled) => SetEnabled(new[] { filePath }, enabled);
 
-    private static string PermissionFingerprint(PluginMetadata metadata) => Convert.ToHexString(SHA256.HashData(
-        Encoding.UTF8.GetBytes(metadata.DeclaredId + "\n" + string.Join("\n", metadata.Permissions.OrderBy(p => p, StringComparer.Ordinal)))));
-
-    /// <summary>由用户授权界面调用；仅可授予清单声明的权限。撤销立即影响当前上下文。</summary>
-    public void SetPermissions(string filePath, IEnumerable<string> permissions)
-    {
-        var path = RequireInstalledEntry(filePath);
-        var metadata = PluginManifestReader.Read(path, "") ?? throw new InvalidOperationException("旧插件未声明权限，不能授予新业务能力。");
-        var granted = permissions.Distinct(StringComparer.Ordinal).OrderBy(p => p, StringComparer.Ordinal).ToList();
-        if (granted.Any(p => !metadata.Permissions.Contains(p, StringComparer.Ordinal)))
-            throw new ArgumentException("只能授权插件清单声明的权限。", nameof(permissions));
-        var state = LoadState();
-        if (!state.TryGetValue(StateKey(path), out var saved)) state[StateKey(path)] = saved = new PluginState();
-        saved.GrantedPermissions = granted;
-        saved.PermissionFingerprint = PermissionFingerprint(metadata);
-        saved.StartedOnce = false;
-        WriteState(state);
-        Plugins.FirstOrDefault(p => p.FilePath.Equals(path, StringComparison.OrdinalIgnoreCase))?.Context?.UpdatePermissions(granted);
-        NotifyChanged();
-    }
-    public ImmutableArray<string> GetGrantedPermissions(string filePath)
-    {
-        var path = RequireInstalledEntry(filePath);
-        return LoadState().TryGetValue(StateKey(path), out var saved)
-            ? saved.GrantedPermissions.ToImmutableArray() : ImmutableArray<string>.Empty;
-    }
     public void SetEnabled(IEnumerable<string> filePaths, bool enabled)
     {
         var paths = filePaths.Distinct(StringComparer.OrdinalIgnoreCase).Select(RequireInstalledEntry).ToArray();
-        var state = LoadState();
-        foreach (var path in paths)
+        try
         {
-            var key = StateKey(path);
-            if (!state.TryGetValue(key, out var entry)) state[key] = entry = new PluginState();
-            entry.Enabled = enabled;
+            var state = LoadState();
+            // Disabling is immediate revocation, not merely a preference for next startup.
+            // A failed stop prevents a misleading saved "disabled" status.
+            if (!enabled) foreach (var path in paths) StopOne(path);
+            foreach (var path in paths)
+            {
+                var key = StateKey(path);
+                if (!state.TryGetValue(key, out var entry)) state[key] = entry = new PluginState();
+                entry.Enabled = enabled;
+            }
+            WriteState(state);
+            foreach (var path in paths)
+            {
+                var current = Plugins.FirstOrDefault(plugin => plugin.FilePath.Equals(path, StringComparison.OrdinalIgnoreCase));
+                if (current != null) current.Enabled = enabled;
+                else
+                {
+                    try
+                    {
+                        var snapshot = InspectAuthorization(path, state[StateKey(path)]);
+                        AddStoppedRow(path, state[StateKey(path)], snapshot.Metadata, snapshot.ExecutionMode,
+                            enabled ? "尚未运行" : "已禁用", snapshot.Fingerprint, snapshot.Review.Retained);
+                    }
+                    catch (Exception error)
+                    {
+                        Plugins = Plugins.Append(new LoadedPluginInfo { FilePath = path, Enabled = enabled,
+                            RuntimeStatus = enabled ? "尚未运行" : "已禁用", LoadError = error.Message }).ToArray();
+                    }
+                }
+            }
+            NotifyChanged();
         }
-        WriteState(state);
-        foreach (var plugin in Plugins.Where(p => paths.Contains(p.FilePath, StringComparer.OrdinalIgnoreCase))) plugin.Enabled = enabled;
+        catch
+        {
+            RefreshAfterOperationFailure();
+            throw;
+        }
     }
     /// <summary>实际移除安装目录和状态；配置/数据保留，避免丢失用户内容。批量逐项报告。</summary>
     public IReadOnlyList<PluginOperationResult> Uninstall(IEnumerable<string> filePaths)
@@ -638,58 +664,32 @@ public sealed class PluginManager
     private void StopOne(string path)
     {
         foreach (var dependent in Plugins.Where(p => p.RequiredDependencyPaths.Contains(path, StringComparer.OrdinalIgnoreCase)).Reverse().ToArray())
+        {
             StopOne(dependent.FilePath);
+            // Keep dependent installations visible after revocation or failed initialization.
+            Plugins = Plugins.Append(new LoadedPluginInfo { FilePath = dependent.FilePath, Metadata = dependent.Metadata,
+                IsExecutable = dependent.IsExecutable, Enabled = dependent.Enabled, StartedOnce = dependent.StartedOnce,
+                GrantedPermissions = dependent.GrantedPermissions, ExecutionMode = dependent.ExecutionMode,
+                AuthorizationFingerprint = dependent.AuthorizationFingerprint, RuntimeStatus = "依赖已停止",
+                LoadError = "必需依赖已停止，请先恢复依赖，再重新加载此插件。",
+                RequiredDependencyPaths = dependent.RequiredDependencyPaths }).ToArray();
+        }
         var p = Plugins.FirstOrDefault(p => p.FilePath.Equals(path, StringComparison.OrdinalIgnoreCase));
         if (_exeSessions.Remove(path, out var session)) session.Dispose();
-        if (p?.RunningProcess is { } process)
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-                if (!process.WaitForExit(5000)) throw new IOException("插件进程未停止，未删除或替换文件。");
-            }
-            process.Dispose();
-        }
+        StopProcessRuntime(path); // privileged workers acknowledge an empty job; never assume Kill is permitted.
+
         if (p?.Context != null) p.Context.AuthorizationChanged -= NotifyChanged;
         try { p?.Context?.Dispose(); } catch (Exception ex) { _logSink($"[PluginManager] 清理扩展失败：{ex.Message}"); }
-        if (p?.Context != null && p.Plugin != null)
-        {
-            try { p.Plugin.Shutdown(); } catch (Exception ex) { _logSink($"[PluginManager] Shutdown 失败：{ex.Message}"); }
-            _activePluginIds.Remove(SafeFileName(p.Context.PluginId));
-        }
-        ReleaseRuntime(path);
+        ReleaseProcessRuntime(path);
+        if (p?.Metadata != null) _activePluginIds.Remove(SafeFileName(p.Metadata.InstanceId));
         if (p?.Context != null) PluginEventHub.Publish(new PluginPeerUnavailable(p.Context.PluginId));
         Plugins = Plugins.Where(p => !p.FilePath.Equals(path, StringComparison.OrdinalIgnoreCase)).ToArray();
-    }
-    private void ExecutableDisconnected(string path)
-    {
-        if (_host == null) return;
-        _ = _host.Owner.Dispatcher.BeginInvoke(new Action(() =>
-        {
-            var old = Plugins.FirstOrDefault(p => p.FilePath.Equals(path, StringComparison.OrdinalIgnoreCase));
-            if (old == null || !_exeSessions.ContainsKey(path)) return;
-            try
-            {
-                StopOne(path);
-                Plugins = Plugins.Append(new LoadedPluginInfo { FilePath = path, IsExecutable = true, Enabled = old.Enabled,
-                    Metadata = old.Metadata, StartedOnce = old.StartedOnce, GrantedPermissions = old.GrantedPermissions,
-                    LoadError = Loc.T("Str_Plugin_ExeDisconnected", "EXE 通信断开或进程已退出，请重新加载插件。") }).ToArray();
-                NotifyChanged();
-            }
-            catch (Exception ex) { _logSink("[PluginManager] ExecutableCleanupFailed: " + ex.GetType().Name); }
-        }));
-    }
-    private void ReleaseRuntime(string path)
-    {
-        if (!_runtimes.Remove(path, out var runtime)) return;
-        try { runtime.Context.Unload(); } catch (Exception ex) { _logSink(ex.Message); }
-        TryDelete(runtime.Directory); // ALC 卸载受 GC 时机影响；不影响安装目录操作。
     }
     public void ShutdownAll()
     {
         foreach (var p in Plugins.Reverse().ToArray())
             try { StopOne(p.FilePath); } catch (Exception ex) { _logSink($"[PluginManager] 停止失败：{ex.Message}"); }
-        foreach (var path in _runtimes.Keys.ToArray()) ReleaseRuntime(path);
+        foreach (var path in _processRuntimes.Keys.ToArray()) ReleaseProcessRuntime(path);
         if (Plugins.Count > 0) throw new IOException("有插件进程无法停止，请结束该进程后重试。");
         _activePluginIds.Clear();
     }
@@ -722,10 +722,21 @@ public sealed class PluginManager
         var temporary = _stateFilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true }));
+            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(output, state, new JsonSerializerOptions { WriteIndented = true });
+                output.Flush(true);
+            }
             File.Move(temporary, _stateFilePath, true);
         }
         finally { TryDelete(temporary); }
+    }
+    private void RefreshAfterOperationFailure()
+    {
+        // Stopping has already revoked OS-level execution. Reload only disk state
+        // for a retryable row; never restart old grants after a failed save.
+        try { RefreshCatalog(); }
+        catch (Exception error) { _logSink("[PluginManager] 刷新失败操作后的状态：" + error.Message); }
     }
     private void NotifyChanged()
     {

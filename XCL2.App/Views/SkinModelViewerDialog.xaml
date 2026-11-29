@@ -4,8 +4,8 @@
  xmlns:local="clr-namespace:XCL2.App.Views" MinWidth="560" MaxWidth="640" MinHeight="550" MaxHeight="640">
  <StackPanel Margin="20">
   <DockPanel Margin="0,0,0,10">
-   <Button DockPanel.Dock="Right" Content="关闭" Padding="12,6" Click="Close_Click"/>
-   <TextBlock Text="3D 皮肤纸娃娃" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
+   <Button DockPanel.Dock="Right" Content="{DynamicResource Str_Common_Close}" Padding="12,6" Click="Close_Click"/>
+   <TextBlock Text="{DynamicResource Str_Legacy_15601f6fed736d58}" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
   </DockPanel>
   <!-- 动态 Viewport3D 直接参与合成。弹窗阴影与磨砂放在它的兄弟图层，
        避免动画期间的位图缓存/特效祖先把不同帧的 3D 面片拼在一起。 -->
@@ -26,15 +26,15 @@
   </Border>
   <TextBlock x:Name="SkinSourceText" Margin="0,8,0,10" TextWrapping="Wrap" FontSize="11"/>
   <StackPanel Orientation="Horizontal">
-   <TextBlock Text="动作：" VerticalAlignment="Center" Margin="0,0,10,0"/>
+   <TextBlock Text="{DynamicResource Str_Legacy_fe4dcb48f88446e7}" VerticalAlignment="Center" Margin="0,0,10,0"/>
    <ComboBox x:Name="MotionCombo" SelectedIndex="0" Width="170" SelectionChanged="MotionCombo_SelectionChanged">
-    <ComboBoxItem Content="站立" Tag="idle"/>
-    <ComboBoxItem Content="走动" Tag="walk"/>
-    <ComboBoxItem Content="攻击" Tag="attack"/>
-    <ComboBoxItem Content="被攻击" Tag="hurt"/>
-    <ComboBoxItem Content="疾跑" Tag="sprint"/>
+    <ComboBoxItem Content="{DynamicResource Str_Legacy_3ccd3d6b168f7773}" Tag="idle"/>
+    <ComboBoxItem Content="{DynamicResource Str_Legacy_738283cc146c78ad}" Tag="walk"/>
+    <ComboBoxItem Content="{DynamicResource Str_Legacy_0f2563820a2e37af}" Tag="attack"/>
+    <ComboBoxItem Content="{DynamicResource Str_Legacy_cb43e59eba240665}" Tag="hurt"/>
+    <ComboBoxItem Content="{DynamicResource Str_Legacy_f46946fccd3675a3}" Tag="sprint"/>
    </ComboBox>
-   <TextBlock Text="按住鼠标左键拖动旋转，滚轮缩放" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"/>
+   <TextBlock Text="{DynamicResource Str_Legacy_2bff42e47c8f58fb}" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"/>
   </StackPanel>
  </StackPanel>
 </local:OverlayDialogControl>

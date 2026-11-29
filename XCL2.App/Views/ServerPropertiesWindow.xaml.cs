@@ -76,7 +76,7 @@ public partial class ServerPropertiesWindow : OverlayDialogControl
     {
         if (!int.TryParse(ServerPortBox.Text.Trim(), out var requestedPort) || !ServerPortService.IsValid(requestedPort))
         {
-            MessageBoxDialog.ShowInfo("服务器端口必须是 1–65535 之间的整数。", "端口无效");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_ee14e8131ebe6668", "服务器端口必须是 1–65535 之间的整数。"), XCL2.App.Services.Loc.T("Str_Legacy_47e4683273bd0ca0", "端口无效"));
             return;
         }
         // 两套游戏模式/难度选框理论上应该保持一致（同一个字段，只是给不同 MC 版本时代的两种
@@ -126,7 +126,7 @@ public partial class ServerPropertiesWindow : OverlayDialogControl
             {
                 // 严格端口模式下端口被占用：直接告诉用户原因，并还原开关，不当成“文件被占用”处理。
                 _instance.AutoAvoidPort = previousAutoAvoid;
-                MessageBoxDialog.ShowInfo(portEx.Message, "端口不可用");
+                MessageBoxDialog.ShowInfo(portEx.Message, XCL2.App.Services.Loc.T("Str_Legacy_473436d9af8cee56", "端口不可用"));
                 return;
             }
             if (_instance.CoreType is not (ServerCoreType.Velocity or ServerCoreType.Waterfall))
@@ -137,14 +137,14 @@ public partial class ServerPropertiesWindow : OverlayDialogControl
             _instances.Update(_instance);
             ServerPortBox.Text = port.ToString();
             if (port != requestedPort)
-                ToastService.ShowWarning($"端口 {requestedPort} 已占用或与其他服务器冲突，已保存为 {port}。");
+                ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_9d744136c240eef8", "端口 {0} 已占用或与其他服务器冲突，已保存为 {1}。", (requestedPort), (port)));
             StatusText.Text = Loc.T("Str_Cs_Saved_Restart_The_Server_For_It_To_Take_", "已保存，重启服务器后生效。");
             CloseWith(true);
         }
         catch (Exception ex)
         {
             ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Save_The_Server_Configuration_T", "保存服务器配置失败，可能是文件正被占用（比如服务器还在运行），请停止服务器后重试。"),
-                ex.ToString(), "保存配置失败");
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_6e86383a76db2d07", "保存配置失败"));
         }
     }
 

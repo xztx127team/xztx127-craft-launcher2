@@ -91,7 +91,7 @@ public partial class ModDetailPage : UserControl
         InitializePreviewDetailLayout();
         InitializeDetailIncrementalLoading();
         _mode = mode;
-        EntryActionLabel = mode == DetailMode.AddToWizardList ? "加入清单" : "下载";
+        EntryActionLabel = mode == DetailMode.AddToWizardList ? XCL2.App.Services.Loc.T("Str_Legacy_11614b002e5a6eff", "加入清单") : XCL2.App.Services.Loc.T("Str_Legacy_2b42f38733cb3a8f", "下载");
         _sourceItem = sourceItem;
         _isDataPack = isDataPack;
         _isMod = isMod;
@@ -104,7 +104,7 @@ public partial class ModDetailPage : UserControl
         TitleText.Text = title;
         NameText.Text = title;
         InitializeSummaryTranslation(description);
-        MetaText.Text = $"作者 · {author}    下载 · {downloads:N0}";
+        MetaText.Text = XCL2.App.Services.Loc.F("Str_Legacy_9469f3cd17e44efe", "作者 · {0}    下载 · {1:N0}", (author), (downloads));
         SourceLabelText.Text = sourceLabel;
         if (ExternalLinkService.TryGetWebUri(iconUrl, out var iconUri))
         {
@@ -169,7 +169,7 @@ public partial class ModDetailPage : UserControl
     {
         var hasPreview = _isMod && _flatEntries.Any(e => e.IsPreview);
         PreviewToggleButton.Visibility = hasPreview ? Visibility.Visible : Visibility.Collapsed;
-        PreviewToggleButton.Content = _showPreview ? "隐藏预览版" : "显示预览版";
+        PreviewToggleButton.Content = _showPreview ? XCL2.App.Services.Loc.T("Str_Legacy_072b3bf864a970fc", "隐藏预览版") : XCL2.App.Services.Loc.T("Str_Ui_Show_Pre_Releases", "显示预览版");
     }
 
     private void TogglePreview_Click(object sender, RoutedEventArgs e)
@@ -216,7 +216,7 @@ public partial class ModDetailPage : UserControl
 
         var allTab = new RadioButton
         {
-            Content = "全部",
+            Content = XCL2.App.Services.Loc.T("Str_Ui_All", "全部"),
             GroupName = "ModDetailVersionFilter",
             Style = (Style)FindResource("GameVersionTabRadioButton"),
             IsChecked = _selectedVersionTag == null,
@@ -257,8 +257,8 @@ public partial class ModDetailPage : UserControl
         if (animate) UiAnimationHelper.PrepareEntrance(GroupsList);
         SetDetailVersionGroups(filtered);
         VersionSummaryText.Text = filtered.Count == 0
-            ? "当前条件下没有适用文件，可调整游戏版本或开启预览版。"
-            : $"{filtered.Count} 个版本 / 加载器分组 · {filtered.Sum(group => group.EntryCount)} 个文件";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_1e7bd4c89556664c", "当前条件下没有适用文件，可调整游戏版本或开启预览版。")
+            : XCL2.App.Services.Loc.F("Str_Legacy_60832040b319bd09", "{0} 个版本 / 加载器分组 · {1} 个文件", (filtered.Count), (filtered.Sum(group => group.EntryCount)));
         NoResultText.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (animate) UiAnimationHelper.StartPreparedEntrance(GroupsList);
     }
@@ -281,7 +281,7 @@ public partial class ModDetailPage : UserControl
 
     private void UpdateFavoriteButtonText()
     {
-        FavoriteButton.Content = _isFavorite ? "★ 已收藏" : "☆ 收藏";
+        FavoriteButton.Content = _isFavorite ? XCL2.App.Services.Loc.T("Str_Legacy_7e093b8b5b6f7902", "★ 已收藏") : XCL2.App.Services.Loc.T("Str_Ui_Favorite", "☆ 收藏");
         FavoriteButton.Visibility = _onFavoriteToggle == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -326,7 +326,7 @@ public partial class ModDetailPage : UserControl
         if (_isDataPack && string.IsNullOrEmpty(SelectedSaveName))
         {
             MessageBoxDialog.ShowInfo(Loc.T("Str_Cs_Choose_Which_World_To_Install_Into_First", "请先选择要安装到哪个存档（数据包必须放进具体存档才会生效）。"),
-                "提示");
+                XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
             return;
         }
 
@@ -338,7 +338,7 @@ public partial class ModDetailPage : UserControl
                 try { await _onDownload(entry); }
                 catch (Exception ex)
                 {
-                    ErrorPresenter.ShowFriendlyError("无法开始下载，请查看详细信息后重试。", ex.ToString(), "下载失败");
+                    ErrorPresenter.ShowDownloadFailure(XCL2.App.Services.Loc.T("Str_Legacy_e503f47de844070c", "无法开始下载，请查看详细信息后重试。"), ex.ToString(), XCL2.App.Services.Loc.T("Str_Cs_Download_Failed", "下载失败"));
                 }
                 finally { btn.IsEnabled = true; }
             }

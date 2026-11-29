@@ -30,10 +30,9 @@ public interface IPlugin
     void Shutdown();
 
     /// <summary>
-    /// 可选：返回一个插件自己的配置界面（一个 UserControl），显示在"插件管理"里
-    /// 该插件条目的"配置"按钮之后。不需要图形配置界面的插件（比如只是后台跑点逻辑的）
-    /// 可以直接返回 null——这时"配置"按钮会改成显示一个通用的、基于 PluginContext.Config
-    /// 里已保存键值对的只读 JSON 预览，方便用户至少能看到当前保存了什么。
+    /// 保留旧二进制契约。当前独立进程模式不调用此方法：UserControl 不能跨进程共享。
+    /// 新插件应通过 PluginContext.Ui.RegisterOption、RegisterDeclarativePanel 等接口
+    /// 注册设置；不需要这些界面时保留默认的 null 实现。
     /// </summary>
     UserControl? CreateSettingsPanel(PluginContext ctx) => null;
 }

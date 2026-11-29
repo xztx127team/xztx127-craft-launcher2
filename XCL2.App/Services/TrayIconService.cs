@@ -140,12 +140,13 @@ public sealed class TrayIconService : IDisposable
     {
         try
         {
-            Color panel = ReadColor("PanelBrush", System.Drawing.Color.FromArgb(255, 255, 255, 255));
+            Color panel = ReadColor("PopupSurfaceBrush", System.Drawing.Color.FromArgb(255, 255, 255, 255));
             Color text = ReadColor("TextPrimaryBrush", System.Drawing.Color.FromArgb(255, 21, 27, 38));
-            Color accent = ReadColor("AccentBrush", System.Drawing.Color.FromArgb(255, 24, 104, 232));
+            Color accent = ReadColor("SelectionBackgroundBrush", System.Drawing.Color.FromArgb(255, 24, 104, 232));
             Color border = ReadColor("BorderBrush2", System.Drawing.Color.FromArgb(255, 214, 226, 240));
 
-            _menu.Renderer = new ThemedMenuRenderer(panel, text, accent, border);
+            var selectedText = ReadColor("SelectionForegroundBrush", System.Drawing.SystemColors.HighlightText);
+            _menu.Renderer = new ThemedMenuRenderer(panel, text, accent, selectedText, border);
             _menu.BackColor = panel;
             _menu.ForeColor = text;
             foreach (WinForms.ToolStripItem item in _menu.Items)
@@ -165,7 +166,7 @@ public sealed class TrayIconService : IDisposable
         if (Application.Current?.Resources[resourceKey] is System.Windows.Media.SolidColorBrush brush)
         {
             var c = brush.Color;
-            return Color.FromArgb(c.A, c.R, c.G, c.B);
+            return Color.FromArgb(c.R, c.G, c.B);
         }
         return fallback;
     }
@@ -206,28 +207,28 @@ public sealed class TrayIconService : IDisposable
     }
 
     /// <summary>极简版菜单 Renderer：背景用主题 PanelBrush，文字用 TextPrimaryBrush，
-    /// 鼠标悬停/选中项用 AccentBrush 高亮（白字），边框用 BorderBrush2。
+    /// 鼠标悬停/选中项使用主题配对的选中背景和文字，边框用 BorderBrush2。
     /// 不追求完全复刻 XCL2 主界面里那套自定义按钮的圆角/阴影效果——WinForms 原生菜单
     /// 本身没有那么强的自定义能力，这里做到"配色跟随主题"已经是合理的"尽量"程度。</summary>
     private sealed class ThemedMenuRenderer : WinForms.ToolStripProfessionalRenderer
     {
         private readonly Color _panel;
         private readonly Color _text;
-        private readonly Color _accent;
+        private readonly Color _selectedText;
         private readonly Color _border;
 
-        public ThemedMenuRenderer(Color panel, Color text, Color accent, Color border)
+        public ThemedMenuRenderer(Color panel, Color text, Color accent, Color selectedText, Color border)
             : base(new ThemedColorTable(panel, accent, border))
         {
             _panel = panel;
             _text = text;
-            _accent = accent;
+            _selectedText = selectedText;
             _border = border;
         }
 
         protected override void OnRenderItemText(WinForms.ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor = e.Item.Selected ? Color.White : _text;
+            e.TextColor = e.Item.Selected || e.Item.Pressed ? _selectedText : _text;
             base.OnRenderItemText(e);
         }
 

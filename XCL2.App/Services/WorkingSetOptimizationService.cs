@@ -12,7 +12,8 @@ public static class WorkingSetOptimizationService
 
     public sealed record Result(int Completed, int Skipped, long AvailableChangeMb)
     {
-        public string Summary => $"已整理 {Completed} 个进程，跳过 {Skipped} 个进程。可用内存变化 {AvailableChangeMb:+0;-0;0} MB。";
+        public string? Reason { get; init; }
+        public string Summary => Reason ?? $"已整理启动器自身工作集，系统可用内存变化 {AvailableChangeMb:+0;-0;0} MB（受其他进程同时活动影响）。未修改游戏堆内存，重新访问页面时可能重新载入。";
     }
 
     public static Task<Result> RunAsync(CancellationToken cancellationToken = default)
@@ -20,30 +21,37 @@ public static class WorkingSetOptimizationService
 
     public static Result Run(CancellationToken cancellationToken = default)
     {
-        Gate.Wait(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Gate.Wait(0, cancellationToken))
+            return new(0, 1, 0) { Reason = "已有内存整理正在执行。" };
         try
         {
+            // An embedded JVM shares our PID. Trimming this process in that mode
+            // would page out the running game, so even a manual request must skip it.
+            if (InProcessJvmService.ActiveSession is { HasExited: false })
+                return new(0, 1, 0) { Reason = "内嵌游戏正在使用启动器进程，本次跳过工作集整理。" };
+            if (!OperatingSystem.IsWindows())
+                return new(0, 1, 0) { Reason = "当前系统不支持工作集整理。" };
             var before = MemoryOptimizerService.ReadPhysicalMemory()?.AvailableMb;
             using var self = Process.GetCurrentProcess();
-            int completed = 0, skipped = 0;
-            foreach (var process in Process.GetProcesses())
+            cancellationToken.ThrowIfCancellationRequested();
+            try
             {
-                using (process)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        // 只处理当前桌面会话；受保护的进程由系统拒绝，不申请提权。
-                        if (process.SessionId != self.SessionId || process.HasExited) { skipped++; continue; }
-                        if (EmptyWorkingSet(process.Handle)) completed++; else skipped++;
-                    }
-                    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
-                    { skipped++; }
-                }
+                // Never enumerate/trim unrelated applications or external game processes.
+                // EmptyWorkingSet is not a JVM heap optimization or a managed collection.
+                if (!EmptyWorkingSet(self.Handle))
+                    return new(0, 1, 0) { Reason = "系统未执行启动器工作集整理，本次没有修改其他进程。" };
             }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException or DllNotFoundException or EntryPointNotFoundException)
+            { return new(0, 1, 0) { Reason = "当前环境无法整理启动器工作集。" }; }
             var after = MemoryOptimizerService.ReadPhysicalMemory()?.AvailableMb;
-            return new(completed, skipped, before.HasValue && after.HasValue ? (long)after.Value - (long)before.Value : 0);
+            return new(1, 0, before.HasValue && after.HasValue ? (long)after.Value - (long)before.Value : 0);
         }
         finally { Gate.Release(); }
     }
+
+    internal static bool ShouldRunScheduled(bool launcherInUse, bool downloadsActive,
+        MemoryOptimizerService.PhysicalMemory? memory)
+        => !launcherInUse && !downloadsActive && memory is { TotalMb: > 0 } &&
+            memory.AvailableMb <= Math.Min(1024UL, memory.TotalMb / 10);
 }

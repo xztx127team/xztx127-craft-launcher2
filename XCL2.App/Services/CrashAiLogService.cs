@@ -53,14 +53,19 @@ internal static class CrashAiLogService
         {
             var crashDir = Path.Combine(process.GameDir, "crash-reports");
             if (Directory.Exists(crashDir)) candidates.AddRange(Directory.EnumerateFiles(crashDir, "*.txt"));
-            candidates.AddRange(Directory.EnumerateFiles(process.GameDir, "hs_err_pid*.log"));
+            if (process.Pid > 0) candidates.AddRange(Directory.EnumerateFiles(process.GameDir, $"hs_err_pid{process.Pid}.log"));
             candidates.Add(Path.Combine(process.GameDir, "logs", "latest.log"));
             candidates.Add(Path.Combine(process.GameDir, "logs", "debug.log"));
-            // 保留两秒文件系统时间粒度余量，与既有退出分类保持一致。
-            return candidates.Where(path => File.Exists(path) && File.GetLastWriteTime(path) >= process.StartedAt.AddSeconds(-2)
-                    && File.GetLastWriteTime(path) <= incidentObservedAt.AddSeconds(2))
-                .OrderBy(path => Path.GetFileName(path) is "latest.log" or "debug.log" ? 1 : 0)
-                .ThenByDescending(File.GetLastWriteTime).Take(4).ToArray();
+            var snapshots = Path.Combine(process.GameDir, "logs", "xcl2-crashes");
+            if (Directory.Exists(snapshots)) candidates.AddRange(Directory.EnumerateFiles(snapshots, $"exit-*-{process.Pid}-{process.SessionId}-*.log"));
+            var incidentEnd = process.ExitedAt is DateTime exitedAt && exitedAt < incidentObservedAt ? exitedAt : incidentObservedAt;
+            // 使用真实进程开始时间。立即重新启动时不能混入上一局刚写完的日志。
+            return candidates.Where(path => File.Exists(path) && File.GetLastWriteTime(path) >= process.StartedAt
+                    && File.GetLastWriteTime(path) <= (string.Equals(Path.GetDirectoryName(path), snapshots, StringComparison.OrdinalIgnoreCase)
+                        ? incidentObservedAt : incidentEnd).AddSeconds(2))
+                .OrderBy(path => Path.GetFileName(path) is "latest.log" or "debug.log" ? 2
+                    : string.Equals(Path.GetDirectoryName(path), snapshots, StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+                .ThenByDescending(File.GetLastWriteTime).Take(6).ToArray();
         }
         catch (IOException) { return Array.Empty<string>(); }
         catch (UnauthorizedAccessException) { return Array.Empty<string>(); }

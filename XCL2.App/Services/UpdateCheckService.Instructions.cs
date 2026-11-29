@@ -24,9 +24,10 @@ public static partial class UpdateCheckService
     {
         if (!Uri.TryCreate(asset.BrowserDownloadUrl, UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps || !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase)
-            || !uri.IsDefaultPort || !string.IsNullOrEmpty(uri.UserInfo)) return false;
-        var prefix = $"/{RepoOwner}/{RepoName}/releases/download/{release.TagName}/";
-        return Uri.UnescapeDataString(uri.AbsolutePath).StartsWith(prefix, StringComparison.Ordinal)
+            || !uri.IsDefaultPort || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment)) return false;
+        var expected = $"/{RepoOwner}/{RepoName}/releases/download/{release.TagName}/{asset.Name}";
+        return Uri.UnescapeDataString(uri.AbsolutePath).Equals(expected, StringComparison.Ordinal)
             && !release.Draft;
     }
 
@@ -38,10 +39,10 @@ public static partial class UpdateCheckService
         {
             if (asset.Size is < 0 or > 16384 || !IsOfficialReleaseAsset(release, asset))
                 throw new InvalidDataException("setup.ini 的来源或大小无效。");
-            using var response = await Http.GetAsync(asset.BrowserDownloadUrl, HttpCompletionOption.ResponseHeadersRead);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            using var response = await Http.GetAsync(asset.BrowserDownloadUrl, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             response.EnsureSuccessStatusCode();
             if (response.Content.Headers.ContentLength > 16384) throw new InvalidDataException("setup.ini 超出大小限制。");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
             using var buffer = new MemoryStream();
             var block = new byte[4096];
@@ -170,7 +171,8 @@ public static partial class UpdateCheckService
                 {
                     if (asset == null) return "发布中没有当前系统架构对应的更新包，请联系发布者。可以退出启动器，稍后重试。";
                     if (!IsOfficialReleaseAsset(release, asset)) return "更新附件来源校验失败，未开始安装。";
-                    var result = await DownloadAndApplyUpdateAsync(remote, local, asset, notes, () => true, null);
+                    ValidateUpdateAssets(release, asset);
+                    var result = await DownloadAndApplyUpdateAsync(remote, local, asset, notes, () => true, null, FindLegacyManifest(release, asset));
                     return result.Message;
                 }, () => (Application.Current.MainWindow as MainWindow)?.PerformFullExit(), async () =>
                 {

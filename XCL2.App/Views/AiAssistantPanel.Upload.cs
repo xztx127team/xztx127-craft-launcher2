@@ -24,18 +24,18 @@ public partial class AiAssistantPanel
 
     private async void UploadAttachment_Click(object sender, RoutedEventArgs e)
     {
-        if (_sending || _uploadingAttachments || _newSessionDecisionPending) return;
+        if (_config.EffectivePseudoAiMode || _sending || _uploadingAttachments || _newSessionDecisionPending) return;
         var chat = _config.WorkMode == AiWorkMode.Chat;
         var picker = new OpenFileDialog
         {
-            Title = chat ? "上传图片（文字或日志请直接粘贴）" : "上传图片或文件（ZIP 会安全解压到临时只读目录）",
-            Filter = chat ? "图片|*.png;*.jpg;*.jpeg;*.gif;*.webp" : "图片、ZIP 和文件|*.*|图片|*.png;*.jpg;*.jpeg;*.gif;*.webp|ZIP 压缩包|*.zip",
+            Title = chat ? XCL2.App.Services.Loc.T("Str_Legacy_10b514525b051d9a", "上传图片（文字或日志请直接粘贴）") : XCL2.App.Services.Loc.T("Str_Legacy_4fabc3ffdb046455", "上传图片或文件（ZIP 会安全解压到临时只读目录）"),
+            Filter = chat ? XCL2.App.Services.Loc.T("Str_Legacy_7638b80855a49348", "图片|*.png;*.jpg;*.jpeg;*.gif;*.webp") : XCL2.App.Services.Loc.T("Str_Legacy_9ccfb12d81e5426a", "图片、ZIP 和文件|*.*|图片|*.png;*.jpg;*.jpeg;*.gif;*.webp|ZIP 压缩包|*.zip"),
             Multiselect = true,
             CheckFileExists = true
         };
-        if (picker.ShowDialog(Window.GetWindow(this)) != true) return;
+        if (picker.ShowDialog(Window.GetWindow(this)) != true || _config.EffectivePseudoAiMode) return;
         if (picker.FileNames.Length + PendingAttachments.Count > AiAttachmentService.MaxAttachmentsPerMessage)
-        { ToastService.ShowWarning("每条消息最多添加 8 个附件。"); return; }
+        { ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_ce5b8761aea17523", "每条消息最多添加 8 个附件。")); return; }
 
         _uploadingAttachments = true;
         var sessionId = _session.Id;
@@ -46,13 +46,14 @@ public partial class AiAssistantPanel
         {
             foreach (var file in picker.FileNames)
             {
+                if (_config.EffectivePseudoAiMode || uploadCts.IsCancellationRequested) break;
                 AiAttachment? imported = null;
                 try
                 {
                     if (chat && !new[] { ".png", ".jpg", ".jpeg", ".gif", ".webp" }.Contains(System.IO.Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("纯聊天模式仅接收图片；文字或日志请直接粘贴到消息中。");
+                        throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_d7de981e0818a093", "纯聊天模式仅接收图片；文字或日志请直接粘贴到消息中。"));
                     imported = await AiAttachmentService.ImportAsync(file, uploadCts.Token);
-                    if (_overlayClosed || _discardedAttachmentSessions.Contains(sessionId))
+                    if (_config.EffectivePseudoAiMode || _overlayClosed || _discardedAttachmentSessions.Contains(sessionId))
                     { AiAttachmentService.RemovePending(imported); continue; }
                     if (_session.Id == sessionId)
                     {
@@ -74,7 +75,7 @@ public partial class AiAssistantPanel
                 catch (Exception ex)
                 {
                     if (imported != null) AiAttachmentService.RemovePending(imported);
-                    ToastService.ShowWarning("无法上传 " + System.IO.Path.GetFileName(file) + "：" + ex.Message);
+                    ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_b2c9b024184434ce", "无法上传 {0}：{1}", (System.IO.Path.GetFileName(file)), (ex.Message)));
                 }
             }
         }
@@ -153,11 +154,18 @@ public partial class AiAssistantPanel
         if (_attachmentDraftPins.Remove(sessionId, out var pin)) pin.Dispose();
     }
 
+    private void UpdateSendAvailability()
+    {
+        SendButton.IsEnabled = !_sending && !_uploadingAttachments && !_newSessionDecisionPending && _inputComposition?.IsComposing != true
+            && (!string.IsNullOrWhiteSpace(InputTextBox.Text) || PendingAttachments.Count > 0);
+    }
+
     private void RefreshUploadState()
     {
-        UploadAttachmentButton.IsEnabled = !_sending && !_uploadingAttachments && !_newSessionDecisionPending;
-        PendingAttachmentsItemsControl.IsEnabled = UploadAttachmentButton.IsEnabled;
-        SendButton.IsEnabled = !_sending && !_uploadingAttachments && !_newSessionDecisionPending;
-        UploadAttachmentButton.Content = _uploadingAttachments ? "正在上传…" : "上传文件";
+        var idle = !_sending && !_uploadingAttachments && !_newSessionDecisionPending;
+        UploadAttachmentButton.IsEnabled = idle && !_config.EffectivePseudoAiMode;
+        PendingAttachmentsItemsControl.IsEnabled = idle;
+        UpdateSendAvailability();
+        UploadAttachmentButton.Content = _uploadingAttachments ? XCL2.App.Services.Loc.T("Str_Legacy_d8d7811abcbb941d", "正在上传…") : _config.EffectivePseudoAiMode ? XCL2.App.Services.Loc.T("Str_Legacy_41a6449f22553fef", "附件已禁用") : XCL2.App.Services.Loc.T("Str_Legacy_4845a927b5505d14", "上传文件");
     }
 }

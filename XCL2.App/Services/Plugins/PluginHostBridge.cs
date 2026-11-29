@@ -24,7 +24,7 @@ internal sealed partial class PluginHostBridge : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentDictionary<Guid, long> _progressTimes = new();
     private readonly Dictionary<DownloadQueueItem, PropertyChangedEventHandler> _downloads = new();
-    private readonly ConcurrentDictionary<System.Diagnostics.Process, EventHandler> _gameHooks = new();
+    private readonly ConcurrentDictionary<GameProcessInfo, EventHandler> _gameHooks = new();
     private ImmutableDictionary<string, string> _modFingerprints = ImmutableDictionary<string, string>.Empty;
     private ImmutableHashSet<string> _hidden;
     private ImmutableDictionary<string, IndexedInstance> _instances = ImmutableDictionary<string, IndexedInstance>.Empty;
@@ -37,7 +37,7 @@ internal sealed partial class PluginHostBridge : IDisposable
     private bool _polling;
     private bool _disposed;
     private bool _announcedStopping;
-    internal sealed record IndexedInstance(string Root, string VersionId, PluginInstanceDetails Details);
+    internal sealed record IndexedInstance(string Root, string VersionId, PluginInstanceDetails Details, InstanceDirectoryLayout? DirectoryLayout = null);
     internal TimeSpan CallbackTimeout => TimeSpan.FromSeconds(double.IsFinite(_config.Config.PluginCallbackTimeoutSeconds)
         ? Math.Clamp(_config.Config.PluginCallbackTimeoutSeconds, 0.1, 3600) : 3);
     internal MainWindow Owner => _owner;
@@ -192,6 +192,7 @@ internal sealed partial class PluginHostBridge : IDisposable
             return (Roots: cfg.Folders.GroupBy(f => InstanceDeletionService.BuildKey(f.Path, ""), StringComparer.OrdinalIgnoreCase).Select(g => g.First().Path).ToArray(),
                 Selected: SelectedInstanceId(), Hidden: cfg.HiddenInstanceKeys.ToImmutableHashSet(StringComparer.OrdinalIgnoreCase),
                 Isolation: cfg.VersionIsolationOverrides.ToImmutableDictionary(), DefaultIsolation: cfg.IsolateVersionsByDefault,
+                DirectoryIsolation: cfg.InstanceDirectoryIsolationDefaults?.Copy() ?? new InstanceDirectoryIsolationOverrides(),
                 Jvm: cfg.CustomJvmArgs, Java: cfg.JavaPath,
                 JavaOverrides: cfg.VersionJavaIdOverrides.ToImmutableDictionary(), SelectedJava: cfg.SelectedJavaId,
                 Javas: cfg.InstalledJavas.ToImmutableDictionary(j => j.Id, j => j.JavawPath));
@@ -199,6 +200,8 @@ internal sealed partial class PluginHostBridge : IDisposable
         return await Task.Run(() =>
         {
             var instances = ImmutableArray.CreateBuilder<IndexedInstance>();
+            var routing = new AppConfig { IsolateVersionsByDefault = state.DefaultIsolation,
+                VersionIsolationOverrides = state.Isolation.ToDictionary(pair => pair.Key, pair => pair.Value), InstanceDirectoryIsolationDefaults = state.DirectoryIsolation };
             foreach (var root in state.Roots)
             {
                 ct.ThrowIfCancellationRequested();
@@ -212,7 +215,11 @@ internal sealed partial class PluginHostBridge : IDisposable
                     var hidden = state.Hidden.Contains(InstanceDeletionService.BuildKey(root, version.Id));
                     var instance = new PluginInstance(id, Safe(version.Id), Safe(version.McVersion), version.ModLoader?.ToLowerInvariant(),
                         version.ModLoaderVersion == null ? null : Safe(version.ModLoaderVersion), version.IsInstalled, id == state.Selected, hidden);
-                    var isolated = InstanceIsolationPolicy.Resolve(root, version.Id, state.DefaultIsolation, state.Isolation);
+                    InstanceDirectoryLayout layout;
+                    try { layout = InstanceDirectoryLayout.Resolve(routing, root, version.Id); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+                    { LauncherLogService.AppendLine("[PluginHost] InstanceDirectoryLayoutRejected: " + ex.GetType().Name); continue; }
+                    var isolated = !InstanceDirectoryPathSafety.Same(layout.GameDirectory, root);
                     var javaId = state.JavaOverrides.TryGetValue(version.Id, out var overrideId) ? overrideId : state.SelectedJava;
                     var java = javaId != null && state.Javas.TryGetValue(javaId, out var javaPath) && File.Exists(javaPath) ? javaPath :
                         !string.IsNullOrEmpty(state.Java) && File.Exists(state.Java) ? state.Java : null;
@@ -221,9 +228,9 @@ internal sealed partial class PluginHostBridge : IDisposable
                     try { jvm = PluginArgumentSyntax.Parse((state.Jvm ?? "") + " " + (settings?.CustomJvmArgs ?? ""))
                         .Where(PluginArgumentSyntax.IsPublicArgument).Select(Safe).ToImmutableArray(); }
                     catch (PluginOperationException) { jvm = ImmutableArray<string>.Empty; }
-                    var details = new PluginInstanceDetails(instance, Safe(version.FolderPath), Safe(isolated ? version.FolderPath : root), isolated,
+                    var details = new PluginInstanceDetails(instance, Safe(version.FolderPath), Safe(layout.GameDirectory), isolated,
                         java == null ? null : Safe(java), java == null ? PluginJavaResolutionState.Unresolved : PluginJavaResolutionState.Configured, jvm);
-                    instances.Add(new(root, version.Id, details));
+                    instances.Add(new(root, version.Id, details, layout));
                 }
             }
             return instances.ToImmutable();
@@ -258,7 +265,7 @@ internal sealed partial class PluginHostBridge : IDisposable
             foreach (var instance in instances)
             {
                 ct.ThrowIfCancellationRequested();
-                var dir = Path.Combine(instance.Details.Isolated ? Path.Combine(instance.Root, "versions", instance.VersionId) : instance.Root, "mods");
+                var dir = (instance.DirectoryLayout ?? InstanceDirectoryLayout.Resolve(_config.Config, instance.Root, instance.VersionId)).DirectoryFor("mods");
                 if (!directories.TryGetValue(dir, out var fingerprint))
                 {
                     try
@@ -283,7 +290,7 @@ internal sealed partial class PluginHostBridge : IDisposable
     {
         var instance = (await ScanInstancesAsync(ct).ConfigureAwait(false)).FirstOrDefault(i => i.Details.Instance.Id == instanceId)
             ?? throw new PluginResourceNotFoundException();
-        var gameDir = instance.Details.Isolated ? Path.Combine(instance.Root, "versions", instance.VersionId) : instance.Root;
+        var gameDir = Path.GetDirectoryName((instance.DirectoryLayout ?? InstanceDirectoryLayout.Resolve(_config.Config, instance.Root, instance.VersionId)).DirectoryFor("mods"))!;
         var captured = DateTimeOffset.UtcNow; var revision = Interlocked.Read(ref PluginEventHub.Revision);
         var mods = await Task.Run(() => ReadMods(gameDir, ct), ct).ConfigureAwait(false);
         return new(revision, captured, mods);
@@ -401,8 +408,7 @@ internal sealed partial class PluginHostBridge : IDisposable
             var gameDir = Path.GetDirectoryName(Path.GetDirectoryName(filePath));
             if (!string.Equals(Path.GetFileName(Path.GetDirectoryName(filePath)), "mods", StringComparison.OrdinalIgnoreCase)) return;
             var instances = await ScanInstancesAsync(_stop.Token);
-            foreach (var instance in instances.Where(i => string.Equals(i.Details.Isolated ? Path.Combine(i.Root, "versions", i.VersionId) : i.Root,
-                gameDir, StringComparison.OrdinalIgnoreCase)))
+            foreach (var instance in instances.Where(i => string.Equals(Path.GetDirectoryName(i.DirectoryLayout!.DirectoryFor("mods")), gameDir, StringComparison.OrdinalIgnoreCase)))
             {
                 var id = instance.Details.Instance.Id;
                 var name = Path.GetFileName(filePath);
@@ -427,22 +433,22 @@ internal sealed partial class PluginHostBridge : IDisposable
         async void Exited(object? sender, EventArgs e)
         {
             if (Interlocked.Exchange(ref claimed, 1) != 0) return;
-            info.Process.Exited -= Exited;
-            _gameHooks.TryRemove(info.Process, out _);
+            info.Exited -= Exited;
+            _gameHooks.TryRemove(info, out _);
             try
             {
                 await info.WaitForOutputDrainAsync(TimeSpan.FromMilliseconds(750)).ConfigureAwait(false);
                 if (_disposed) return;
-                int? exit = null; try { exit = info.Process.ExitCode; } catch { }
+                int? exit = null; try { exit = info.ExitCode; } catch { }
                 PluginEventHub.Publish(new PluginGameExited(id, pid, exit, info.UserRequestedClose));
                 if (exit != null && GameExitClassifier.Assess(info, exit.Value).Kind == GameExitKind.Crash)
                     PluginEventHub.Publish(new PluginGameCrashed(id, pid, exit));
             }
             catch (Exception ex) { LauncherLogService.AppendLine("[PluginHost] ProcessNotificationFailed: " + ex.GetType().Name); }
         }
-        info.Process.Exited += Exited;
-        _gameHooks[info.Process] = Exited;
-        if (info.HasExited) Exited(info.Process, EventArgs.Empty);
+        info.Exited += Exited;
+        _gameHooks[info] = Exited;
+        if (info.HasExited) Exited(info, EventArgs.Empty);
     }
     public void Dispose()
     {

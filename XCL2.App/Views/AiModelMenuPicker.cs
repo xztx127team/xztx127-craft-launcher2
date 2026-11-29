@@ -15,12 +15,12 @@ internal sealed class AiModelMenuPicker : StackPanel
     {
         Width = 300;
         var rows = models.Select(m => new Row(m)).ToList();
-        var search = new TextBox { ToolTip = "输入模型名称、ID 或供应商筛选；滚轮或方向键切换，Enter 确认。", MinHeight = 32, Margin = new Thickness(4, 4, 4, 8) };
+        var search = new TextBox { ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_65e776d728de99c9", "输入模型名称、ID 或供应商筛选；滚轮或方向键切换，Enter 确认。"), MinHeight = 32, Margin = new Thickness(4, 4, 4, 8) };
         var list = new ListBox { DisplayMemberPath = nameof(Row.Label), MaxHeight = 280, MinHeight = 70,
             HorizontalContentAlignment = HorizontalAlignment.Stretch };
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
-        var empty = new TextBlock { Text = "没有匹配的模型", Visibility = Visibility.Collapsed, Margin = new Thickness(8, 8, 8, 10) };
+        var empty = new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_8af9e1861bcfd40c", "没有匹配的模型"), Visibility = Visibility.Collapsed, Margin = new Thickness(8, 8, 8, 10) };
         empty.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         bool filtering = true;
         list.ItemsSource = rows;
@@ -70,8 +70,8 @@ internal sealed class AiModelMenuPicker : StackPanel
             if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(list, source) is ListBoxItem) close();
         };
         list.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { close(); e.Handled = true; } };
-        Children.Add(new TextBlock { Text = "搜索模型", FontSize = 11, Margin = new Thickness(4, 3, 4, 0) });
+        Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_e2924b83756ce893", "搜索模型"), FontSize = 11, Margin = new Thickness(4, 3, 4, 0) });
         Children.Add(search); Children.Add(list); Children.Add(empty);
-        Children.Add(new TextBlock { Text = "输入搜索 · 滚轮切换模型 · 点击确认", FontSize = 10, Margin = new Thickness(4, 8, 4, 4) });
+        Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_c6295583e2f82459", "输入搜索 · 滚轮切换模型 · 点击确认"), FontSize = 10, Margin = new Thickness(4, 8, 4, 4) });
     }
 }

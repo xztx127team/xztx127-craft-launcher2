@@ -21,6 +21,7 @@ public partial class CalculatorTool : UserControl
     private readonly StringBuilder _entry = new("0");   // 当前正在输入的数字（字符串形式，避免连续追加浮点误差）
     private double _acc;                                 // 已累计的数值（挂起运算符的左操作数）
     private string? _op;                                 // 挂起的运算符：+ − × ÷
+    private bool _hasError;
     private bool _fresh;                                 // 新数字开始输入（刚按过运算符/=，下一个数字键应从头起）
 
     public CalculatorTool()
@@ -176,6 +177,7 @@ public partial class CalculatorTool : UserControl
 
     private void InputClear()
     {
+        _hasError = false;
         _acc = 0;
         _op = null;
         _fresh = true;
@@ -201,15 +203,16 @@ public partial class CalculatorTool : UserControl
 
     private void SetError()
     {
-        CalcStatusText.Text = "除数不能为 0（或结果超出范围）";
-        DisplayBox.Text = "错误";
+        _hasError = true;
+        CalcStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_37fc3a5beb9d711c", "除数不能为 0（或结果超出范围）");
+        DisplayBox.Text = XCL2.App.Services.Loc.T("Str_Cs_Error", "错误");
         _acc = 0;
         _op = null;
         _fresh = true;
         _entry.Clear().Append('0');
     }
 
-    private bool Error() => DisplayBox.Text == "错误";
+    private bool Error() => _hasError;
 
     private void RefreshDisplay()
     {
@@ -219,7 +222,7 @@ public partial class CalculatorTool : UserControl
     /// <summary>数值显示格式：整数不带小数点；否则最多 15 位有效数字，去掉多余尾零。</summary>
     internal static string FormatValue(double v)
     {
-        if (double.IsNaN(v) || double.IsInfinity(v)) return "错误";
+        if (double.IsNaN(v) || double.IsInfinity(v)) return XCL2.App.Services.Loc.T("Str_Cs_Error", "错误");
         var s = v.ToString("G15", CultureInfo.InvariantCulture);
         if (s.Contains('E') || s.Contains('e')) return s; // 科学计数法直接显示
         if (s.Contains('.')) s = s.TrimEnd('0').TrimEnd('.');

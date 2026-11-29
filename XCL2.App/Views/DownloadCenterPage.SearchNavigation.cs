@@ -38,6 +38,7 @@ public partial class DownloadCenterPage
         RadioButton? category = sectionKey switch
         {
             "VersionPanel" => CatVersion,
+            "JavaPanel" => CatJava,
             "ModPanel" => CatMod,
             "ResourcePanel" => CatResourcePack,
             "MapPanel" or "MapKeyMissingPanel" => CatMap,

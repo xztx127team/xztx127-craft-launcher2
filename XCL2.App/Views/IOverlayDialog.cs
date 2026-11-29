@@ -9,6 +9,9 @@ public interface IOverlayDialog
     event EventHandler<bool?>? RequestClose;
 }
 
+/// <summary>A launch/download decision must be visible even when the host is minimized or hidden.</summary>
+public interface IRequiredOverlayDialog { }
+
 /// <summary>可选的用户关闭保护。Esc / 遮罩交给弹窗确认，由弹窗自行发出 RequestClose。</summary>
 public interface IOverlayDialogDismissGuard
 {

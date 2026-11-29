@@ -27,7 +27,7 @@
                                         <Grid>
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" services:LongPressToolTipBehavior.Enabled="True" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
-                                            <TextBlock Grid.Column="1" Text="（默认）" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                                            <TextBlock Grid.Column="1" Text="{DynamicResource Str_Legacy_bac0aa45db4a0f44}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                                                        Margin="6,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
@@ -50,12 +50,12 @@
                                             Tag="{Binding}" Click="FolderSettingsMenu_Click">
                                         <Button.ContextMenu>
                                             <ContextMenu>
-                                                <MenuItem Header="打开文件夹" Tag="{Binding}" Click="OpenFolder_Click"/>
-                                                <MenuItem Header="重命名文件夹..." Tag="{Binding}" Click="RenameFolder_Click"/>
-                                                <MenuItem Header="设为默认文件夹" Tag="{Binding}" Click="SetDefaultFolder_Click"/>
+                                                <MenuItem Header="{DynamicResource Str_Ui_Open_Folder}" Tag="{Binding}" Click="OpenFolder_Click"/>
+                                                <MenuItem Header="{DynamicResource Str_Legacy_233fcb6906b001e1}" Tag="{Binding}" Click="RenameFolder_Click"/>
+                                                <MenuItem Header="{DynamicResource Str_Legacy_b25769d1232bc6d7}" Tag="{Binding}" Click="SetDefaultFolder_Click"/>
                                                 <Separator/>
-                                                <MenuItem Header="删除文件夹（从列表中移除）" Tag="{Binding}" Click="RemoveFolder_Click"/>
-                                                <MenuItem Header="直接删除文件夹（从电脑中删除）" Tag="{Binding}" Click="DeleteFolderFromDisk_Click"/>
+                                                <MenuItem Header="{DynamicResource Str_Legacy_f616ce0d9f807c97}" Tag="{Binding}" Click="RemoveFolder_Click"/>
+                                                <MenuItem Header="{DynamicResource Str_Legacy_9ee81873990a2baa}" Tag="{Binding}" Click="DeleteFolderFromDisk_Click"/>
                                             </ContextMenu>
                                         </Button.ContextMenu>
                                     </Button>
@@ -66,37 +66,37 @@
 
                     <TextBlock Text="{DynamicResource Str_Ui_Add_Or_Import}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="13" Margin="0,20,0,8"/>
                     <ComboBox x:Name="ExistingFolderLayout" SelectedIndex="0" Margin="0,0,0,6"
-                              ToolTip=".minecraft 直接加入目录；第三方 instance(s) 读取元数据并导入独立副本。">
-                        <ComboBoxItem Content=".minecraft（添加目录）"/>
-                        <ComboBoxItem Content="instance(s)（导入副本）"/>
+                              ToolTip="{DynamicResource Str_Legacy_55bcdea6b5644319}">
+                        <ComboBoxItem Content="{DynamicResource Str_Legacy_b450edd0734aa44b}"/>
+                        <ComboBoxItem Content="{DynamicResource Str_Legacy_e952230c2b81fbe5}"/>
                     </ComboBox>
                     <Button Content="{DynamicResource Str_Ui_Add_Existing_Folder}" Style="{StaticResource SideNavButton}" Click="AddFolder_Click"/>
 
                     <!-- 导入整合包：跟拖拽安装走同一条 ImportDroppedModpackAsync 流程，
                          这里只是补一个不依赖"拖文件"的入口，方便用户直接点按钮选文件。
                          图标跟"➕ 添加已有文件夹"保持同一套视觉语言，而不是纯文字按钮。 -->
-                    <Button Content="📦 导入整合包..." Style="{StaticResource SideNavButton}" Margin="0,6,0,0" Click="ImportModpack_Click"/>
+                    <Button Content="{DynamicResource Str_Ui_Import_Modpack}" Style="{StaticResource SideNavButton}" Margin="0,6,0,0" Click="ImportModpack_Click"/>
 
                     
-                    <Button Content="📁 导入实例文件夹..." Style="{StaticResource SideNavButton}" Margin="0,6,0,0" Click="ImportInstanceFolder_Click"/>
+                    <Button Content="{DynamicResource Str_Legacy_219a1971aa3eec59}" Style="{StaticResource SideNavButton}" Margin="0,6,0,0" Click="ImportInstanceFolder_Click"/>
 
                     <!-- "导入实例文件"：比上面两个正式按钮更零散、次要的入口——用来导入单个打包成
                          .zip 的实例文件（而不是一整个文件夹）。之前用 Hyperlink 做成了默认的
                          系统蓝/访问态红色链接样式，跟整个界面的配色格格不入；改成跟另外两个按钮
                          同一个 SideNavButton 样式 + 📄 图标，只是放在稍微缩进、字号略小的位置，
                          视觉上仍然比上面两个"次要"，但不再突兀。 -->
-                    <Button Content="📄 导入实例文件..." Style="{StaticResource SideNavButton}" FontSize="12"
+                    <Button Content="{DynamicResource Str_Legacy_003591d99e42d067}" Style="{StaticResource SideNavButton}" FontSize="12"
                             Margin="8,8,0,0" Padding="6,3" Opacity="0.75" HorizontalAlignment="Left"
                             Click="ImportInstanceFile_Click"/>
 
                     <!-- "从列表中删除"的实例入口：当前文件夹下如果有被隐藏的实例，这里显示
                          一个按钮打开恢复列表，跟主列表分开放，避免大多数用户（没有任何隐藏实例）
                          平时也要看到这一块。 -->
-                    <Button x:Name="ShowHiddenInstancesBtn" Content="已隐藏的实例..." Style="{StaticResource SideNavButton}"
+                    <Button x:Name="ShowHiddenInstancesBtn" Content="{DynamicResource Str_Legacy_6421f694a00bcde3}" Style="{StaticResource SideNavButton}"
                             Margin="0,8,0,0" Visibility="Collapsed" Click="ShowHiddenInstances_Click"/>
 
                     
-                    <Button x:Name="IncompleteVersionsBtn" Content="未完成的安装..." Style="{StaticResource SideNavButton}"
+                    <Button x:Name="IncompleteVersionsBtn" Content="{DynamicResource Str_Legacy_80d2bfdad0b8dfc9}" Style="{StaticResource SideNavButton}"
                             Margin="0,8,0,0" Visibility="Collapsed" Click="IncompleteVersions_Click"/>
                 </StackPanel>
             </ScrollViewer>
@@ -120,14 +120,22 @@
                                 Padding="12,6" Click="InstallNewVersion_Click"/>
                     </Grid>
 
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <Button Content="{DynamicResource Str_Legacy_da3aaa9d024a08c8}" Padding="12,7" Margin="0,0,8,4" Click="ManageComponents_Click" ToolTip="{DynamicResource Str_Legacy_d49b81f606074f90}"/>
+                        <Button Content="{DynamicResource Str_Legacy_55a5fa37ed44356f}" Padding="12,7" Margin="0,0,0,4" Click="GlobalInstanceDefaults_Click" ToolTip="{DynamicResource Str_Legacy_55542d650d5eda2a}"/>
+                        <Button Padding="12,7" Margin="8,0,0,4" Click="OpenDirectJar_Click" ToolTip="{DynamicResource Str_Legacy_bfea39745bf0ce64}">
+                            <TextBlock Text="{DynamicResource Str_Legacy_3f88806cc75d59c9}" TextWrapping="Wrap"/>
+                        </Button>
+                    </WrapPanel>
+
                     <!-- 实例搜索始终可见，和顶部的“搜索功能”明确分开。 -->
                     <Grid x:Name="InstanceFilterRow" DockPanel.Dock="Top" Margin="0,0,0,10">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <Grid Margin="0,0,8,0">
                             <TextBox x:Name="InstanceFilterBox" MinWidth="80" MinHeight="32" VerticalContentAlignment="Center"
-                                     ToolTip="在当前文件夹中搜索实例名称、实例 ID、版本、标签和备注；按 Esc 清除搜索"
-                                     AutomationProperties.Name="搜索实例名称或实例 ID" TextChanged="InstanceFilter_Changed" PreviewKeyDown="InstanceFilterBox_PreviewKeyDown"/>
-                            <TextBlock Text="搜索实例名称或版本…" Margin="10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                     ToolTip="{DynamicResource Str_Legacy_c98ff67d32452bd3}"
+                                     AutomationProperties.Name="{DynamicResource Str_Legacy_3948dafa2b4cf68f}" TextChanged="InstanceFilter_Changed" PreviewKeyDown="InstanceFilterBox_PreviewKeyDown"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_c0cbe891c9f8db0d}" Margin="10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                        Foreground="{DynamicResource TextSecondaryBrush}" IsHitTestVisible="False">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
@@ -141,11 +149,11 @@
                                 </TextBlock.Style>
                             </TextBlock>
                         </Grid>
-                        <ComboBox x:Name="InstanceScopeBox" Grid.Column="1" MinHeight="32" SelectedIndex="0" ToolTip="显示全部、收藏或最近启动的实例" AutomationProperties.Name="实例筛选范围" SelectionChanged="InstanceFilter_Changed">
-                            <ComboBoxItem Content="全部实例"/><ComboBoxItem Content="已收藏"/><ComboBoxItem Content="最近使用"/>
+                        <ComboBox x:Name="InstanceScopeBox" Grid.Column="1" MinHeight="32" SelectedIndex="0" ToolTip="{DynamicResource Str_Legacy_6a806e42bdab1c21}" AutomationProperties.Name="{DynamicResource Str_Legacy_b21edce482530318}" SelectionChanged="InstanceFilter_Changed">
+                            <ComboBoxItem Content="{DynamicResource Str_Legacy_ab35f3e45608d6d4}"/><ComboBoxItem Content="{DynamicResource Str_Legacy_67fa299efdb3f437}"/><ComboBoxItem Content="{DynamicResource Str_Legacy_e85b30d5c9ff6058}"/>
                         </ComboBox>
-                        <Button x:Name="ClearInstanceFilterButton" Grid.Column="2" Content="清除" Margin="8,0,0,0" Padding="10,5"
-                                IsEnabled="False" ToolTip="清除搜索词和筛选条件" AutomationProperties.Name="清除实例搜索和筛选" Click="ClearInstanceFilter_Click"/>
+                        <Button x:Name="ClearInstanceFilterButton" Grid.Column="2" Content="{DynamicResource Str_Ui_Clear}" Margin="8,0,0,0" Padding="10,5"
+                                IsEnabled="False" ToolTip="{DynamicResource Str_Legacy_5bd4f65cb5b70a13}" AutomationProperties.Name="{DynamicResource Str_Legacy_e87da56008bd00d7}" Click="ClearInstanceFilter_Click"/>
                     </Grid>
                     <TextBlock x:Name="InstanceEmptyMessage" DockPanel.Dock="Top" Visibility="Collapsed" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,12"/>
@@ -169,9 +177,9 @@
                                             <MenuItem Header="{DynamicResource Str_Ui_Open_On_The_Chinese_Minecraft_Wiki}"
                                                       Tag="{Binding}" Click="ViewOnWiki_Click"/>
                                             <Separator/>
-                                            <MenuItem Header="版本与组件..." Tag="{Binding}" Click="ManageComponents_Click"/>
-                                            <MenuItem Header="重命名..." Tag="{Binding}" Click="RenameInstance_Click"/>
-                                            <MenuItem Header="删除..." Tag="{Binding}" Click="DeleteInstance_Click"/>
+                                            <MenuItem Header="{DynamicResource Str_Legacy_3f2a06bafc6aeaf8}" Tag="{Binding}" Click="ManageComponents_Click"/>
+                                            <MenuItem Header="{DynamicResource Str_Ui_Rename}" Tag="{Binding}" Click="RenameInstance_Click"/>
+                                            <MenuItem Header="{DynamicResource Str_Common_Delete}" Tag="{Binding}" Click="DeleteInstance_Click"/>
                                         </ContextMenu>
                                     </Grid.ContextMenu>
                                     <Grid.ColumnDefinitions>
@@ -192,7 +200,7 @@
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" FontSize="15" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                             <TextBlock Text="{Binding Details}" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                            <TextBlock Text="共享游戏目录" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" ToolTip="该实例与其他实例共用游戏目录，模组和存档可能共用。此标记不会修改隔离设置。">
+                                            <TextBlock Text="{DynamicResource Str_Legacy_c87d611631ed374c}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" ToolTip="{DynamicResource Str_Legacy_db445eca31171d0b}">
                                                 <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>
                                                     <DataTrigger Binding="{Binding SharesGameDirectory}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
                                                 </Style.Triggers></Style></TextBlock.Style>
@@ -202,7 +210,7 @@
                                                     <DataTrigger Binding="{Binding MetadataSummary}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                                                 </Style.Triggers></Style></TextBlock.Style>
                                             </TextBlock>
-                                            <TextBlock Text="实例文件不完整，需要修复" FontSize="12"
+                                            <TextBlock Text="{DynamicResource Str_Legacy_b07350e02c5eb58f}" FontSize="12"
                                                        Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
@@ -228,11 +236,11 @@
                                         <Button.ContextMenu>
                                             <ContextMenu Opened="PluginInstanceMenu_Opened">
                                                 <MenuItem Header="{DynamicResource Str_Ui_Instance_Settings}" Tag="{Binding}" Click="OpenInstanceSettings_Click"/>
-                                                <MenuItem Header="版本与组件..." Tag="{Binding}" Click="ManageComponents_Click"/>
+                                                <MenuItem Header="{DynamicResource Str_Legacy_3f2a06bafc6aeaf8}" Tag="{Binding}" Click="ManageComponents_Click"/>
                                                 <Separator/>
-                                                <MenuItem Header="重命名..." Tag="{Binding}" Click="RenameInstance_Click"/>
-                                                <MenuItem Header="删除..." Tag="{Binding}" Click="DeleteInstance_Click"/>
-                                                <MenuItem Header="补全文件" Tag="{Binding}" Click="RepairInstance_Click">
+                                                <MenuItem Header="{DynamicResource Str_Ui_Rename}" Tag="{Binding}" Click="RenameInstance_Click"/>
+                                                <MenuItem Header="{DynamicResource Str_Common_Delete}" Tag="{Binding}" Click="DeleteInstance_Click"/>
+                                                <MenuItem Header="{DynamicResource Str_Legacy_a778bd41f80c3379}" Tag="{Binding}" Click="RepairInstance_Click">
                                                     <MenuItem.Style>
                                                         <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
                                                             <Setter Property="Visibility" Value="Collapsed"/>

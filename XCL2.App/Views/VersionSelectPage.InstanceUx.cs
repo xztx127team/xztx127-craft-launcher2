@@ -149,10 +149,10 @@ public partial class VersionSelectPage
         }
         finally { _refreshingItems = refreshing; }
         RefreshBackgroundTaskOwnership();
-        InstanceEmptyMessage.Text = string.IsNullOrWhiteSpace(folder) ? "还没有游戏文件夹。请先在左侧添加已有文件夹。" :
-            _installed.Count == 0 ? "该文件夹还没有实例。可以安装新版本，或从左侧导入已有实例。" :
-            InstanceScopeBox.SelectedIndex == 2 && !cfg.EnableRecentInstanceHistory ? "最近使用记录默认关闭。可以在设置中开启；开启前的启动不会补记。" :
-            "没有符合条件的实例。可以修改关键词或点击“清除”。";
+        InstanceEmptyMessage.Text = string.IsNullOrWhiteSpace(folder) ? XCL2.App.Services.Loc.T("Str_Legacy_fd7b82c314b17823", "还没有游戏文件夹。请先在左侧添加已有文件夹。") :
+            _installed.Count == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_79c873e8670c10c5", "该文件夹还没有实例。可以安装新版本，或从左侧导入已有实例。") :
+            InstanceScopeBox.SelectedIndex == 2 && !cfg.EnableRecentInstanceHistory ? XCL2.App.Services.Loc.T("Str_Legacy_8f7cf02668c4e7ee", "最近使用记录默认关闭。可以在设置中开启；开启前的启动不会补记。") :
+            XCL2.App.Services.Loc.T("Str_Legacy_51de8c8ffe8fb8bb", "没有符合条件的实例。可以修改关键词或点击“清除”。");
         InstanceEmptyMessage.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         var generation = ++_filterGeneration;
         var targetOffset = restoreScroll ? offset : 0;
@@ -170,7 +170,7 @@ public partial class VersionSelectPage
         item.Click += (_, _) =>
         {
             try { action(); }
-            catch (Exception ex) { ErrorPresenter.ShowFriendlyError("操作没有完成，请检查目录权限或稍后重试。", ex.Message, title); }
+            catch (Exception ex) { ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_a213ff5f2c05705f", "操作没有完成，请检查目录权限或稍后重试。"), ex.Message, title); }
         };
         return item;
     }
@@ -181,19 +181,19 @@ public partial class VersionSelectPage
         var folder = GetSelectedFolderPath();
         if (string.IsNullOrWhiteSpace(folder)) return;
         var cfg = _owner.ConfigService.Config;
-        var personal = new MenuItem { Header = "收藏与个性化", Tag = InstanceUxMenuTag };
-        personal.Items.Add(InstanceUxAction(InstanceUxService.IsFavorite(cfg, folder, version.Id) ? "取消收藏" : "收藏实例", () =>
+        var personal = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_94e54ebdf9a18f5c", "收藏与个性化"), Tag = InstanceUxMenuTag };
+        personal.Items.Add(InstanceUxAction(InstanceUxService.IsFavorite(cfg, folder, version.Id) ? XCL2.App.Services.Loc.T("Str_Ui_Unfavorite", "取消收藏") : XCL2.App.Services.Loc.T("Str_Legacy_5484315de4587248", "收藏实例"), () =>
         {
             InstanceUxService.ToggleFavorite(cfg, folder, version.Id); _owner.ConfigService.Save(); ApplyInstanceFilter(restoreScroll: true);
         }));
-        personal.Items.Add(InstanceUxAction("备注与标签…", () =>
+        personal.Items.Add(InstanceUxAction(XCL2.App.Services.Loc.T("Str_Legacy_10f5d1831b7ae0cd", "备注与标签…"), () =>
         {
             var dialog = new InstancePersonalizationDialog(version.Id, InstanceUxService.Get(cfg, folder, version.Id));
             if (dialog.ShowDialog() != true) return;
             InstanceUxService.Set(cfg, folder, version.Id, dialog.Notes, dialog.Tags); _owner.ConfigService.Save(); ApplyInstanceFilter(restoreScroll: true);
         }));
-        personal.Items.Add(InstanceUxAction("选择并裁剪图标…", () => ChooseInstanceIcon(folder, version.Id)));
-        var restore = InstanceUxAction("恢复原始图标", () =>
+        personal.Items.Add(InstanceUxAction(XCL2.App.Services.Loc.T("Str_Legacy_0d75cd68787845d2", "选择并裁剪图标…"), () => ChooseInstanceIcon(folder, version.Id)));
+        var restore = InstanceUxAction(XCL2.App.Services.Loc.T("Str_Legacy_f14f84cd1281e045", "恢复原始图标"), () =>
         {
             var oldPath = InstanceUxService.GetIconPath(cfg, folder, version.Id);
             InstanceUxService.SetIconFile(cfg, folder, version.Id, null); _owner.ConfigService.Save(); ApplyInstanceFilter(restoreScroll: true);
@@ -203,38 +203,45 @@ public partial class VersionSelectPage
         personal.Items.Add(restore);
         menu.Items.Add(personal);
 
-        var files = new MenuItem { Header = "文件与存档", Tag = InstanceUxMenuTag };
-        files.Items.Add(InstanceUxAction("打开实例文件夹", () => OpenExistingInstanceDirectory(InstanceUxService.GetVersionDirectory(folder, version.Id))));
-        var gameDirectory = InstanceUxService.GetGameDirectory(cfg, folder, version.Id);
-        foreach (var entry in new[] { ("存档文件夹", "saves"), ("模组文件夹", "mods"), ("资源包文件夹", "resourcepacks") })
+        var files = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_634cc71fa37be115", "文件与存档"), Tag = InstanceUxMenuTag };
+        files.Items.Add(InstanceUxAction(XCL2.App.Services.Loc.T("Str_Legacy_becce975200980ef", "打开实例文件夹"), () => OpenExistingInstanceDirectory(InstanceUxService.GetVersionDirectory(folder, version.Id))));
+        InstanceDirectoryLayout layout;
+        try { layout = InstanceDirectoryLayout.Resolve(cfg, folder, version.Id); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            var path = Path.Combine(gameDirectory, entry.Item2);
-            files.Items.Add(InstanceUxAction(entry.Item1, () => OpenExistingInstanceDirectory(path)));
+            files.Items.Add(new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_f1ebde4d5ee64745", "数据目录设置需要修复"), IsEnabled = false, ToolTip = ex.Message });
+            menu.Items.Add(files);
+            return;
+        }
+        var gameDirectory = layout.GameDirectory;
+        foreach (var entry in new[] { (XCL2.App.Services.Loc.T("Str_Legacy_723072bd01eed14a", "存档文件夹"), "saves"), (XCL2.App.Services.Loc.T("Str_Legacy_f51abd5b7aee7d4d", "模组文件夹"), "mods"), (XCL2.App.Services.Loc.T("Str_Legacy_5a3022102154a729", "资源包文件夹"), "resourcepacks") })
+        {
+            files.Items.Add(InstanceUxAction(entry.Item1, () => OpenExistingInstanceDirectory(layout.DirectoryFor(entry.Item2))));
         }
         files.Items.Add(new Separator());
-        files.Items.Add(InstanceUxAction("查看截图…", () => ScreenshotBrowserDialog.Show(gameDirectory)));
-        files.Items.Add(InstanceUxAction("存档备份与恢复…", () => _owner.OpenSaveBackupFolder(gameDirectory)));
+        files.Items.Add(InstanceUxAction(XCL2.App.Services.Loc.T("Str_Legacy_1a7641bef56d6820", "查看截图…"), () => ScreenshotBrowserDialog.Show(gameDirectory)));
+        files.Items.Add(InstanceUxAction(XCL2.App.Services.Loc.T("Str_Legacy_60b6c9bfbdbf6738", "存档备份与恢复…"), () => _owner.OpenSaveBackupFolder(Path.GetDirectoryName(layout.DirectoryFor("saves"))!)));
         files.Items.Add(new Separator());
-        files.Items.Add(InstanceUxAction("创建实例文件夹桌面快捷方式", () =>
+        files.Items.Add(InstanceUxAction(XCL2.App.Services.Loc.T("Str_Legacy_81d00faefbbf4dd5", "创建实例文件夹桌面快捷方式"), () =>
         {
             var created = InstanceUxService.CreateFolderDesktopShortcut(folder, version.Id);
-            ToastService.ShowSuccess("已创建桌面文件夹快捷方式：" + Path.GetFileName(created));
+            ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_64a436a551073326", "已创建桌面文件夹快捷方式：{0}", (Path.GetFileName(created))));
         }));
         menu.Items.Add(files);
         files.Items.Add(new Separator());
-        files.Items.Add(InstanceUxAction("复制环境摘要", async () =>
+        files.Items.Add(InstanceUxAction(XCL2.App.Services.Loc.T("Str_Legacy_1778264640dfcd0b", "复制环境摘要"), async () =>
         {
             try
             {
-                var mods = await Task.Run(() => new LocalModService().ScanMods(gameDirectory));
+                var mods = await Task.Run(() => new LocalModService().ScanMods(Path.GetDirectoryName(layout.DirectoryFor("mods"))!));
                 var isolated = !string.Equals(Path.GetFullPath(gameDirectory), Path.GetFullPath(folder), StringComparison.OrdinalIgnoreCase);
                 Clipboard.SetText(InstanceExperienceService.EnvironmentSummary(version, isolated, mods.Count(m => m.IsEnabled), mods.Count(m => !m.IsEnabled)));
                 if (cfg.Ux50InputLocalCopyFeedback) InputExperienceService.ShowCopied(menu.PlacementTarget as FrameworkElement ?? InstalledListBox);
-                else ToastService.ShowSuccess("环境摘要已复制，未包含账号或私人路径。");
+                else ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_a4010c4d8a223c4c", "环境摘要已复制，未包含账号或私人路径。"));
             }
-            catch (Exception ex) { ErrorPresenter.ShowFriendlyError("无法复制环境摘要。", ex.Message, "环境摘要"); }
+            catch (Exception ex) { ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_ef7e3e2c9bddf9ce", "无法复制环境摘要。"), ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_27767b0e32d50a2c", "环境摘要")); }
         }));
-        files.Items.Add(InstanceUxAction("实例帮助", () => OfflineHelpService.Show("instances")));
+        files.Items.Add(InstanceUxAction(XCL2.App.Services.Loc.T("Str_Legacy_2a857b02fae6d45d", "实例帮助"), () => OfflineHelpService.Show("instances")));
     }
 
     private readonly HashSet<DownloadQueueItem> _ownershipTasks = new();
@@ -264,19 +271,19 @@ public partial class VersionSelectPage
             !(string.Equals(task.TargetVersionId, selected, StringComparison.OrdinalIgnoreCase) &&
               string.Equals(task.TargetFolderPath?.TrimEnd('/', '\\'), folder?.TrimEnd('/', '\\'), StringComparison.OrdinalIgnoreCase))).ToArray();
         BackgroundTaskOwnership.Visibility = _owner.ConfigService.Config.Ux50ShowBackgroundTaskOwnership && others.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        BackgroundTaskOwnership.Text = "后台任务仍属于：" + string.Join("、", others.Take(3).Select(task => task.TargetVersionId)) + (others.Length > 3 ? $" 等 {others.Length} 项" : "");
+        BackgroundTaskOwnership.Text = XCL2.App.Services.Loc.F("Str_Legacy_e5c863c8b31c3651", "后台任务仍属于：{0}{1}", (string.Join("、", others.Take(3).Select(task => task.TargetVersionId))), ((others.Length > 3 ? $" 等 {others.Length} 项" : "")));
         BackgroundTaskOwnership.ToolTip = string.Join("\n", others.Take(20).Select(task => task.Name + " → " + task.TargetVersionId));
     }
 
     private static void OpenExistingInstanceDirectory(string path)
     {
-        if (!Directory.Exists(path)) { ToastService.ShowInfo("该文件夹尚未创建。运行游戏或安装相应内容后才会出现。"); return; }
+        if (!Directory.Exists(path)) { ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_5c2608f2e1b26acb", "该文件夹尚未创建。运行游戏或安装相应内容后才会出现。")); return; }
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
 
     private void ChooseInstanceIcon(string folder, string id)
     {
-        var chooser = new OpenFileDialog { Title = "选择实例图标", Filter = "图片 (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp", CheckFileExists = true };
+        var chooser = new OpenFileDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_5fd371de6ecc8690", "选择实例图标"), Filter = XCL2.App.Services.Loc.T("Str_Legacy_74b52c292f9945a5", "图片 (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp"), CheckFileExists = true };
         if (chooser.ShowDialog() != true) return;
         var crop = new InstanceIconCropDialog(chooser.FileName);
         if (crop.ShowDialog() != true || crop.Result == null) return;

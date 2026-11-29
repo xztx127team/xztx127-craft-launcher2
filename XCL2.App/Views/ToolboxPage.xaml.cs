@@ -7,10 +7,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using XCL2.App.Views.Tools;
 using XCL2.App.Models;
 using XCL2.App.Services;
 
@@ -63,6 +65,18 @@ public partial class ToolboxPage : UserControl
 
         InitializeUtilityTools();
         InitializeHongheAssetTools();
+        InitializeCaptureTool();
+        var windowPinTab = new TabItem();
+        windowPinTab.SetResourceReference(HeaderedContentControl.HeaderProperty, "Str_WindowPin_Title");
+        Selector.AddSelectedHandler(windowPinTab, (_, e) =>
+        {
+            if (ReferenceEquals(e.OriginalSource, windowPinTab) && windowPinTab.Content == null)
+                windowPinTab.Content = new WindowPinTool(_owner.ConfigService);
+        });
+        ToolboxTabControl.Items.Add(windowPinTab);
+        var nbtTab = new TabItem { Content = new NbtEditorTool(_owner) };
+        nbtTab.SetResourceReference(HeaderedContentControl.HeaderProperty, "Str_Nbt_Title");
+        ToolboxTabControl.Items.Add(nbtTab);
         InitializeToolboxNavigation();
         InitializeToolboxPreferences();
 
@@ -144,7 +158,7 @@ public partial class ToolboxPage : UserControl
     }
 
     private static string ToolboxTitle(TabItem item)
-        => StripLeadingIconGlyph(item.Header?.ToString() ?? "工具");
+        => StripLeadingIconGlyph(item.Header?.ToString() ?? XCL2.App.Services.Loc.T("Str_Legacy_49299df8095595a9", "工具"));
 
     /// <summary>
     /// 部分 Tab 的 Header 语言资源字符串本身就带了图标前缀（比如
@@ -181,7 +195,7 @@ public partial class ToolboxPage : UserControl
         var ordered = (cfg.ToolboxPinnedTabOrder ?? new List<int>()).Where(i => i >= 0 && i < tabs.Length).Distinct().ToList();
         ordered.AddRange(Enumerable.Range(0, tabs.Length).Except(ordered));
         PinnedToolboxButtons.Children.Clear();
-        foreach (int idx in ordered.Take(Math.Clamp(cfg.ToolboxVisibleCount, 1, 8)))
+        foreach (int idx in ordered.Where(i => ToolboxVisibilityPolicy.IsVisible(i, cfg.ToolboxShowAllTools)).Take(Math.Clamp(cfg.ToolboxVisibleCount, 1, 8)))
         {
             var button = new Button
             {
@@ -198,7 +212,7 @@ public partial class ToolboxPage : UserControl
 
     public static string ToolboxIcon(int index) => index switch
     {
-        0 => "🏆", 1 => "👤", 2 => "⬇", 3 => "🧩", 4 => "⚙", 5 => "🧮", 6 => "🧹",
+        ToolboxVisibilityPolicy.NbtTabIndex => "🗂", ToolboxVisibilityPolicy.WindowPinTabIndex => "📌", CaptureToolPolicy.TabIndex => "📹", 0 => "🏆", 1 => "👤", 2 => "⬇", 3 => "🧩", 4 => "⚙", 5 => "🧮", 6 => "🧹",
         7 => "📡", 8 => "🧭", 9 => "🎨", 10 => "📊", 11 => "🔑", 35 => "🎭", _ => "🔧"
     };
 
@@ -232,6 +246,7 @@ public partial class ToolboxPage : UserControl
         IEnumerable<FeatureSearchEntry> matches = string.IsNullOrWhiteSpace(ToolboxSearchBox.Text) ? _toolboxSearchEntries
             : FeatureSearchMatcher.Match(_toolboxSearchEntries, ToolboxSearchBox.Text, "toolbox");
         var cfg = _owner.ConfigService.Config;
+        matches = matches.Where(entry => entry.TabIndex is int tab && ToolboxVisibilityPolicy.IsVisible(tab, cfg.ToolboxShowAllTools));
         if (ToolboxSearchFilter?.SelectedIndex == 1)
             matches = matches.Where(entry => entry.TabIndex is int id && (cfg.FavoriteToolTabs?.Contains(id) ?? false));
         else if (ToolboxSearchFilter?.SelectedIndex == 2)
@@ -252,7 +267,7 @@ public partial class ToolboxPage : UserControl
             {
                 Content = $"{((cfg.FavoriteToolTabs?.Contains(index) ?? false) ? "★ " : "")}{ToolboxIcon(index)} {ToolboxTitle(tab)}", Tag = index,
                 Padding = new Thickness(8, 7, 8, 7),
-                ToolTip = $"打开 {ToolboxTitle(tab)}；右键可收藏",
+                ToolTip = XCL2.App.Services.Loc.F("Str_Legacy_4e8f017f9d215076", "打开 {0}；右键可收藏", (ToolboxTitle(tab))),
                 ContextMenu = CreateToolPreferenceMenu(index)
             };
             AllToolboxItems.Items.Add(row);
@@ -269,15 +284,15 @@ public partial class ToolboxPage : UserControl
     {
         if (ToolboxSearchCountText == null || ToolboxSearchEmptyText == null) return;
         int count = AllToolboxItems.Items.Count;
-        ToolboxSearchCountText.Text = count == 0 ? "0 个结果" : $"{AllToolboxItems.SelectedIndex + 1} / {count} 个结果";
+        ToolboxSearchCountText.Text = count == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_446e83b7724f4bac", "0 个结果") : XCL2.App.Services.Loc.F("Str_Legacy_cb3bb0a6398ddd1c", "{0} / {1} 个结果", (AllToolboxItems.SelectedIndex + 1), (count));
         ToolboxSearchPreviousButton.IsEnabled = count > 0;
         ToolboxSearchNextButton.IsEnabled = count > 0;
         ToolboxSearchEmptyText.Text = ToolboxSearchFilter?.SelectedIndex switch
         {
-            1 => "还没有匹配的收藏。可在全部工具中右键选择收藏。",
-            2 when !_owner.ConfigService.Config.EnableRecentToolHistory => "最近使用记录默认关闭。可右键「全部工具」按钮开启。",
-            2 => "还没有匹配的使用记录。打开工具后会出现在这里。",
-            _ => "没有找到匹配的工具，请尝试其他关键词。"
+            1 => XCL2.App.Services.Loc.T("Str_Legacy_88f6692784640589", "还没有匹配的收藏。可在全部工具中右键选择收藏。"),
+            2 when !_owner.ConfigService.Config.EnableRecentToolHistory => XCL2.App.Services.Loc.T("Str_Legacy_ecfeec4e6f2f012e", "最近使用记录默认关闭。可右键「全部工具」按钮开启。"),
+            2 => XCL2.App.Services.Loc.T("Str_Legacy_bcfc0720b8c48518", "还没有匹配的使用记录。打开工具后会出现在这里。"),
+            _ => _owner.ConfigService.Config.ToolboxShowAllTools ? XCL2.App.Services.Loc.T("Str_Legacy_979ebb4e3ec92cd9", "没有找到匹配的工具，请尝试其他关键词。") : XCL2.App.Services.Loc.T("Str_Legacy_1af4d82edc4f507d", "重要工具中没有匹配项。开启上方“显示所有工具”可查找换算、计算等工具。")
         };
         ToolboxSearchEmptyText.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
         AllToolboxItems.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -400,7 +415,7 @@ public partial class ToolboxPage : UserControl
         var text = (TsInputBox.Text ?? "").Trim();
         if (!long.TryParse(text, out var value))
         {
-            TsResultText.Text = "请输入一个整数时间戳（自动识别秒级或毫秒级）。";
+            TsResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_c061dbe96cead558", "请输入一个整数时间戳（自动识别秒级或毫秒级）。");
             return;
         }
 
@@ -414,7 +429,7 @@ public partial class ToolboxPage : UserControl
         }
         catch
         {
-            TsResultText.Text = "该数值超出了可换算的时间范围，请检查输入。";
+            TsResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_70a29a408555a594", "该数值超出了可换算的时间范围，请检查输入。");
             return;
         }
 
@@ -423,7 +438,7 @@ public partial class ToolboxPage : UserControl
         {
             var local = dto.ToLocalTime();
             TsDateBox.Text = local.ToString("yyyy-MM-dd HH:mm:ss");
-            TsResultText.Text = $"本地时间：{local:yyyy-MM-dd HH:mm:ss}（{local:zzz}）；UTC：{dto.UtcDateTime:yyyy-MM-dd HH:mm:ss}。";
+            TsResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_cee6a6a8b73d02aa", "本地时间：{0:yyyy-MM-dd HH:mm:ss}（{1:zzz}）；UTC：{2:yyyy-MM-dd HH:mm:ss}。", (local), (local), (dto.UtcDateTime));
         }
         finally { _tsUpdating = false; }
     }
@@ -434,7 +449,7 @@ public partial class ToolboxPage : UserControl
         var text = (TsDateBox.Text ?? "").Trim();
         if (!DateTime.TryParse(text, out var dt))
         {
-            TsResultText.Text = "日期时间格式无法识别，建议使用 yyyy-MM-dd HH:mm:ss。";
+            TsResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_a9c8462a44e367a7", "日期时间格式无法识别，建议使用 yyyy-MM-dd HH:mm:ss。");
             return;
         }
 
@@ -443,7 +458,7 @@ public partial class ToolboxPage : UserControl
         {
             var dto = new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Local));
             TsInputBox.Text = dto.ToUnixTimeSeconds().ToString();
-            TsResultText.Text = $"对应 Unix 秒级时间戳：{dto.ToUnixTimeSeconds()}；毫秒级：{dto.ToUnixTimeMilliseconds()}。";
+            TsResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_f4e1cc973bcd9019", "对应 Unix 秒级时间戳：{0}；毫秒级：{1}。", (dto.ToUnixTimeSeconds()), (dto.ToUnixTimeMilliseconds()));
         }
         finally { _tsUpdating = false; }
     }
@@ -482,14 +497,14 @@ public partial class ToolboxPage : UserControl
         AddrParseHostText.Text = host;
 
         var portOk = int.TryParse(portText, out var port) && port is > 0 and <= 65535;
-        AddrParsePortText.Text = portOk ? port.ToString() : $"{portText}（无效）";
+        AddrParsePortText.Text = portOk ? port.ToString() : XCL2.App.Services.Loc.F("Str_Legacy_c82faf4766f040bb", "{0}（无效）", (portText));
 
         var hostOk = System.Text.RegularExpressions.Regex.IsMatch(host,
             @"^(([A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*|(\d{1,3}\.){3}\d{1,3})$");
 
         if (hostOk && portOk)
         {
-            AddrParseStatusText.Text = "✔ 格式看起来正常，可以直接使用。";
+            AddrParseStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_bd656a37bdcde01c", "✔ 格式看起来正常，可以直接使用。");
             AddrParseStatusText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessTextBrush");
         }
         else
@@ -513,7 +528,7 @@ public partial class ToolboxPage : UserControl
         if (_potionUpdating || PotionResultText == null) return;
         if (!double.TryParse(PotionSecBox.Text.Trim(), out var seconds) || seconds < 0)
         {
-            PotionResultText.Text = "请输入一个非负的秒数。";
+            PotionResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_84192f63c68d057d", "请输入一个非负的秒数。");
             return;
         }
         _potionUpdating = true;
@@ -521,7 +536,7 @@ public partial class ToolboxPage : UserControl
         {
             var ticks = seconds * 20;
             PotionTickBox.Text = ticks.ToString("0");
-            PotionResultText.Text = $"{seconds:0.##} 秒 = {ticks:0} 游戏 tick（/effect give 指令里直接填秒数即可，不需要自己转 tick）。";
+            PotionResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_245c3c941faff52e", "{0:0.##} 秒 = {1:0} 游戏 tick（/effect give 指令里直接填秒数即可，不需要自己转 tick）。", (seconds), (ticks));
         }
         finally { _potionUpdating = false; }
     }
@@ -531,7 +546,7 @@ public partial class ToolboxPage : UserControl
         if (_potionUpdating || PotionResultText == null) return;
         if (!double.TryParse(PotionTickBox.Text.Trim(), out var ticks) || ticks < 0)
         {
-            PotionResultText.Text = "请输入一个非负的 tick 数。";
+            PotionResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_643552dad760a653", "请输入一个非负的 tick 数。");
             return;
         }
         _potionUpdating = true;
@@ -539,7 +554,7 @@ public partial class ToolboxPage : UserControl
         {
             var seconds = ticks / 20.0;
             PotionSecBox.Text = seconds.ToString("0.##");
-            PotionResultText.Text = $"{ticks:0} 游戏 tick = {seconds:0.##} 秒。";
+            PotionResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_28de6a2c79777f95", "{0:0} 游戏 tick = {1:0.##} 秒。", (ticks), (seconds));
         }
         finally { _potionUpdating = false; }
     }
@@ -550,28 +565,28 @@ public partial class ToolboxPage : UserControl
 
     private static readonly (string Code, string Name, string Hex)[] ColorRefData =
     {
-        ("§0", "黑色 Black", "#000000"),
-        ("§1", "深蓝 Dark Blue", "#0000AA"),
-        ("§2", "深绿 Dark Green", "#00AA00"),
-        ("§3", "湖蓝 Dark Aqua", "#00AAAA"),
-        ("§4", "深红 Dark Red", "#AA0000"),
-        ("§5", "紫色 Dark Purple", "#AA00AA"),
-        ("§6", "金色 Gold", "#FFAA00"),
-        ("§7", "灰色 Gray", "#AAAAAA"),
-        ("§8", "深灰 Dark Gray", "#555555"),
-        ("§9", "蓝色 Blue", "#5555FF"),
-        ("§a", "绿色 Green", "#55FF55"),
-        ("§b", "天蓝 Aqua", "#55FFFF"),
-        ("§c", "红色 Red", "#FF5555"),
-        ("§d", "粉色 Light Purple", "#FF55FF"),
-        ("§e", "黄色 Yellow", "#FFFF55"),
-        ("§f", "白色 White", "#FFFFFF"),
-        ("§k", "随机乱码 Obfuscated", "--"),
-        ("§l", "粗体 Bold", "--"),
-        ("§m", "删除线 Strikethrough", "--"),
-        ("§n", "下划线 Underline", "--"),
-        ("§o", "斜体 Italic", "--"),
-        ("§r", "重置 Reset", "--"),
+        ("§0", XCL2.App.Services.Loc.T("Str_Legacy_c45ee10b58b46be4", "黑色 Black"), "#000000"),
+        ("§1", XCL2.App.Services.Loc.T("Str_Legacy_9849b76124c585ac", "深蓝 Dark Blue"), "#0000AA"),
+        ("§2", XCL2.App.Services.Loc.T("Str_Legacy_e703f3488b620208", "深绿 Dark Green"), "#00AA00"),
+        ("§3", XCL2.App.Services.Loc.T("Str_Legacy_df5594688be90e18", "湖蓝 Dark Aqua"), "#00AAAA"),
+        ("§4", XCL2.App.Services.Loc.T("Str_Legacy_60cc3d4085ee9d00", "深红 Dark Red"), "#AA0000"),
+        ("§5", XCL2.App.Services.Loc.T("Str_Legacy_dabbec9c4730a2bb", "紫色 Dark Purple"), "#AA00AA"),
+        ("§6", XCL2.App.Services.Loc.T("Str_Legacy_546a8929a257feb0", "金色 Gold"), "#FFAA00"),
+        ("§7", XCL2.App.Services.Loc.T("Str_Legacy_d33064bcf7bf5beb", "灰色 Gray"), "#AAAAAA"),
+        ("§8", XCL2.App.Services.Loc.T("Str_Legacy_0fc0982743e1e9d7", "深灰 Dark Gray"), "#555555"),
+        ("§9", XCL2.App.Services.Loc.T("Str_Legacy_ea2c07cd2d986c12", "蓝色 Blue"), "#5555FF"),
+        ("§a", XCL2.App.Services.Loc.T("Str_Legacy_6a7461a7cb8822eb", "绿色 Green"), "#55FF55"),
+        ("§b", XCL2.App.Services.Loc.T("Str_Legacy_7a1dad0413c65bd1", "天蓝 Aqua"), "#55FFFF"),
+        ("§c", XCL2.App.Services.Loc.T("Str_Legacy_bc74e78547a6e142", "红色 Red"), "#FF5555"),
+        ("§d", XCL2.App.Services.Loc.T("Str_Legacy_e46fc4bf00954b1b", "粉色 Light Purple"), "#FF55FF"),
+        ("§e", XCL2.App.Services.Loc.T("Str_Legacy_dfd81535c0e83762", "黄色 Yellow"), "#FFFF55"),
+        ("§f", XCL2.App.Services.Loc.T("Str_Legacy_6bac881ef6ea3c3d", "白色 White"), "#FFFFFF"),
+        ("§k", XCL2.App.Services.Loc.T("Str_Legacy_6f8f54f2cef0337b", "随机乱码 Obfuscated"), "--"),
+        ("§l", XCL2.App.Services.Loc.T("Str_Legacy_a656ebd0bd394a82", "粗体 Bold"), "--"),
+        ("§m", XCL2.App.Services.Loc.T("Str_Legacy_bd406f63d299bedd", "删除线 Strikethrough"), "--"),
+        ("§n", XCL2.App.Services.Loc.T("Str_Legacy_1859290075412267", "下划线 Underline"), "--"),
+        ("§o", XCL2.App.Services.Loc.T("Str_Legacy_125939b42c2dc6f1", "斜体 Italic"), "--"),
+        ("§r", XCL2.App.Services.Loc.T("Str_Legacy_c7fd3fa7cdd17cee", "重置 Reset"), "--"),
     };
 
     private void BuildColorRefList()
@@ -646,7 +661,7 @@ public partial class ToolboxPage : UserControl
 
         if (!int.TryParse(BookshelfCountBox.Text.Trim(), out var count))
         {
-            BookshelfResultText.Text = "请输入一个整数。";
+            BookshelfResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_7351005f820768b7", "请输入一个整数。");
             return;
         }
 
@@ -666,8 +681,7 @@ public partial class ToolboxPage : UserControl
             _ => 1
         };
 
-        BookshelfResultText.Text = $"{count} 个书架：三个候选附魔中最高档大约能开到 {maxLevel} 级左右" +
-                                    (count < 15 ? $"（满级 30 需要摆够 15 个书架，还差 {15 - count} 个）。" : "（已达到满级书架数）。");
+        BookshelfResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_487959f3370c30af", "{0} 个书架：三个候选附魔中最高档大约能开到 {1} 级左右{2}", (count), (maxLevel), ((count < 15 ? $"（满级 30 需要摆够 15 个书架，还差 {15 - count} 个）。" : "（已达到满级书架数）。")));
     }
 
     // ============================================================
@@ -683,7 +697,7 @@ public partial class ToolboxPage : UserControl
 
         if (!long.TryParse(StackCountBox.Text.Trim(), out var count) || count < 0)
         {
-            StackResultText.Text = "请输入一个非负整数数量。";
+            StackResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_f4524f2d8ac9d852", "请输入一个非负整数数量。");
             return;
         }
 
@@ -698,8 +712,7 @@ public partial class ToolboxPage : UserControl
         var singleChests = (long)Math.Ceiling(stacks / 27.0);
         var doubleChests = (long)Math.Ceiling(stacks / 54.0);
 
-        StackResultText.Text = $"共需要 {stacks} 组（每组 {stackSize} 个）；" +
-                                $"需要 {singleChests} 个单箱（27 格）或 {doubleChests} 个双箱（54 格）才能一次性装完。";
+        StackResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_f823f10f3ba79995", "共需要 {0} 组（每组 {1} 个）；需要 {2} 个单箱（27 格）或 {3} 个双箱（54 格）才能一次性装完。", (stacks), (stackSize), (singleChests), (doubleChests));
     }
 
     // ============================================================
@@ -749,7 +762,7 @@ public partial class ToolboxPage : UserControl
 
         if (!int.TryParse(RedstoneCountBox.Text.Trim(), out var count) || count < 0)
         {
-            RedstoneResultText.Text = "请输入一个非负整数数量。";
+            RedstoneResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_f4524f2d8ac9d852", "请输入一个非负整数数量。");
             return;
         }
 
@@ -759,8 +772,7 @@ public partial class ToolboxPage : UserControl
         var totalGameTicks = totalRedstoneTicks * 2; // 1 红石 tick = 2 游戏 tick
         var totalSeconds = totalRedstoneTicks * 0.1;
 
-        RedstoneResultText.Text = $"{count} 个中继器，每个 {tier} 档（{redstoneTicksEach} 红石 tick）：" +
-                                   $"总延时 {totalRedstoneTicks} 红石 tick = {totalGameTicks} 游戏 tick ≈ {totalSeconds:0.#} 秒。";
+        RedstoneResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_f4d275bdff7a4b65", "{0} 个中继器，每个 {1} 档（{2} 红石 tick）：总延时 {3} 红石 tick = {4} 游戏 tick ≈ {5:0.#} 秒。", (count), (tier), (redstoneTicksEach), (totalRedstoneTicks), (totalGameTicks), (totalSeconds));
     }
 
     // ============================================================
@@ -811,7 +823,7 @@ public partial class ToolboxPage : UserControl
             Grid.SetColumn(nameText, 0);
             row.Children.Add(nameText);
 
-            var copyBtn = new Button { Content = "复制", Padding = new Thickness(10, 3, 10, 3) };
+            var copyBtn = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_363201971d6658d8", "复制"), Padding = new Thickness(10, 3, 10, 3) };
             copyBtn.Click += (_, _) =>
             {
                 try { Clipboard.SetText(name); }
@@ -844,7 +856,7 @@ public partial class ToolboxPage : UserControl
         {
             MotdLineList.Items.Add(new TextBlock
             {
-                Text = $"⚠ 一共 {lines.Length} 行，但多人游戏列表最多只显示两行，第 3 行及以后不会显示。",
+                Text = XCL2.App.Services.Loc.F("Str_Legacy_f2f778347f226dcf", "⚠ 一共 {0} 行，但多人游戏列表最多只显示两行，第 3 行及以后不会显示。", (lines.Length)),
                 Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush"),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 8)
@@ -868,7 +880,7 @@ public partial class ToolboxPage : UserControl
             var row = new StackPanel { Margin = new Thickness(0, 2, 0, 6) };
             row.Children.Add(new TextBlock
             {
-                Text = $"第 {lineIndex} 行：{line}",
+                Text = XCL2.App.Services.Loc.F("Str_Legacy_67145e96bab03875", "第 {0} 行：{1}", (lineIndex), (line)),
                 FontFamily = new System.Windows.Media.FontFamily("Consolas"),
                 FontSize = 13,
                 TextWrapping = TextWrapping.Wrap
@@ -876,8 +888,8 @@ public partial class ToolboxPage : UserControl
             row.Children.Add(new TextBlock
             {
                 Text = over
-                    ? $"估算宽度 {width}（超过约 {MotdMaxWidthPerLine} 的建议上限，显示时可能被截断或挤压）"
-                    : $"估算宽度 {width}（未超限）",
+                    ? XCL2.App.Services.Loc.F("Str_Legacy_5e426648ce227107", "估算宽度 {0}（超过约 {1} 的建议上限，显示时可能被截断或挤压）", (width), (MotdMaxWidthPerLine))
+                    : XCL2.App.Services.Loc.F("Str_Legacy_14b6f2e7f3c069ef", "估算宽度 {0}（未超限）", (width)),
                 FontSize = 11,
                 Foreground = (System.Windows.Media.Brush)FindResource(over ? "DangerBrush" : "TextSecondaryBrush")
             });
@@ -927,7 +939,7 @@ public partial class ToolboxPage : UserControl
             // 控件还没解析完（字段仍是 null），跳过，等构造函数里显式调用的那一次再处理。
         if (!long.TryParse(XpLevelBox.Text.Trim(), out var level) || level < 0)
         {
-            XpResultText.Text = "请输入一个非负整数等级。";
+            XpResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_f2e8cf51db4934d8", "请输入一个非负整数等级。");
             return;
         }
         _xpUpdating = true;
@@ -936,7 +948,7 @@ public partial class ToolboxPage : UserControl
             var total = XpLevelToTotal(level);
             XpTotalBox.Text = total.ToString();
             var nextCost = XpLevelToNextLevelCost(level);
-            XpResultText.Text = $"等级 {level} 对应累计经验值 {total}；升到等级 {level + 1} 还需要 {nextCost} 点经验。";
+            XpResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_59f1ff16120e2edd", "等级 {0} 对应累计经验值 {1}；升到等级 {2} 还需要 {3} 点经验。", (level), (total), (level + 1), (nextCost));
         }
         finally { _xpUpdating = false; }
     }
@@ -946,7 +958,7 @@ public partial class ToolboxPage : UserControl
         if (_xpUpdating || XpLevelBox == null || XpResultText == null) return;
         if (!long.TryParse(XpTotalBox.Text.Trim(), out var total) || total < 0)
         {
-            XpResultText.Text = "请输入一个非负整数经验值。";
+            XpResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_723dd1d096c8112b", "请输入一个非负整数经验值。");
             return;
         }
         _xpUpdating = true;
@@ -955,7 +967,7 @@ public partial class ToolboxPage : UserControl
             var level = XpTotalToLevel(total, out var remainder);
             XpLevelBox.Text = level.ToString();
             var nextCost = XpLevelToNextLevelCost(level);
-            XpResultText.Text = $"累计经验值 {total} 对应等级 {level}（当前等级内已有 {remainder} 点）；升到等级 {level + 1} 还需要 {nextCost - remainder} 点经验。";
+            XpResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_502f63dd991ca79a", "累计经验值 {0} 对应等级 {1}（当前等级内已有 {2} 点）；升到等级 {3} 还需要 {4} 点经验。", (total), (level), (remainder), (level + 1), (nextCost - remainder));
         }
         finally { _xpUpdating = false; }
     }
@@ -987,8 +999,8 @@ public partial class ToolboxPage : UserControl
         var dist3D = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         var distXZ = Math.Sqrt(dx * dx + dz * dz);
 
-        Dist3DText.Text = $"{dist3D:0.##} 格";
-        DistXZText.Text = $"{distXZ:0.##} 格";
+        Dist3DText.Text = XCL2.App.Services.Loc.F("Str_Legacy_9026d82e2c289b50", "{0:0.##} 格", (dist3D));
+        DistXZText.Text = XCL2.App.Services.Loc.F("Str_Legacy_9026d82e2c289b50", "{0:0.##} 格", (distXZ));
     }
 
     // ============================================================
@@ -1119,7 +1131,7 @@ public partial class ToolboxPage : UserControl
         {
             // 输入还没打完整的时候（比如漏了 padding）会解不出来，这里只提示不报错，
             // 等用户继续输入或换成合法内容自然就恢复了。
-            B64StatusText.Text = "当前 Base64 内容不完整或不是合法的 Base64，请检查后再试。";
+            B64StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_76e9b73b263cccf4", "当前 Base64 内容不完整或不是合法的 Base64，请检查后再试。");
         }
         finally { _b64Updating = false; }
     }
@@ -1157,12 +1169,12 @@ public partial class ToolboxPage : UserControl
         var m = (int)((hour - h) * 60);
         string phase = tick switch
         {
-            < 12000 => "白天",
-            < 13000 => "黄昏",
-            < 23000 => "夜晚",
-            _ => "黎明"
+            < 12000 => XCL2.App.Services.Loc.T("Str_Legacy_f9d4b5f8430f024d", "白天"),
+            < 13000 => XCL2.App.Services.Loc.T("Str_Legacy_acfd59fea275054d", "黄昏"),
+            < 23000 => XCL2.App.Services.Loc.T("Str_Legacy_f70ab4140b28e018", "夜晚"),
+            _ => XCL2.App.Services.Loc.T("Str_Legacy_597dbeb665b2aac2", "黎明")
         };
-        return $"约 {h:00}:{m:00}（{phase}）";
+        return XCL2.App.Services.Loc.F("Str_Legacy_e3addc93728423ec", "约 {0:00}:{1:00}（{2}）", (h), (m), (phase));
     }
 
     private void GtTickBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -1170,7 +1182,7 @@ public partial class ToolboxPage : UserControl
         if (_gtUpdating || GtResultText == null) return;
         if (!double.TryParse(GtTickBox.Text.Trim(), out var tick) || tick < 0)
         {
-            GtResultText.Text = "请输入一个非负的 tick 数值。";
+            GtResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_80dff28ca63d374b", "请输入一个非负的 tick 数值。");
             return;
         }
         _gtUpdating = true;
@@ -1179,7 +1191,7 @@ public partial class ToolboxPage : UserControl
             var normalizedTick = tick % 24000;
             var minutes = tick / 20.0 / 60.0;
             GtMinuteBox.Text = minutes.ToString("0.##");
-            GtResultText.Text = $"Tick {tick}（一天内为第 {normalizedTick:0} tick）对应现实 {minutes:0.##} 分钟，游戏内时刻{DescribeTick((long)normalizedTick)}。";
+            GtResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_7ab7df5b6a48c79a", "Tick {0}（一天内为第 {1:0} tick）对应现实 {2:0.##} 分钟，游戏内时刻{3}。", (tick), (normalizedTick), (minutes), (DescribeTick((long)normalizedTick)));
         }
         finally { _gtUpdating = false; }
     }
@@ -1189,7 +1201,7 @@ public partial class ToolboxPage : UserControl
         if (_gtUpdating || GtResultText == null) return;
         if (!double.TryParse(GtMinuteBox.Text.Trim(), out var minutes) || minutes < 0)
         {
-            GtResultText.Text = "请输入一个非负的分钟数。";
+            GtResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_8bd67052c37f1442", "请输入一个非负的分钟数。");
             return;
         }
         _gtUpdating = true;
@@ -1198,7 +1210,7 @@ public partial class ToolboxPage : UserControl
             var tick = minutes * 60.0 * 20.0;
             var normalizedTick = tick % 24000;
             GtTickBox.Text = tick.ToString("0");
-            GtResultText.Text = $"现实 {minutes:0.##} 分钟对应 Tick {tick:0}（一天内为第 {normalizedTick:0} tick），游戏内时刻{DescribeTick((long)normalizedTick)}。";
+            GtResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_380d0cc32c039034", "现实 {0:0.##} 分钟对应 Tick {1:0}（一天内为第 {2:0} tick），游戏内时刻{3}。", (minutes), (tick), (normalizedTick), (DescribeTick((long)normalizedTick)));
         }
         finally { _gtUpdating = false; }
     }
@@ -1259,14 +1271,13 @@ public partial class ToolboxPage : UserControl
 
             // 告诉用户这次画的到底是不是真实贴图——"填了个不存在的方块，结果只画出兜底
             // 图标"跟"没生效、还是预设"在观感上很像，加一句明确的状态提示能把两者区分开。
-            AchStatusText.Text = importedIcon != null ? $"已使用导入的 PNG「{importedIconName}」。" : usedRealTexture
-                ? $"已使用「{itemId}」的真实贴图。"
-                : $"未找到「{itemId}」对应的真实贴图，已用示意图标代替——可以点输入框看下拉建议，" +
-                  "或检查一下方块/物品名有没有写对（支持直接输入中文名，比如「钻石」「红石块」「橡木原木」）。";
+            AchStatusText.Text = importedIcon != null ? XCL2.App.Services.Loc.F("Str_Legacy_5907db8fbdc9951d", "已使用导入的 PNG「{0}」。", (importedIconName)) : usedRealTexture
+                ? XCL2.App.Services.Loc.F("Str_Legacy_abf18a116a4df8b9", "已使用「{0}」的真实贴图。", (itemId))
+                : XCL2.App.Services.Loc.F("Str_Legacy_f6bf668f83b5fb78", "未找到「{0}」对应的真实贴图，已用示意图标代替——可以点输入框看下拉建议，或检查一下方块/物品名有没有写对（支持直接输入中文名，比如「钻石」「红石块」「橡木原木」）。", (itemId));
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"生成成就预览图失败：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_4f50562ab2e29718", "生成成就预览图失败：{0}", (ex.Message)));
         }
         finally
         {
@@ -1330,19 +1341,19 @@ public partial class ToolboxPage : UserControl
     {
         var dir = _owner.ConfigService.Config.BedrockManualInstallDir;
         AchBedrockDirText.Text = string.IsNullOrWhiteSpace(dir)
-            ? "尚未设置。设置后成就图片会直接从你安装的 MC 基岩版游戏包里读取真实物品贴图（不再是模拟图形）。"
-            : $"已设置：{dir}";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_b6e8735c5b011172", "尚未设置。设置后成就图片会直接从你安装的 MC 基岩版游戏包里读取真实物品贴图（不再是模拟图形）。")
+            : XCL2.App.Services.Loc.F("Str_Legacy_8682816e97f2beeb", "已设置：{0}", (dir));
     }
 
     private void AchSetBedrockDir_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = "选择已安装的 MC 基岩版所在文件夹（例如 …\\Minecraft for Windows\\Content）" };
+        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_faf77dccd856b18b", "选择已安装的 MC 基岩版所在文件夹（例如 …\\Minecraft for Windows\\Content）") };
         if (dialog.ShowDialog() != true) return;
 
         _owner.ConfigService.Config.BedrockManualInstallDir = dialog.FolderName;
         _owner.ConfigService.Save();
         RefreshAchBedrockDirText();
-        MessageBoxDialog.ShowInfo("已记录基岩版游戏目录。生成成就图片时会直接从该游戏包里读取真实物品贴图。", "已设置");
+        MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_a6e3986dd790e3e0", "已记录基岩版游戏目录。生成成就图片时会直接从该游戏包里读取真实物品贴图。"), XCL2.App.Services.Loc.T("Str_Legacy_a8e6b315faac9eb6", "已设置"));
     }
 
     private void AchClearBedrockDir_Click(object sender, RoutedEventArgs e)
@@ -1361,8 +1372,8 @@ public partial class ToolboxPage : UserControl
 
         var dialog = new SaveFileDialog
         {
-            Title = "保存成就图片",
-            Filter = "PNG 图片|*.png",
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_91cc15e48f3988ba", "保存成就图片"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_c16f14b238ae0147", "PNG 图片|*.png"),
             FileName = $"achievement_{DateTime.Now:yyyyMMdd_HHmmss}.png"
         };
         if (dialog.ShowDialog() != true) return;
@@ -1370,11 +1381,11 @@ public partial class ToolboxPage : UserControl
         try
         {
             File.WriteAllBytes(dialog.FileName, _achPreviewBytes);
-            MessageBoxDialog.ShowSuccess($"已保存到：{dialog.FileName}");
+            MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_fb381321275a77be", "已保存到：{0}", (dialog.FileName)));
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"保存失败：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_23f1b0daf05c7066", "保存失败：{0}", (ex.Message)));
         }
     }
 
@@ -1384,7 +1395,7 @@ public partial class ToolboxPage : UserControl
 
     private void AvatarSelectSkin_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Title = "选择皮肤文件", Filter = "PNG 图片|*.png" };
+        var dialog = new OpenFileDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_b16cd2f7abb3a984", "选择皮肤文件"), Filter = XCL2.App.Services.Loc.T("Str_Legacy_c16f14b238ae0147", "PNG 图片|*.png") };
         if (dialog.ShowDialog() != true) return;
 
         _avatarSkinPath = dialog.FileName;
@@ -1407,7 +1418,7 @@ public partial class ToolboxPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"生成头像预览失败：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_4d77c9dc779cc61f", "生成头像预览失败：{0}", (ex.Message)));
         }
     }
 
@@ -1422,7 +1433,7 @@ public partial class ToolboxPage : UserControl
     {
         if (string.IsNullOrEmpty(_avatarSkinPath))
         {
-            MessageBoxDialog.ShowWarning("请先选择一个皮肤文件。");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_7e40b8d1ba17515a", "请先选择一个皮肤文件。"));
             return;
         }
 
@@ -1432,8 +1443,8 @@ public partial class ToolboxPage : UserControl
         var size = GetSelectedAvatarSize();
         var dialog = new SaveFileDialog
         {
-            Title = "保存皮肤头像",
-            Filter = "PNG 图片|*.png",
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_b82b2864be3d17c0", "保存皮肤头像"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_c16f14b238ae0147", "PNG 图片|*.png"),
             FileName = $"avatar_{size}x{size}.png"
         };
         if (dialog.ShowDialog() != true) return;
@@ -1441,11 +1452,11 @@ public partial class ToolboxPage : UserControl
         try
         {
             File.WriteAllBytes(dialog.FileName, _avatarPreviewBytes);
-            MessageBoxDialog.ShowSuccess($"已保存到：{dialog.FileName}");
+            MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_fb381321275a77be", "已保存到：{0}", (dialog.FileName)));
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"保存失败：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_23f1b0daf05c7066", "保存失败：{0}", (ex.Message)));
         }
     }
 
@@ -1455,7 +1466,7 @@ public partial class ToolboxPage : UserControl
 
     private void DlBrowseDir_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = "选择保存目录" };
+        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_dca781272ed0ffb6", "选择保存目录") };
         if (!string.IsNullOrWhiteSpace(DlSaveDirBox.Text) && Directory.Exists(DlSaveDirBox.Text))
             dialog.InitialDirectory = DlSaveDirBox.Text;
 
@@ -1485,7 +1496,7 @@ public partial class ToolboxPage : UserControl
         var url = DlUrlBox.Text?.Trim();
         if (string.IsNullOrWhiteSpace(url))
         {
-            MessageBoxDialog.ShowWarning("请填写下载地址。");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_04e92f64093ec6c5", "请填写下载地址。"));
             return;
         }
 
@@ -1493,7 +1504,7 @@ public partial class ToolboxPage : UserControl
 
         _dlInProgress = true;
         DlStartBtn.IsEnabled = false;
-        DlStatusText.Text = "正在下载...";
+        DlStatusText.Text = XCL2.App.Services.Loc.T("Str_Cs_Downloading", "正在下载...");
 
         try
         {
@@ -1520,14 +1531,14 @@ public partial class ToolboxPage : UserControl
                 await stream.CopyToAsync(fs);
             }
 
-            DlStatusText.Text = $"下载完成：{destPath}";
+            DlStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_6ee788bf77cb9d17", "下载完成：{0}", (destPath));
         }
         catch (Exception ex)
         {
             
             DlStatusText.Text = ex is HttpRequestException httpEx && httpEx.Message.Contains("403")
-                ? "下载失败：目标网站返回 403（已禁止），该站点可能不允许程序直接下载，请尝试用浏览器手动下载。"
-                : $"下载失败：{ex.Message}";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_496c374459fb9001", "下载失败：目标网站返回 403（已禁止），该站点可能不允许程序直接下载，请尝试用浏览器手动下载。")
+                : XCL2.App.Services.Loc.F("Str_Legacy_ad086197dedce125", "下载失败：{0}", (ex.Message));
         }
         finally
         {
@@ -1561,23 +1572,23 @@ public partial class ToolboxPage : UserControl
         var playerName = OfficialPlayerNameBox.Text?.Trim();
         if (string.IsNullOrWhiteSpace(playerName))
         {
-            MessageBoxDialog.ShowWarning("请输入正版玩家名。");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_95b79e809e83e999", "请输入正版玩家名。"));
             return;
         }
 
-        OfficialSkinStatusText.Text = "正在查询玩家信息...";
+        OfficialSkinStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_a223ce11903f0a09", "正在查询玩家信息...");
         try
         {
             _lookedUpSkinInfo = await _officialSkinService.LookupAsync(playerName);
-            OfficialSkinStatusText.Text = $"已找到玩家 {_lookedUpSkinInfo.PlayerName}（UUID: {_lookedUpSkinInfo.Uuid}），正在下载皮肤...";
+            OfficialSkinStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_5b9b6df2710ab2ef", "已找到玩家 {0}（UUID: {1}），正在下载皮肤...", (_lookedUpSkinInfo.PlayerName), (_lookedUpSkinInfo.Uuid));
 
             var saveDir = Path.Combine(AppContext.BaseDirectory, "Skins");
             var savedPath = await _officialSkinService.DownloadSkinAsync(_lookedUpSkinInfo, saveDir);
-            OfficialSkinStatusText.Text = $"已保存到：{savedPath}";
+            OfficialSkinStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_fb381321275a77be", "已保存到：{0}", (savedPath));
         }
         catch (Exception ex)
         {
-            OfficialSkinStatusText.Text = $"获取失败：{ex.Message}";
+            OfficialSkinStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_a103e03521059134", "获取失败：{0}", (ex.Message));
         }
     }
 
@@ -1595,22 +1606,22 @@ public partial class ToolboxPage : UserControl
         var playerName = StandaloneOfficialSkinNameBox.Text?.Trim();
         if (string.IsNullOrWhiteSpace(playerName))
         {
-            MessageBoxDialog.ShowWarning("请输入正版玩家名。");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_95b79e809e83e999", "请输入正版玩家名。"));
             return;
         }
 
-        StandaloneOfficialSkinStatusText.Text = "正在查询玩家信息...";
+        StandaloneOfficialSkinStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_a223ce11903f0a09", "正在查询玩家信息...");
         try
         {
             var info = await _officialSkinService.LookupAsync(playerName);
-            StandaloneOfficialSkinStatusText.Text = $"已找到玩家 {info.PlayerName}（UUID: {info.Uuid}），正在下载皮肤...";
+            StandaloneOfficialSkinStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_5b9b6df2710ab2ef", "已找到玩家 {0}（UUID: {1}），正在下载皮肤...", (info.PlayerName), (info.Uuid));
 
             var savedPath = await _officialSkinService.DownloadSkinAsync(info, StandaloneOfficialSkinSaveDir);
-            StandaloneOfficialSkinStatusText.Text = $"已保存到：{savedPath}";
+            StandaloneOfficialSkinStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_fb381321275a77be", "已保存到：{0}", (savedPath));
         }
         catch (Exception ex)
         {
-            StandaloneOfficialSkinStatusText.Text = $"获取失败：{ex.Message}";
+            StandaloneOfficialSkinStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_a103e03521059134", "获取失败：{0}", (ex.Message));
         }
     }
 
@@ -1623,7 +1634,7 @@ public partial class ToolboxPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"打开目录失败：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_754d8d2aec189c1f", "打开目录失败：{0}", (ex.Message)));
         }
     }
 
@@ -1640,7 +1651,7 @@ public partial class ToolboxPage : UserControl
         var revision = ++_loaderListRevision;
         ++_loaderBuildRevision;
         _selectedLoaderTag = tag;
-        LoaderTitleText.Text = tag == "Minecraft" ? "Minecraft · 原版文件下载" : $"{tag} · 独立文件下载";
+        LoaderTitleText.Text = tag == "Minecraft" ? XCL2.App.Services.Loc.T("Str_Legacy_59e5e8aa55db9ccc", "Minecraft · 原版文件下载") : XCL2.App.Services.Loc.F("Str_Legacy_75a29013296f72aa", "{0} · 独立文件下载", (tag));
         LoaderDownloadBtn.IsEnabled = false;
         LoaderMcVersionCombo.ItemsSource = null;
         LoaderVersionCombo.ItemsSource = null;
@@ -1649,11 +1660,11 @@ public partial class ToolboxPage : UserControl
         LoaderVersionCombo.IsEnabled = tag != "LabyMod";
         if (tag == "LabyMod")
         {
-            LoaderStatusText.Text = "下载 LabyMod 官方启动器安装包。";
+            LoaderStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_806ae66c28e651bd", "下载 LabyMod 官方启动器安装包。");
             LoaderDownloadBtn.IsEnabled = !_isLoaderDownloadRunning;
             return;
         }
-        LoaderStatusText.Text = "正在获取版本列表…";
+        LoaderStatusText.Text = XCL2.App.Services.Loc.T("Str_Ui_Fetching_Versions", "正在获取版本列表…");
         try
         {
             System.Collections.IEnumerable versions = tag switch
@@ -1672,11 +1683,11 @@ public partial class ToolboxPage : UserControl
             if (revision != _loaderListRevision) return;
             if (tag == "NeoForge") LoaderVersionCombo.ItemsSource = versions;
             else LoaderMcVersionCombo.ItemsSource = versions;
-            LoaderStatusText.Text = tag == "NeoForge" ? "请选择加载器版本。" : "请选择 Minecraft 版本。";
+            LoaderStatusText.Text = tag == "NeoForge" ? XCL2.App.Services.Loc.T("Str_Legacy_85a44aa295920db6", "请选择加载器版本。") : XCL2.App.Services.Loc.T("Str_Cs_Please_Choose_A_Minecraft_Version", "请选择 Minecraft 版本。");
         }
         catch (Exception ex)
         {
-            if (revision == _loaderListRevision) LoaderStatusText.Text = "获取版本列表失败：" + ex.Message;
+            if (revision == _loaderListRevision) LoaderStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_83b1b844e2ec6cf2", "获取版本列表失败：{0}", (ex.Message));
         }
     }
 
@@ -1688,7 +1699,7 @@ public partial class ToolboxPage : UserControl
         LoaderVersionCombo.DisplayMemberPath = "";
         if (LoaderMcVersionCombo.SelectedItem is not string mcVersion || string.IsNullOrEmpty(_selectedLoaderTag)) return;
         var tag = _selectedLoaderTag;
-        LoaderStatusText.Text = "正在获取文件列表…";
+        LoaderStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_e69fea6fdf541a00", "正在获取文件列表…");
         try
         {
             System.Collections.IEnumerable versions = tag switch
@@ -1707,12 +1718,12 @@ public partial class ToolboxPage : UserControl
             var items = versions.Cast<object>().ToList();
             LoaderVersionCombo.DisplayMemberPath = items.FirstOrDefault() is ServerCoreBuild ? nameof(ServerCoreBuild.DisplayVersion) : "";
             LoaderVersionCombo.ItemsSource = items;
-            LoaderStatusText.Text = items.Count == 0 ? "该版本没有可下载的文件。" : "请选择文件类型或构建版本。";
+            LoaderStatusText.Text = items.Count == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_26443289483fb519", "该版本没有可下载的文件。") : XCL2.App.Services.Loc.T("Str_Legacy_488f8498ce93f745", "请选择文件类型或构建版本。");
             if (tag == "Minecraft") LoaderVersionCombo.SelectedIndex = 0;
         }
         catch (Exception ex)
         {
-            if (revision == _loaderBuildRevision) LoaderStatusText.Text = "获取文件列表失败：" + ex.Message;
+            if (revision == _loaderBuildRevision) LoaderStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_b94da2051d802ce9", "获取文件列表失败：{0}", (ex.Message));
         }
     }
 
@@ -1725,14 +1736,14 @@ public partial class ToolboxPage : UserControl
     {
         if (string.IsNullOrEmpty(_selectedLoaderTag))
         {
-            MessageBoxDialog.ShowWarning("请先选择 Minecraft 或加载器。");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_f28e0b511adefdb4", "请先选择 Minecraft 或加载器。"));
             return;
         }
 
         if (_isLoaderDownloadRunning || !LoaderDownloadBtn.IsEnabled) return;
         _isLoaderDownloadRunning = true;
         LoaderDownloadBtn.IsEnabled = false;
-        LoaderStatusText.Text = "已加入右上角下载任务栏…";
+        LoaderStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_ed0f499d204ea0be", "已加入右上角下载任务栏…");
         var selectedLoader = _selectedLoaderTag;
         var selectedMcVersion = LoaderMcVersionCombo.SelectedItem as string;
         var selectedBuild = LoaderVersionCombo.SelectedItem;
@@ -1741,14 +1752,14 @@ public partial class ToolboxPage : UserControl
         try
         {
             var result = await DownloadQueueService.Instance.RunAndWaitAsync(
-                selectedLoader == "Minecraft" ? $"下载 Minecraft {selectedMcVersion} · {selectedBuild}" : $"下载 {selectedLoader} 独立加载器文件", async (item, ct) =>
+                selectedLoader == "Minecraft" ? XCL2.App.Services.Loc.F("Str_Legacy_0e96897a400086d9", "下载 Minecraft {0} · {1}", (selectedMcVersion), (selectedBuild)) : XCL2.App.Services.Loc.F("Str_Legacy_2174a5b9a5167bae", "下载 {0} 独立加载器文件", (selectedLoader)), async (item, ct) =>
                 {
                     if (selectedLoader == "Minecraft")
                     {
                         if (vanillaEntry == null || selectedBuild is not string kind)
-                            throw new InvalidOperationException("请先选择 Minecraft 版本和文件类型。");
+                            throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_de40ca821878e996", "请先选择 Minecraft 版本和文件类型。"));
                         var path = await DownloadVanillaFileAsync(vanillaEntry, kind, item.CreateProgress(), ct);
-                        item.CompletionText = $"Minecraft {kind} 已下载";
+                        item.CompletionText = XCL2.App.Services.Loc.F("Str_Legacy_79405c3785845b95", "Minecraft {0} 已下载", (kind));
                         return path;
                     }
                     var saveDir = GetLoaderDownloadDir();
@@ -1762,9 +1773,9 @@ public partial class ToolboxPage : UserControl
                         case "Forge":
                         {
                             var mcVersion = selectedMcVersion
-                                             ?? throw new InvalidOperationException("请先选择 Minecraft 版本。");
+                                             ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Cs_Please_Choose_A_Minecraft_Version_First", "请先选择 Minecraft 版本。"));
                             var build = selectedBuild as ServerCoreBuild
-                                        ?? throw new InvalidOperationException("请先选择安装器版本。");
+                                        ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_2c10cc1d950cf951", "请先选择安装器版本。"));
                             var forgeFullVersion = $"{mcVersion}-{build.DisplayVersion}";
                             url = $"https://maven.minecraftforge.net/net/minecraftforge/forge/{forgeFullVersion}/forge-{forgeFullVersion}-installer.jar";
                             fileName = $"forge-{forgeFullVersion}-installer.jar";
@@ -1773,7 +1784,7 @@ public partial class ToolboxPage : UserControl
                         case "NeoForge":
                         {
                             var build = selectedBuild as string
-                                        ?? throw new InvalidOperationException("请先选择加载器版本。");
+                                        ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_45b76b856c84ce17", "请先选择加载器版本。"));
                             url = $"https://maven.neoforged.net/releases/net/neoforged/neoforge/{build}/neoforge-{build}-installer.jar";
                             fileName = $"neoforge-{build}-installer.jar";
                             break;
@@ -1781,9 +1792,9 @@ public partial class ToolboxPage : UserControl
                         case "Fabric":
                         {
                             var mcVersion = selectedMcVersion
-                                             ?? throw new InvalidOperationException("请先选择 Minecraft 版本。");
+                                             ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Cs_Please_Choose_A_Minecraft_Version_First", "请先选择 Minecraft 版本。"));
                             var build = selectedBuild as ServerCoreBuild
-                                        ?? throw new InvalidOperationException("请先选择加载器版本。");
+                                        ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_45b76b856c84ce17", "请先选择加载器版本。"));
 
                             url = $"https://maven.fabricmc.net/net/fabricmc/fabric-loader/{build.DisplayVersion}/fabric-loader-{build.DisplayVersion}.jar";
                             fileName = $"fabric-loader-{build.DisplayVersion}.jar";
@@ -1792,7 +1803,7 @@ public partial class ToolboxPage : UserControl
                         case "Quilt":
                         {
                             var build = selectedBuild as ServerCoreBuild
-                                        ?? throw new InvalidOperationException("请先选择加载器版本。");
+                                        ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_45b76b856c84ce17", "请先选择加载器版本。"));
                             url = $"https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-loader/{build.DisplayVersion}/quilt-loader-{build.DisplayVersion}.jar";
                             fileName = $"quilt-loader-{build.DisplayVersion}.jar";
                             break;
@@ -1800,9 +1811,9 @@ public partial class ToolboxPage : UserControl
                         case "LiteLoader":
                         {
                             var mcVersion = selectedMcVersion
-                                             ?? throw new InvalidOperationException("请先选择 Minecraft 版本。");
+                                             ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Cs_Please_Choose_A_Minecraft_Version_First", "请先选择 Minecraft 版本。"));
                             var liteVersion = selectedBuild as string
-                                               ?? throw new InvalidOperationException("请先选择加载器版本。");
+                                               ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_45b76b856c84ce17", "请先选择加载器版本。"));
                             // Maven 坐标形如 com/mumfrey/liteloader/{mcVersion}/liteloader-{liteVersion}.jar，
                             // 跟 dl.liteloader.com 上实际的仓库目录结构一致。
                             url = $"https://dl.liteloader.com/versions/com/mumfrey/liteloader/{mcVersion}/liteloader-{liteVersion}.jar";
@@ -1812,7 +1823,7 @@ public partial class ToolboxPage : UserControl
                         case "Cleanroom":
                         {
                             var tag = selectedBuild as string
-                                      ?? throw new InvalidOperationException("请先选择加载器版本。");
+                                      ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_45b76b856c84ce17", "请先选择加载器版本。"));
                             // Cleanroom 每个 release 下的资产文件名不完全固定，这里现查一次该 release
                             // 的 assets 列表，取名字里带 "installer" 的 jar；没有的话退而求其次拿
                             // 第一个 .jar 资产，避免因为命名规则变化而硬编码 URL 猜错。
@@ -1822,9 +1833,9 @@ public partial class ToolboxPage : UserControl
                         case "OptiFine":
                         {
                             var mcVersion = selectedMcVersion
-                                             ?? throw new InvalidOperationException("请先选择 Minecraft 版本。");
+                                             ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Cs_Please_Choose_A_Minecraft_Version_First", "请先选择 Minecraft 版本。"));
                             var build = selectedBuild as ServerCoreBuild
-                                        ?? throw new InvalidOperationException("请先选择构建版本。");
+                                        ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_af8cd394adc39ea8", "请先选择构建版本。"));
 
                             var parts = (build.RawIdentifier ?? "").Split('|', 2);
                             var type = parts.Length > 0 ? parts[0] : "";
@@ -1836,7 +1847,7 @@ public partial class ToolboxPage : UserControl
                         case "LegacyFabric":
                         {
                             var build = selectedBuild as ServerCoreBuild
-                                        ?? throw new InvalidOperationException("请先选择加载器版本。");
+                                        ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_45b76b856c84ce17", "请先选择加载器版本。"));
                             // Legacy Fabric 复用了 Fabric 同一套 net.fabricmc:fabric-loader Maven 坐标，
                             // 只是发布到自己独立的仓库（maven.legacyfabric.net），跟上面 Fabric 分支
                             // 拿 loader 本体 jar 的口径一致。
@@ -1853,25 +1864,26 @@ public partial class ToolboxPage : UserControl
                             break;
                         }
                         default:
-                            throw new InvalidOperationException("暂不支持该加载器的单独下载。");
+                            throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_5184aa00344b4d41", "暂不支持该加载器的单独下载。"));
                     }
 
                     using var downloader = new GenericFileDownloadService();
                     var destPath = await downloader.DownloadAsync(new[] { url }, saveDir, fileName, null,
                         item.CreateProgress(), ct, validateFile: fileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)
                             ? ValidateStandaloneLoaderJar : null);
-                    item.CompletionText = "独立加载器文件已下载；完整游戏请使用安装入口";
+                    item.CompletionText = XCL2.App.Services.Loc.T("Str_Legacy_ed2729094aa64cf6", "独立加载器文件已下载；完整游戏请使用安装入口");
                     return destPath;
                 });
-            LoaderStatusText.Text = $"独立文件已下载：{result}（完整游戏请使用「安装新版本」）";
+            LoaderStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_accf9e5796aa33c5", "独立文件已下载：{0}（完整游戏请使用「安装新版本」）", (result));
         }
         catch (OperationCanceledException)
         {
-            LoaderStatusText.Text = "下载已取消。";
+            LoaderStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_d5571af2f4e97568", "下载已取消。");
         }
         catch (Exception ex)
         {
-            LoaderStatusText.Text = $"下载失败：{ex.Message}";
+            LoaderStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_ad086197dedce125", "下载失败：{0}", (ex.Message));
+            ErrorPresenter.ShowDownloadFailure(LoaderStatusText.Text, ex.ToString());
         }
         finally
         {
@@ -1884,7 +1896,7 @@ public partial class ToolboxPage : UserControl
     {
         using var archive = System.IO.Compression.ZipFile.OpenRead(path);
         if (archive.Entries.Count == 0)
-            throw new InvalidDataException("下载的加载器 Jar 不完整或没有内容。");
+            throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_73160cefe312aa4f", "下载的加载器 Jar 不完整或没有内容。"));
     }
 
     private void LoaderOpenFolder_Click(object sender, RoutedEventArgs e)
@@ -1960,7 +1972,7 @@ public partial class ToolboxPage : UserControl
             $"https://api.github.com/repos/CleanroomMC/Cleanroom/releases/tags/{Uri.EscapeDataString(tag)}", ct);
         using var doc = System.Text.Json.JsonDocument.Parse(json);
         if (!doc.RootElement.TryGetProperty("assets", out var assets) || assets.GetArrayLength() == 0)
-            throw new InvalidOperationException($"该 Cleanroom release（{tag}）没有可下载的资产。");
+            throw new InvalidOperationException(XCL2.App.Services.Loc.F("Str_Legacy_865a7aeb11b4119d", "该 Cleanroom release（{0}）没有可下载的资产。", (tag)));
 
         System.Text.Json.JsonElement? chosen = null;
         System.Text.Json.JsonElement? firstJar = null;
@@ -1972,7 +1984,7 @@ public partial class ToolboxPage : UserControl
             if (name.Contains("installer", StringComparison.OrdinalIgnoreCase)) { chosen = asset; break; }
         }
         var picked = chosen ?? firstJar
-            ?? throw new InvalidOperationException($"该 Cleanroom release（{tag}）没有 .jar 资产。");
+            ?? throw new InvalidOperationException(XCL2.App.Services.Loc.F("Str_Legacy_3820ef5d54dc2334", "该 Cleanroom release（{0}）没有 .jar 资产。", (tag)));
 
         var fileName = picked.GetProperty("name").GetString()!;
         var url = picked.GetProperty("browser_download_url").GetString()!;
@@ -2047,7 +2059,7 @@ public partial class ToolboxPage : UserControl
         var dir = GetCurrentMinecraftDir();
         if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
         {
-            JunkStatusText.Text = "还没有选择 .minecraft 文件夹，请先去「版本选择」页添加一个。";
+            JunkStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_d926093498adc1fe", "还没有选择 .minecraft 文件夹，请先去「版本选择」页添加一个。");
             JunkCleanBtn.IsEnabled = false;
             return;
         }
@@ -2056,19 +2068,19 @@ public partial class ToolboxPage : UserControl
         // 给用户"正在处理，没有卡死"的即时反馈，而不是假装能算出百分比。
         // 真正的耗时工作放到 Task.Run 里跑，不阻塞 UI 线程——修复"点了之后界面
         // 未响应一段时间"的问题。
-        var progress = new ProgressDialog("正在扫描游戏垃圾文件…", indeterminate: true);
+        var progress = new ProgressDialog(XCL2.App.Services.Loc.T("Str_Legacy_e8ebdcdbad00555b", "正在扫描游戏垃圾文件…"), indeterminate: true);
         progress.Show();
         try
         {
             _junkScanResult = await Task.Run(() => JunkCleanupService.Scan(dir));
             JunkStatusText.Text = _junkScanResult.Items.Count == 0
-                ? "扫描完成：没有发现可清理的垃圾文件，很干净！"
-                : $"扫描完成：发现 {_junkScanResult.Items.Count} 个可清理文件，共 {JunkCleanupService.FormatBytes(_junkScanResult.TotalBytes)}。";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_70d28951dfa53a3c", "扫描完成：没有发现可清理的垃圾文件，很干净！")
+                : XCL2.App.Services.Loc.F("Str_Legacy_dd18871170b6e315", "扫描完成：发现 {0} 个可清理文件，共 {1}。", (_junkScanResult.Items.Count), (JunkCleanupService.FormatBytes(_junkScanResult.TotalBytes)));
             JunkCleanBtn.IsEnabled = _junkScanResult.Items.Count > 0;
         }
         catch (Exception ex)
         {
-            JunkStatusText.Text = $"扫描失败：{ex.Message}";
+            JunkStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_6e81be17a88e4353", "扫描失败：{0}", (ex.Message));
             JunkCleanBtn.IsEnabled = false;
         }
         finally
@@ -2082,19 +2094,18 @@ public partial class ToolboxPage : UserControl
         if (_junkScanResult == null || _junkScanResult.Items.Count == 0) return;
 
         if (!MessageBoxDialog.ShowConfirm(
-                $"即将删除 {_junkScanResult.Items.Count} 个文件，共释放约 {JunkCleanupService.FormatBytes(_junkScanResult.TotalBytes)}。\n" +
-                "不会影响存档/Mod/资源包/设置，确定继续吗？"))
+                XCL2.App.Services.Loc.F("Str_Legacy_fd7d4797d8cfa8c6", "即将删除 {0} 个文件，共释放约 {1}。\n不会影响存档/Mod/资源包/设置，确定继续吗？", (_junkScanResult.Items.Count), (JunkCleanupService.FormatBytes(_junkScanResult.TotalBytes)))))
         {
             return;
         }
 
         var items = _junkScanResult.Items;
-        var progress = new ProgressDialog("正在清理…", indeterminate: true);
+        var progress = new ProgressDialog(XCL2.App.Services.Loc.T("Str_Legacy_796cfdae2e7d73ff", "正在清理…"), indeterminate: true);
         progress.Show();
         try
         {
             var (deletedCount, freedBytes) = await Task.Run(() => JunkCleanupService.Delete(items));
-            JunkStatusText.Text = $"清理完成：删除了 {deletedCount} 个文件，释放 {JunkCleanupService.FormatBytes(freedBytes)}。";
+            JunkStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_634c1b10db15f1db", "清理完成：删除了 {0} 个文件，释放 {1}。", (deletedCount), (JunkCleanupService.FormatBytes(freedBytes)));
             _junkScanResult = null;
             JunkCleanBtn.IsEnabled = false;
         }
@@ -2108,22 +2119,22 @@ public partial class ToolboxPage : UserControl
 
     private async void SysJunkScan_Click(object sender, RoutedEventArgs e)
     {
-        SysJunkStatusText.Text = "正在扫描，文件数量较多时可能需要几秒钟…";
+        SysJunkStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_44179557dc15a5b9", "正在扫描，文件数量较多时可能需要几秒钟…");
         SysJunkCleanBtn.IsEnabled = false;
 
-        var progress = new ProgressDialog("正在扫描系统垃圾文件…", indeterminate: true);
+        var progress = new ProgressDialog(XCL2.App.Services.Loc.T("Str_Legacy_7dda0a5194e0110d", "正在扫描系统垃圾文件…"), indeterminate: true);
         progress.Show();
         try
         {
             _sysJunkScanResult = await Task.Run(() => SystemJunkCleanupService.Scan());
             SysJunkStatusText.Text = _sysJunkScanResult.Items.Count == 0
-                ? "扫描完成：没有发现可清理的垃圾文件，很干净！"
-                : $"扫描完成：发现 {_sysJunkScanResult.Items.Count} 项可清理内容，共 {SystemJunkCleanupService.FormatBytes(_sysJunkScanResult.TotalBytes)}。";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_70d28951dfa53a3c", "扫描完成：没有发现可清理的垃圾文件，很干净！")
+                : XCL2.App.Services.Loc.F("Str_Legacy_9ea452b83cee2f43", "扫描完成：发现 {0} 项可清理内容，共 {1}。", (_sysJunkScanResult.Items.Count), (SystemJunkCleanupService.FormatBytes(_sysJunkScanResult.TotalBytes)));
             SysJunkCleanBtn.IsEnabled = _sysJunkScanResult.Items.Count > 0;
         }
         catch (Exception ex)
         {
-            SysJunkStatusText.Text = $"扫描失败：{ex.Message}";
+            SysJunkStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_6e81be17a88e4353", "扫描失败：{0}", (ex.Message));
             SysJunkCleanBtn.IsEnabled = false;
         }
         finally
@@ -2137,19 +2148,18 @@ public partial class ToolboxPage : UserControl
         if (_sysJunkScanResult == null || _sysJunkScanResult.Items.Count == 0) return;
 
         if (!MessageBoxDialog.ShowConfirm(
-                $"即将清理 {_sysJunkScanResult.Items.Count} 项内容，共释放约 {SystemJunkCleanupService.FormatBytes(_sysJunkScanResult.TotalBytes)}。\n" +
-                "只会清理临时/缓存文件，不会影响你的文档、下载、桌面等个人数据，确定继续吗？"))
+                XCL2.App.Services.Loc.F("Str_Legacy_0b446695c0bf71c4", "即将清理 {0} 项内容，共释放约 {1}。\n只会清理临时/缓存文件，不会影响你的文档、下载、桌面等个人数据，确定继续吗？", (_sysJunkScanResult.Items.Count), (SystemJunkCleanupService.FormatBytes(_sysJunkScanResult.TotalBytes)))))
         {
             return;
         }
 
         var items = _sysJunkScanResult.Items;
-        var progress = new ProgressDialog("正在清理…", indeterminate: true);
+        var progress = new ProgressDialog(XCL2.App.Services.Loc.T("Str_Legacy_796cfdae2e7d73ff", "正在清理…"), indeterminate: true);
         progress.Show();
         try
         {
             var (deletedCount, freedBytes) = await Task.Run(() => SystemJunkCleanupService.Delete(items));
-            SysJunkStatusText.Text = $"清理完成：删除了 {deletedCount} 项，释放 {SystemJunkCleanupService.FormatBytes(freedBytes)}。";
+            SysJunkStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1265b8d18bdbcb8d", "清理完成：删除了 {0} 项，释放 {1}。", (deletedCount), (SystemJunkCleanupService.FormatBytes(freedBytes)));
             _sysJunkScanResult = null;
             SysJunkCleanBtn.IsEnabled = false;
         }
@@ -2164,11 +2174,11 @@ public partial class ToolboxPage : UserControl
         try
         {
             var path = ShortcutService.CreateDesktopShortcut();
-            MessageBoxDialog.ShowSuccess($"已在桌面创建快捷方式：{path}");
+            MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_7c5ec4a1cbe5a260", "已在桌面创建快捷方式：{0}", (path)));
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowError($"创建快捷方式失败：{ex.Message}");
+            MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_d6d94b3badd48b11", "创建快捷方式失败：{0}", (ex.Message)));
         }
     }
 
@@ -2178,7 +2188,7 @@ public partial class ToolboxPage : UserControl
         // 每次成功启动都会 ++ 该字段并持久化保存，这里只是读出来展示，不需要另建一套
         // 独立的"启动计数"存储/统计逻辑。
         var count = _owner.ConfigService.Config.GameLaunchSuccessCount;
-        MessageBoxDialog.ShowInfo($"累计成功启动游戏 {count} 次。", "启动计数");
+        MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_d096a611dcdeff35", "累计成功启动游戏 {0} 次。", (count)), XCL2.App.Services.Loc.T("Str_Legacy_af590ac097c27d2e", "启动计数"));
     }
 
     private void MemOptCheck_Changed(object sender, RoutedEventArgs e)
@@ -2189,8 +2199,8 @@ public partial class ToolboxPage : UserControl
         _owner.ConfigService.Save();
 
         MemOptStatusText.Text = cfg.EnableMemoryOptimization
-            ? "已开启：每次启动都会按所选动态模式和总物理内存重新计算 -Xms/-Xmx；实例显式手动值优先。"
-            : "已关闭：启动游戏将使用「设置」页手动填写的固定内存数值。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_1a3bb70b69b46ee1", "已开启：每次启动都会按所选动态模式和总物理内存重新计算 -Xms/-Xmx；实例显式手动值优先。")
+            : XCL2.App.Services.Loc.T("Str_Legacy_838acd1f3cf95744", "已关闭：启动游戏将使用「设置」页手动填写的固定内存数值。");
     }
 
     /// <summary>「游戏启动前」/「启动器打开时」二选一单选框变化：只是全局默认时机，
@@ -2206,8 +2216,8 @@ public partial class ToolboxPage : UserControl
         _owner.ConfigService.Save();
 
         MemOptStatusText.Text = cfg.MemoryOptimizationTiming == MemoryOptimizationTiming.OnLauncherOpen
-            ? "已开启额外启动预览：下次打开启动器会预览推荐值，实际启动仍重新计算，不改写手动设置。"
-            : "已关闭额外启动预览：每次启动游戏前重新计算，不改写手动设置。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_e37375a57a9f3edd", "已开启额外启动预览：下次打开启动器会预览推荐值，实际启动仍重新计算，不改写手动设置。")
+            : XCL2.App.Services.Loc.T("Str_Legacy_ca926b58e27d7bc8", "已关闭额外启动预览：每次启动游戏前重新计算，不改写手动设置。");
     }
 
     private void MemOptPreview_Click(object sender, RoutedEventArgs e)
@@ -2216,7 +2226,7 @@ public partial class ToolboxPage : UserControl
         var recommendation = MemoryOptimizerService.Calculate(cfg);
 
         MemOptStatusText.Text = recommendation == null
-            ? "无法获取系统内存信息（可能不是 Windows 系统），此功能暂不可用。"
+            ? XCL2.App.Services.Loc.T("Str_Legacy_813463dfba316b33", "无法获取系统内存信息（可能不是 Windows 系统），此功能暂不可用。")
             : recommendation.Explanation;
     }
 
@@ -2259,7 +2269,7 @@ public partial class ToolboxPage : UserControl
             NetherZBox == null || CoordStatusText == null) return;
         if (!double.TryParse(OverworldXBox.Text, out var x) || !double.TryParse(OverworldZBox.Text, out var z))
         {
-            CoordStatusText.Text = "请输入数字。";
+            CoordStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_a17ca9406008c21c", "请输入数字。");
             return;
         }
         _coordSyncing = true;
@@ -2277,7 +2287,7 @@ public partial class ToolboxPage : UserControl
             NetherZBox == null || CoordStatusText == null) return;
         if (!double.TryParse(NetherXBox.Text, out var x) || !double.TryParse(NetherZBox.Text, out var z))
         {
-            CoordStatusText.Text = "请输入数字。";
+            CoordStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_a17ca9406008c21c", "请输入数字。");
             return;
         }
         _coordSyncing = true;
@@ -2294,15 +2304,15 @@ public partial class ToolboxPage : UserControl
     // Minecraft 官方定义的 16 种聊天颜色，代码 0-9/a-f 对应的十六进制色值（Java 版标准配色表）。
     private static readonly (char Code, string Name, string Hex)[] ColorCodes =
     {
-        ('0', "黑色", "#000000"), ('1', "深蓝", "#0000AA"), ('2', "深绿", "#00AA00"), ('3', "深青", "#00AAAA"),
-        ('4', "深红", "#AA0000"), ('5', "紫色", "#AA00AA"), ('6', "金色", "#FFAA00"), ('7', "浅灰", "#AAAAAA"),
-        ('8', "深灰", "#555555"), ('9', "蓝色", "#5555FF"), ('a', "绿色", "#55FF55"), ('b', "青色", "#55FFFF"),
-        ('c', "红色", "#FF5555"), ('d', "粉色", "#FF55FF"), ('e', "黄色", "#FFFF55"), ('f', "白色", "#FFFFFF"),
+        ('0', XCL2.App.Services.Loc.T("Str_Legacy_4124a87eb58ea0d6", "黑色"), "#000000"), ('1', XCL2.App.Services.Loc.T("Str_Legacy_16de8ddbfefc1968", "深蓝"), "#0000AA"), ('2', XCL2.App.Services.Loc.T("Str_Legacy_5369e53844b4e40a", "深绿"), "#00AA00"), ('3', XCL2.App.Services.Loc.T("Str_Legacy_cce4a3feb80d8004", "深青"), "#00AAAA"),
+        ('4', XCL2.App.Services.Loc.T("Str_Legacy_00ceb046ad37355d", "深红"), "#AA0000"), ('5', XCL2.App.Services.Loc.T("Str_Legacy_3e39aa6ed2bed859", "紫色"), "#AA00AA"), ('6', XCL2.App.Services.Loc.T("Str_Legacy_ce66d2629d56cec6", "金色"), "#FFAA00"), ('7', XCL2.App.Services.Loc.T("Str_Legacy_1f7730afe576aa8c", "浅灰"), "#AAAAAA"),
+        ('8', XCL2.App.Services.Loc.T("Str_Legacy_a121eebf31a629ad", "深灰"), "#555555"), ('9', XCL2.App.Services.Loc.T("Str_Legacy_b4f5d7e73e616e1b", "蓝色"), "#5555FF"), ('a', XCL2.App.Services.Loc.T("Str_Legacy_ef6230feca0301e4", "绿色"), "#55FF55"), ('b', XCL2.App.Services.Loc.T("Str_Legacy_494e00b98bc51b54", "青色"), "#55FFFF"),
+        ('c', XCL2.App.Services.Loc.T("Str_Legacy_54ebe19888a17e9b", "红色"), "#FF5555"), ('d', XCL2.App.Services.Loc.T("Str_Legacy_a4ca0f6ef4ea951f", "粉色"), "#FF55FF"), ('e', XCL2.App.Services.Loc.T("Str_Legacy_08c31042650968fe", "黄色"), "#FFFF55"), ('f', XCL2.App.Services.Loc.T("Str_Legacy_b80330ee2e5631ac", "白色"), "#FFFFFF"),
     };
 
     private static readonly (char Code, string Label)[] FormatCodes =
     {
-        ('l', "粗体"), ('o', "斜体"), ('n', "下划线"), ('m', "删除线"), ('r', "重置"),
+        ('l', XCL2.App.Services.Loc.T("Str_Legacy_dce4c8fddcb37f05", "粗体")), ('o', XCL2.App.Services.Loc.T("Str_Legacy_ead33238cf7458f7", "斜体")), ('n', XCL2.App.Services.Loc.T("Str_Legacy_e0d49bdcf9dc0391", "下划线")), ('m', XCL2.App.Services.Loc.T("Str_Legacy_672b4cc3bcbabeb2", "删除线")), ('r', XCL2.App.Services.Loc.T("Str_Common_Reset", "重置")),
     };
 
     private void BuildColorCodeSwatches()
@@ -2456,7 +2466,7 @@ public partial class ToolboxPage : UserControl
         var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
         if (!GlobalMemoryStatusEx(ref status))
         {
-            MemMonStatusText.Text = "获取系统内存信息失败。";
+            MemMonStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_61af7538231af869", "获取系统内存信息失败。");
             return;
         }
 
@@ -2466,7 +2476,7 @@ public partial class ToolboxPage : UserControl
 
         MemMonPercentText.Text = $"{status.dwMemoryLoad}%";
         MemMonBar.Value = status.dwMemoryLoad;
-        MemMonDetailText.Text = $"已用 {usedGb:F1} GB / 总共 {totalGb:F1} GB，可用 {availGb:F1} GB。";
+        MemMonDetailText.Text = XCL2.App.Services.Loc.F("Str_Legacy_7a3d5ca7f4ddb930", "已用 {0:F1} GB / 总共 {1:F1} GB，可用 {2:F1} GB。", (usedGb), (totalGb), (availGb));
     }
 
     private void MemMonRefresh_Click(object sender, RoutedEventArgs e) => RefreshMemoryMonitor();
@@ -2475,13 +2485,13 @@ public partial class ToolboxPage : UserControl
     private async void MemMonTrim_Click(object sender, RoutedEventArgs e)
     {
         MemMonTrimBtn.IsEnabled = false;
-        MemMonStatusText.Text = "正在整理内存…";
+        MemMonStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_77ce554fb686e584", "正在整理内存…");
         try
         {
             MemMonStatusText.Text = (await WorkingSetOptimizationService.RunAsync()).Summary;
             RefreshMemoryMonitor();
         }
-        catch (Exception ex) { ErrorPresenter.ShowFriendlyError("内存优化未完成", ex.ToString(), "XCL 内存优化错误"); }
+        catch (Exception ex) { ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_31c2f5fe89dad95d", "内存优化未完成"), ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_f201388fad5307ab", "XCL 内存优化错误")); }
         finally { MemMonTrimBtn.IsEnabled = true; }
     }
 
@@ -2593,12 +2603,12 @@ public partial class ToolboxPage : UserControl
 
     private void RpVerifyBrowse_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog { Filter = "资源包 (*.zip)|*.zip", Title = "选择资源包文件" };
+        var dlg = new OpenFileDialog { Filter = XCL2.App.Services.Loc.T("Str_Legacy_2980cd1d1eb9a5cf", "资源包 (*.zip)|*.zip"), Title = XCL2.App.Services.Loc.T("Str_Legacy_7ccf66cc4069bd8d", "选择资源包文件") };
         if (dlg.ShowDialog() != true) return;
 
         RpVerifyFileText.Text = Path.GetFileName(dlg.FileName);
-        RpVerifyFormatText.Text = "读取中…";
-        RpVerifySha1Text.Text = "计算中…";
+        RpVerifyFormatText.Text = XCL2.App.Services.Loc.T("Str_Legacy_0f8cd86f6906f7c2", "读取中…");
+        RpVerifySha1Text.Text = XCL2.App.Services.Loc.T("Str_Legacy_5b90dadf5d7b1e51", "计算中…");
         RpVerifyResultText.Text = "";
 
         try
@@ -2609,12 +2619,12 @@ public partial class ToolboxPage : UserControl
             var hash = Convert.ToHexString(hashBytes).ToLowerInvariant();
             RpVerifySha1Text.Text = hash;
 
-            RpVerifyFormatText.Text = ReadPackFormat(dlg.FileName) ?? "未在包内找到 pack.mcmeta，或 pack_format 字段缺失";
+            RpVerifyFormatText.Text = ReadPackFormat(dlg.FileName) ?? XCL2.App.Services.Loc.T("Str_Legacy_0af60c3894a8649f", "未在包内找到 pack.mcmeta，或 pack_format 字段缺失");
         }
         catch (Exception ex)
         {
-            RpVerifySha1Text.Text = "计算失败";
-            RpVerifyResultText.Text = $"读取文件失败：{ex.Message}";
+            RpVerifySha1Text.Text = XCL2.App.Services.Loc.T("Str_Legacy_8f5b46cdd75efac8", "计算失败");
+            RpVerifyResultText.Text = XCL2.App.Services.Loc.F("Str_Legacy_b1bc9eceb9c5601b", "读取文件失败：{0}", (ex.Message));
             return;
         }
 
@@ -2660,12 +2670,12 @@ public partial class ToolboxPage : UserControl
 
         if (expected == actual)
         {
-            RpVerifyResultText.Text = "✔ 校验通过：文件内容跟期望的 SHA1 一致，没有损坏或被改动。";
+            RpVerifyResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_f9b629896d323640", "✔ 校验通过：文件内容跟期望的 SHA1 一致，没有损坏或被改动。");
             RpVerifyResultText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessTextBrush");
         }
         else
         {
-            RpVerifyResultText.Text = "✘ 校验不一致：文件内容跟期望的 SHA1 对不上，可能下载不完整或被改动过，建议重新下载。";
+            RpVerifyResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_74d6ec2bcb0dca6e", "✘ 校验不一致：文件内容跟期望的 SHA1 对不上，可能下载不完整或被改动过，建议重新下载。");
             RpVerifyResultText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
         }
     }
@@ -2676,29 +2686,29 @@ public partial class ToolboxPage : UserControl
 
     private static readonly (string Category, string Key, string Desc)[] KeyRefData =
     {
-        ("移动", "W / A / S / D", "前 / 左 / 后 / 右移动"),
-        ("移动", "空格", "跳跃 / 飞行上升（创造/旁观模式）"),
-        ("移动", "Shift（按住）", "潜行 / 飞行下降（创造/旁观模式）"),
-        ("移动", "Ctrl（按住）+ W", "疾跑"),
-        ("移动", "双击空格", "切换飞行状态（创造/旁观模式）"),
-        ("交互", "鼠标左键", "攻击 / 挖掘"),
-        ("交互", "鼠标右键", "使用物品 / 放置方块 / 交互"),
-        ("交互", "鼠标中键", "选取方块（创造模式）"),
-        ("交互", "Q", "丢弃手中物品（Ctrl+Q 丢弃整组）"),
-        ("界面", "E", "打开/关闭物品栏"),
-        ("界面", "T", "打开聊天栏"),
-        ("界面", "/", "打开聊天栏并自动填入 \"/\"（输入指令）"),
-        ("界面", "Tab", "玩家列表（多人游戏）"),
-        ("界面", "F1", "隐藏/显示界面（截图常用）"),
-        ("调试", "F3", "调试信息面板（坐标/朝向/FPS等）"),
-        ("调试", "F3 + C", "复制当前坐标对应的 /tp 指令"),
-        ("调试", "F3 + A", "重新加载所有区块"),
-        ("调试", "F3 + T", "重新加载材质包"),
-        ("调试", "F3 + G", "显示/隐藏区块边界线"),
-        ("截图/录制", "F2", "截图（保存到 screenshots 文件夹）"),
-        ("截图/录制", "F5", "切换视角（第一/第三人称）"),
-        ("创造模式", "双击 E 后选中物品栏空位", "创造模式物品栏直接搜索/拖拽取物品"),
-        ("创造模式", "T 后输入指令", "常用：/gamemode、/tp、/give、/time set"),
+        (XCL2.App.Services.Loc.T("Str_Legacy_107a3dee7b46ec5d", "移动"), "W / A / S / D", XCL2.App.Services.Loc.T("Str_Legacy_4e6445b8a41c0353", "前 / 左 / 后 / 右移动")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_107a3dee7b46ec5d", "移动"), XCL2.App.Services.Loc.T("Str_Legacy_7cacef84894a43a6", "空格"), XCL2.App.Services.Loc.T("Str_Legacy_7365cbcab7e8c7b9", "跳跃 / 飞行上升（创造/旁观模式）")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_107a3dee7b46ec5d", "移动"), XCL2.App.Services.Loc.T("Str_Legacy_8116d691abb5be6e", "Shift（按住）"), XCL2.App.Services.Loc.T("Str_Legacy_364fb24fee2f60b0", "潜行 / 飞行下降（创造/旁观模式）")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_107a3dee7b46ec5d", "移动"), XCL2.App.Services.Loc.T("Str_Legacy_89dfe762d1e86f54", "Ctrl（按住）+ W"), XCL2.App.Services.Loc.T("Str_Legacy_f46946fccd3675a3", "疾跑")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_107a3dee7b46ec5d", "移动"), XCL2.App.Services.Loc.T("Str_Legacy_d471584e734c0e4b", "双击空格"), XCL2.App.Services.Loc.T("Str_Legacy_b22595d5978669bb", "切换飞行状态（创造/旁观模式）")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_c2ff19302daabd43", "交互"), XCL2.App.Services.Loc.T("Str_Legacy_0c69bc51521e5ff2", "鼠标左键"), XCL2.App.Services.Loc.T("Str_Legacy_8e778899da2694f6", "攻击 / 挖掘")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_c2ff19302daabd43", "交互"), XCL2.App.Services.Loc.T("Str_AiPermission_MouseRightClick", "鼠标右键"), XCL2.App.Services.Loc.T("Str_Legacy_87b7ca9d6ea49dbd", "使用物品 / 放置方块 / 交互")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_c2ff19302daabd43", "交互"), XCL2.App.Services.Loc.T("Str_Legacy_de545e0e54c006c0", "鼠标中键"), XCL2.App.Services.Loc.T("Str_Legacy_bd5b38ba36b6cb12", "选取方块（创造模式）")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_c2ff19302daabd43", "交互"), "Q", XCL2.App.Services.Loc.T("Str_Legacy_0dc31e2bcd85a232", "丢弃手中物品（Ctrl+Q 丢弃整组）")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_2b4cba986ba47cba", "界面"), "E", XCL2.App.Services.Loc.T("Str_Legacy_3dbbbf0ad654aad7", "打开/关闭物品栏")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_2b4cba986ba47cba", "界面"), "T", XCL2.App.Services.Loc.T("Str_Legacy_16b865a910a5c063", "打开聊天栏")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_2b4cba986ba47cba", "界面"), "/", XCL2.App.Services.Loc.T("Str_Legacy_5a350b1fcb49b0a1", "打开聊天栏并自动填入 \"/\"（输入指令）")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_2b4cba986ba47cba", "界面"), "Tab", XCL2.App.Services.Loc.T("Str_Legacy_4d3335d386e20ab0", "玩家列表（多人游戏）")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_2b4cba986ba47cba", "界面"), "F1", XCL2.App.Services.Loc.T("Str_Legacy_8246e36df00b69d4", "隐藏/显示界面（截图常用）")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_601bfef7a415ec47", "调试"), "F3", XCL2.App.Services.Loc.T("Str_Legacy_3018bd78eed8f769", "调试信息面板（坐标/朝向/FPS等）")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_601bfef7a415ec47", "调试"), "F3 + C", XCL2.App.Services.Loc.T("Str_Legacy_69f6a85b28e94a0a", "复制当前坐标对应的 /tp 指令")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_601bfef7a415ec47", "调试"), "F3 + A", XCL2.App.Services.Loc.T("Str_Legacy_03d885da2b855807", "重新加载所有区块")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_601bfef7a415ec47", "调试"), "F3 + T", XCL2.App.Services.Loc.T("Str_Legacy_d7225eaf3b2eff25", "重新加载材质包")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_601bfef7a415ec47", "调试"), "F3 + G", XCL2.App.Services.Loc.T("Str_Legacy_4c1d4ffdcc60fb21", "显示/隐藏区块边界线")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_ccd7df3c205a2557", "截图/录制"), "F2", XCL2.App.Services.Loc.T("Str_Legacy_9ea2acf14f23e67f", "截图（保存到 screenshots 文件夹）")),
+        (XCL2.App.Services.Loc.T("Str_Legacy_ccd7df3c205a2557", "截图/录制"), "F5", XCL2.App.Services.Loc.T("Str_Legacy_f52e07dcd0dde171", "切换视角（第一/第三人称）")),
+        (XCL2.App.Services.Loc.T("Str_Ui_Creative", "创造模式"), XCL2.App.Services.Loc.T("Str_Legacy_538e59c43ed85d32", "双击 E 后选中物品栏空位"), XCL2.App.Services.Loc.T("Str_Legacy_d4fe9dd2adff1f4f", "创造模式物品栏直接搜索/拖拽取物品")),
+        (XCL2.App.Services.Loc.T("Str_Ui_Creative", "创造模式"), XCL2.App.Services.Loc.T("Str_Legacy_770c8bb864c5ef07", "T 后输入指令"), XCL2.App.Services.Loc.T("Str_Legacy_0118c6c52188c1a1", "常用：/gamemode、/tp、/give、/time set")),
     };
 
     private void BuildKeyRefList()
@@ -2794,11 +2804,11 @@ public partial class ToolboxPage : UserControl
     // 百宝箱右下角：“千万别点那按钮”
     // ============================================================
 
-    private void DoNotClickButton_Click(object sender, RoutedEventArgs e)
+    private async void DoNotClickButton_Click(object sender, RoutedEventArgs e)
     {
         var choice = MessageBoxDialog.ShowDangerFourChoice(
-            "警告：该按钮可能会触发一些不可预料的 Bug。\n\n如果真的发生了奇怪的问题，不用向作者提供反馈。",
-            "千万别点");
+            XCL2.App.Services.Loc.T("Str_Legacy_7cc9bc5d972932ab", "警告：该按钮可能会触发一些不可预料的 Bug。\n\n如果真的发生了奇怪的问题，不用向作者提供反馈。"),
+            XCL2.App.Services.Loc.T("Str_Legacy_f9919eeeca124cf8", "千万别点"));
 
         switch (choice)
         {
@@ -2808,13 +2818,13 @@ public partial class ToolboxPage : UserControl
 
             case XclDangerFourChoiceResult.Confirm1:
                 // 第一个“确定”：10% -> BV12rMQ6yEP2；90% -> BV1GJ411x7h7。
-                OpenDoNotClickUrl(_doNotClickRandom.Next(100) < 10 ? DoNotClickVideoA : DoNotClickVideoB);
+                await OpenDoNotClickUrlAsync(_doNotClickRandom.Next(100) < 10 ? DoNotClickVideoA : DoNotClickVideoB);
                 return;
 
             case XclDangerFourChoiceResult.Confirm2:
                 // 第二个“确定”：20% -> BV1GJ411x7h7；70% -> BV12rMQ6yEP2；10% -> BV1XUoEBDEek。
                 var roll = _doNotClickRandom.Next(100);
-                OpenDoNotClickUrl(roll < 20 ? DoNotClickVideoB : roll < 90 ? DoNotClickVideoA : DoNotClickVideoC);
+                await OpenDoNotClickUrlAsync(roll < 20 ? DoNotClickVideoB : roll < 90 ? DoNotClickVideoA : DoNotClickVideoC);
                 return;
 
             case XclDangerFourChoiceResult.Confirm3:
@@ -2826,11 +2836,12 @@ public partial class ToolboxPage : UserControl
         }
     }
 
-    private static void OpenDoNotClickUrl(string url)
+    private static async Task OpenDoNotClickUrlAsync(string url)
     {
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            var destination = await EasterEggVideoLink.ResolveAsync(url);
+            XCL2.App.Services.ExternalLinkService.OpenInBrowser(destination);
         }
         catch
         {
@@ -2848,11 +2859,7 @@ internal static class FolderOpenHelper
     {
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = dir,
-                UseShellExecute = true
-            });
+            ShellLocationService.OpenDirectory(dir);
         }
         catch
         {

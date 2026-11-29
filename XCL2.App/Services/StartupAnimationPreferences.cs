@@ -7,6 +7,7 @@ namespace XCL2.App.Services;
 /// <summary>多开提示早于配置服务创建；仅读取动画字段，绝不触发配置迁移、账户读取或写盘。</summary>
 public sealed class StartupAnimationPreferences
 {
+    public string LauncherLanguage { get; set; } = "zh-Hans";
     public bool EnableUiAnimations { get; set; } = true;
     public bool EnablePageAnimations { get; set; } = true;
     public bool FollowSystemReducedMotion { get; set; } = true;

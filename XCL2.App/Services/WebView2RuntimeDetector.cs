@@ -1,4 +1,6 @@
+using System.IO;
 using Microsoft.Win32;
+using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 using System.Runtime.CompilerServices;
 
@@ -6,6 +8,33 @@ namespace XCL2.App.Services;
 
 public static class WebView2RuntimeDetector
 {
+    internal static void ConfigureLocalLoader()
+    {
+        // The .NET host adds the extraction directory for this exact single-file build.
+        // Prefer that copy to a stale loader left beside an older launcher.
+        var nativeDirectories = (AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") as string ?? "")
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Where(path => !Path.TrimEndingDirectorySeparator(path).Equals(
+                Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase));
+        var architecture = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+        var candidates = nativeDirectories.Concat(new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "runtimes", "win-" + architecture, "native"),
+            AppContext.BaseDirectory
+        });
+        foreach (var directory in candidates)
+        {
+            if (!Path.IsPathFullyQualified(directory) || !File.Exists(Path.Combine(directory, "WebView2Loader.dll"))) continue;
+            try { SetLoaderDirectory(directory); }
+            catch (Exception ex) when (ex is InvalidOperationException or FileNotFoundException or FileLoadException or BadImageFormatException)
+            { /* IsAvailable and the browser fallback handle failed initialization. */ }
+            return;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void SetLoaderDirectory(string directory) => CoreWebView2Environment.SetLoaderDllFolderPath(directory);
+
     /// <summary>Use the existing system-browser authentication flow before creating SDK controls.</summary>
     public static bool PreferExternalBrowser => WindowsCompatibilityService.Current.IsLegacyWindows
         || WindowsCompatibilityService.Current.IsEnabled;

@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace XCL2.App.Services;
 
-public static class ThemeService
+public static partial class ThemeService
 {
     public static void ApplyCustomAccent(Color color)
     {
@@ -152,6 +152,8 @@ public static class ThemeService
     /// “面板透明度”，主窗口的大面积面板也会自动保留一部分透明度，否则 SideBrush/PanelBrush
     /// 的不透明色会把底图完全盖住，看起来像“毛玻璃背景图片没有生效”。</summary>
     private static bool _customBackgroundActive;
+    internal static int WallpaperPanelOpacityPercent => !_customBackgroundActive || SystemParameters.HighContrast ? 100
+        : _transparencyEnabled ? _transparencyPercent : _customBackgroundMaxPanelOpacityPercent;
     private static int _customBackgroundMaxPanelOpacityPercent = 78;
 
     /// <summary>当前 Custom 主题的主色。用于透明度重新计算时继续生成同色系按钮背景，
@@ -793,6 +795,16 @@ public static class ThemeService
         // 新主题的完整色值存放在不依赖 WPF 的目录中，浅色/深色使用同一条应用路径。
         foreach (var entry in ThemePaletteCatalog.Palettes)
             Palettes[entry.Key] = entry.Value;
+        SystemParameters.StaticPropertyChanged+=(_,e)=>
+        {
+            if(e.PropertyName!=nameof(SystemParameters.HighContrast)||Application.Current==null)return;
+            Application.Current.Dispatcher.BeginInvoke(new Action(()=>
+            {
+                var hue=_currentHue;var custom=_currentCustomAccent;
+                if(hue==SkinCustom) { Apply(SkinWhite,CurrentIsDarkMode);_currentHue=SkinCustom;_currentCustomAccent=custom;ApplyCustomAccentResources(custom,CurrentIsDarkMode); }
+                else Apply(hue,CurrentIsDarkMode);
+            }));
+        };
     }
 
     /// <summary>
@@ -865,6 +877,7 @@ public static class ThemeService
 
         // Custom 主题的 ButtonBackgroundBrush 也参与面板透明度/底图透出效果；
         // 必须在派生完自定义色后再按当前透明度重算一次。
+        RefreshReadableResources();
         ReapplyPanelAlpha();
         ReapplyTextAlpha();
         RefreshOpenWindows();
@@ -949,6 +962,7 @@ public static class ThemeService
         SetBrushColor(res, "BorderBrush2", p.Border);
         SetBrushColor(res, "BorderHoverBrush", p.BorderHover);
         SetBrushColor(res, "TextPrimaryBrush", p.TextPrimary);
+        SetBrushColor(res, "CaptionArrowBrush", isDark ? "#FFFFFF" : "#20242B");
         SetBrushColor(res, "TextSecondaryBrush", p.TextSecondary);
         SetBrushColor(res, "TileBadgeBlueBrush", p.TileBlue);
         SetBrushColor(res, "TileBadgeIndigoBrush", p.TileIndigo);
@@ -964,15 +978,8 @@ public static class ThemeService
         SetBrushColor(res, "ButtonHoverBackgroundBrush", p.ButtonHoverBackground);
         SetBrushColor(res, "ButtonForegroundBrush", p.ButtonForeground);
 
-        // 社区资源详情页顶部标题条：之前一直硬用 AccentBrush 满铺 + 白字，深色模式下没问题
-        // （背景本来就暗，鲜艳强调色做标题条反而醒目），但浅色/白色模式下就是一整条扎眼的纯蓝，
-        // 跟页面其它柔和的浅色卡片格格不入（"太突兀"）。这里不新增色相，直接复用每个色系已有的
-        // ButtonBackground/ButtonForeground 这一对"柔和强调色块+可读文字"配色：浅色模式下背景
-        // 换成该更淡的色块、文字换成深色可读文字；深色模式下保留原来 AccentBrush 满铺 + 白字，
-        // 观感不变。
-        SetBrushColor(res, "SoftHeaderBrush", isDark ? p.Accent : p.ButtonBackground);
-        SetBrushColor(res, "SoftHeaderForegroundBrush", isDark ? "#FFFFFF" : p.ButtonForeground);
-
+        // Foreground/surface pairs (including headers) are resolved together before opacity is applied.
+        RefreshReadableResources();
         ReapplyPanelAlpha();
         ReapplyTextAlpha();
 
@@ -989,18 +996,7 @@ public static class ThemeService
 
     private static void ReapplyTextAlpha()
     {
-        var res = Application.Current?.Resources;
-        if (res == null) return;
-        var alpha = (byte)Math.Round(_textOpacityPercent / 100.0 * 255.0);
-        foreach (var key in new[]
-                 {
-                     "TextPrimaryBrush", "TextSecondaryBrush", "ButtonForegroundBrush",
-                     "SoftHeaderForegroundBrush", "SuccessTextBrush", "WarningTextBrush", "DangerBrush"
-                 })
-        {
-            if (res[key] is SolidColorBrush brush)
-                SetBrushColorRgba(res, key, brush.Color, alpha);
-        }
+        ApplyReadableTextAlpha();
     }
 
     /// <summary>
@@ -1014,6 +1010,7 @@ public static class ThemeService
         _transparencyEnabled = enabled;
         _transparencyPercent = Math.Clamp(percent, 20, 100);
         ReapplyPanelAlpha();
+        ReapplyTextAlpha();
         RefreshOpenWindows();
 
         CustomBackgroundRefreshRequested?.Invoke();
@@ -1021,10 +1018,7 @@ public static class ThemeService
 
     public static event Action? CustomBackgroundRefreshRequested;
 
-    /// <summary>通知主题系统主窗口底层是否有用户背景图。背景图存在时把大面积面板的
-    /// 最大不透明度限制在 78%，保证图片确实能从主题卡片/侧栏下面透出来；如果用户本来把
-    /// “面板透明度”调得更低，则尊重用户更透明的值。清除背景图时立即恢复原来的透明度设置。
-    /// </summary>
+    /// <summary>壁纸提供默认面板透明度。显式启用的面板透明度设置优先。</summary>
     public static void SetCustomBackgroundActive(bool active, int maxPanelOpacityPercent = 78)
     {
         maxPanelOpacityPercent = Math.Clamp(maxPanelOpacityPercent, 55, 90);
@@ -1032,6 +1026,7 @@ public static class ThemeService
         _customBackgroundActive = active;
         _customBackgroundMaxPanelOpacityPercent = maxPanelOpacityPercent;
         ReapplyPanelAlpha();
+        ReapplyTextAlpha();
         RefreshOpenWindows();
     }
 
@@ -1060,7 +1055,8 @@ public static class ThemeService
     public static void ApplyGlobalWindowTransparency(bool enabled, int percent)
     {
         CurrentGlobalTransparencyEnabled = enabled;
-        CurrentGlobalOpacityPercent = Math.Clamp(percent, 50, 100);
+        _requestedGlobalOpacityPercent = Math.Clamp(percent, 50, 100);
+        CurrentGlobalOpacityPercent = ResolveReadableWindowOpacity(_requestedGlobalOpacityPercent);
 
         if (Application.Current == null) return;
         foreach (Window window in Application.Current.Windows)
@@ -1326,6 +1322,12 @@ public static class ThemeService
                 window.Dispatcher.BeginInvoke(new Action(() => ApplyGlobalOpacityToWindow(window)));
             return;
         }
+        if (window is Views.MainWindow && window.AllowsTransparency)
+        {
+            // Per-pixel titlebar windows keep their WPF-owned layered surface.
+            window.Opacity = CurrentGlobalTransparencyEnabled ? CurrentGlobalOpacityPercent / 100d : 1;
+            return;
+        }
         if (WindowTreatmentPolicy.IsExempt(window)) return;
         var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero)
@@ -1374,29 +1376,7 @@ public static class ThemeService
     /// </summary>
     private static void ReapplyPanelAlpha()
     {
-        // Custom 主题以 White 的中性面板为底，但按钮背景继续由用户颜色派生。
-        // 其它主题则直接使用各自 Palette。
-        var paletteHue = _currentHue == SkinCustom ? SkinWhite : _currentHue;
-        if (!Palettes.TryGetValue((paletteHue, CurrentIsDarkMode), out var p))
-        {
-            p = Palettes[(SkinWhite, CurrentIsDarkMode)];
-        }
-
-        var res = Application.Current.Resources;
-        var effectivePercent = _transparencyEnabled ? _transparencyPercent : 100;
-        if (_customBackgroundActive)
-            effectivePercent = Math.Min(effectivePercent, _customBackgroundMaxPanelOpacityPercent);
-        var alpha = (byte)Math.Round(effectivePercent / 100.0 * 255.0);
-
-        var buttonBackground = p.ButtonBackground;
-        if (_currentHue == SkinCustom)
-        {
-            buttonBackground = ToHex(CustomButtonColors(_currentCustomAccent, CurrentIsDarkMode).Background);
-        }
-
-        SetBrushColorWithAlpha(res, "PanelBrush", p.Panel, alpha);
-        SetBrushColorWithAlpha(res, "SideBrush", p.Side, alpha);
-        SetBrushColorWithAlpha(res, "ButtonBackgroundBrush", buttonBackground, alpha);
+        ApplyReadableSurfaceAlpha();
     }
 
     private static bool _popupUseCustom;
@@ -1434,6 +1414,7 @@ public static class ThemeService
         ApplyPopupAppearance(_popupUseCustom, _popupOpacityPercent, _popupFrostPercent, _popupTextOpacityPercent);
         ApplyDrawerAppearance(_drawerUseCustom, _drawerOpacityPercent, _drawerFrostPercent, _drawerTextOpacityPercent);
 
+        CurrentGlobalOpacityPercent=ResolveReadableWindowOpacity(_requestedGlobalOpacityPercent);
         foreach (Window window in Application.Current.Windows)
         {
             // 触屏悬浮层不参与主题刷新：它用的是一套跟主题无关的固定半透明外观，
@@ -1443,6 +1424,7 @@ public static class ThemeService
             RefreshVisualTree(window);
 
             WindowChromeService.ApplyTitleBarTheme(window, CurrentIsDarkMode);
+            ApplyGlobalOpacityToWindow(window);
             // 主题画刷变更时同步 HwndTarget 底色，避免关闭 DWM 材质后保留上一个主题的底板。
             Win11EffectsService.Apply(window, Win11EffectsService.CurrentEnabled);
 
@@ -1456,6 +1438,7 @@ public static class ThemeService
         }
 
         try { AppearanceChanged?.Invoke(); } catch { /* 订阅方异常不影响主题刷新 */ }
+        RefreshReadableGlobalOpacity();
     }
 
     public static void RefreshOpenWindowsPublic() => RefreshOpenWindows();
@@ -1488,10 +1471,14 @@ public static class ThemeService
         byte textAlpha = useCustom ? PercentToAlpha(textOpacityPercent, 85, 100) : (byte)255;
         double blurRadius = useCustom ? Math.Clamp(frostPercent, 0, 100) / 100.0 * 28.0 : 0.0;
 
+        (bgAlpha,textAlpha)=ReadableOverlayAlphas(panelColor,textColor,bgAlpha,textAlpha);
         SetBrushColorRgba(res, "PopupPanelBrush", panelColor, bgAlpha);
         SetBrushColorRgba(res, "PopupTextPrimaryBrush", textColor, textAlpha);
         SetBlurRadius(res, "PopupBlurEffect", blurRadius);
+        SurfaceAppearance.NotifyChanged();
     }
+
+    internal static bool PopupCustomEnabled => _popupUseCustom;
 
     public static void ApplyDrawerAppearance(bool useCustom, int opacityPercent, int frostPercent, int textOpacityPercent)
     {
@@ -1503,6 +1490,7 @@ public static class ThemeService
         byte textAlpha = useCustom ? PercentToAlpha(textOpacityPercent, 85, 100) : (byte)255;
         double blurRadius = useCustom ? Math.Clamp(frostPercent, 0, 100) / 100.0 * 28.0 : 0.0;
 
+        (bgAlpha,textAlpha)=ReadableOverlayAlphas(sideColor,textColor,bgAlpha,textAlpha);
         SetBrushColorRgba(res, "DrawerBackgroundBrush", sideColor, bgAlpha);
         SetBrushColorRgba(res, "DrawerTextPrimaryBrush", textColor, textAlpha);
         SetBlurRadius(res, "DrawerBlurEffect", blurRadius);
@@ -1595,53 +1583,53 @@ public static class ThemeService
     /// <summary>用于设置页"色系"下拉框的中文显示名，UI 展示用，不参与持久化。</summary>
     public static string GetDisplayName(string skin) => skin switch
     {
-        SkinWhite => "白色（默认）",
-        SkinBlue => "蓝色",
-        SkinYellow => "黄色",
-        SkinPurple => "紫色",
-        SkinPink => "粉色",
-        SkinCustom => "自定义…",
-        SkinSilver => "银色",
-        SkinGold => "金色",
-        SkinEmerald => "绿宝石绿",
-        SkinNether => "下界红",
-        SkinEndStone => "末地石",
-        SkinWarmYellow => "暖黄色",
-        SkinOrange => "亮橙色",
-        SkinObsidian => "曜石黑（磨砂）",
-        SkinFrostglass => "雾灰蓝（磨砂）",
-        SkinChampagneFrost => "香槟灰（磨砂）",
-        SkinPearl => "珍珠白（高级）",
-        SkinAlabaster => "云杉白（高级）",
-        SkinGlacier => "冰晶白（高级）",
-        SkinCopper => "氧化铜绿",
-        SkinDeepslate => "深板岩",
-        SkinAmethyst => "紫水晶",
-        SkinPrismarine => "海晶石",
-        SkinLava => "熔岩",
-        SkinLapis => "青金石",
-        SkinAquatic => "水（清澈通透）",
-        SkinSakura => "樱花",
-        SkinForest => "森林",
-        SkinSeaSalt => "海盐",
-        SkinCoffee => "咖啡",
-        SkinGrape => "葡萄",
-        SkinBerry => "莓果",
-        SkinDune => "沙丘",
-        SkinMidnight => "午夜",
-        SkinJade => "青玉",
-        SkinCoral => "珊瑚",
-        SkinOcean => "远海",
-        SkinLavender => "薰衣草",
-        SkinSlate => "石墨",
-        SkinSunflower => "向日葵",
-        SkinDark => "黑色",
-        SkinEggNote => "注意：此按钮以及以下的按钮均为彩蛋，均为白色系",
-        SkinEggDisco => "(彩蛋)雷霆动物集体蹦迪",
-        SkinEggWheelchair => "(彩蛋)轮椅老头鬼火漂移",
-        SkinEggDance => "(彩蛋)隔壁的正太靠扭腰吸引了很多**",
-        SkinEggCantWin => "(彩蛋)我们都扭不过他",
-        SkinEggBug => "(彩蛋)（正在被bug改疯）",
+        SkinWhite => Loc.T("Str_Theme_White", "白色（默认）"),
+        SkinBlue => Loc.T("Str_Legacy_b4f5d7e73e616e1b", "蓝色"),
+        SkinYellow => Loc.T("Str_Legacy_08c31042650968fe", "黄色"),
+        SkinPurple => Loc.T("Str_Legacy_3e39aa6ed2bed859", "紫色"),
+        SkinPink => Loc.T("Str_Legacy_a4ca0f6ef4ea951f", "粉色"),
+        SkinCustom => Loc.T("Str_Theme_Custom", "自定义…"),
+        SkinSilver => Loc.T("Str_Theme_Silver", "银色"),
+        SkinGold => Loc.T("Str_Legacy_ce66d2629d56cec6", "金色"),
+        SkinEmerald => Loc.T("Str_Theme_Emerald", "绿宝石绿"),
+        SkinNether => Loc.T("Str_Theme_Nether", "下界红"),
+        SkinEndStone => Loc.T("Str_Theme_EndStone", "末地石"),
+        SkinWarmYellow => Loc.T("Str_Theme_WarmYellow", "暖黄色"),
+        SkinOrange => Loc.T("Str_Theme_Orange", "亮橙色"),
+        SkinObsidian => Loc.T("Str_Theme_Obsidian", "曜石黑（磨砂）"),
+        SkinFrostglass => Loc.T("Str_Theme_Frostglass", "雾灰蓝（磨砂）"),
+        SkinChampagneFrost => Loc.T("Str_Theme_ChampagneFrost", "香槟灰（磨砂）"),
+        SkinPearl => Loc.T("Str_Theme_Pearl", "珍珠白（高级）"),
+        SkinAlabaster => Loc.T("Str_Theme_Alabaster", "云杉白（高级）"),
+        SkinGlacier => Loc.T("Str_Theme_Glacier", "冰晶白（高级）"),
+        SkinCopper => Loc.T("Str_Theme_Copper", "氧化铜绿"),
+        SkinDeepslate => Loc.T("Str_Theme_Deepslate", "深板岩"),
+        SkinAmethyst => Loc.T("Str_Theme_Amethyst", "紫水晶"),
+        SkinPrismarine => Loc.T("Str_Theme_Prismarine", "海晶石"),
+        SkinLava => Loc.T("Str_Theme_Lava", "熔岩"),
+        SkinLapis => Loc.T("Str_Theme_Lapis", "青金石"),
+        SkinAquatic => Loc.T("Str_Theme_Aquatic", "水（清澈通透）"),
+        SkinSakura => Loc.T("Str_Theme_Sakura", "樱花"),
+        SkinForest => Loc.T("Str_Theme_Forest", "森林"),
+        SkinSeaSalt => Loc.T("Str_Theme_SeaSalt", "海盐"),
+        SkinCoffee => Loc.T("Str_Theme_Coffee", "咖啡"),
+        SkinGrape => Loc.T("Str_Theme_Grape", "葡萄"),
+        SkinBerry => Loc.T("Str_Theme_Berry", "莓果"),
+        SkinDune => Loc.T("Str_Theme_Dune", "沙丘"),
+        SkinMidnight => Loc.T("Str_Theme_Midnight", "午夜"),
+        SkinJade => Loc.T("Str_Theme_Jade", "青玉"),
+        SkinCoral => Loc.T("Str_Theme_Coral", "珊瑚"),
+        SkinOcean => Loc.T("Str_Theme_Ocean", "远海"),
+        SkinLavender => Loc.T("Str_Theme_Lavender", "薰衣草"),
+        SkinSlate => Loc.T("Str_Legacy_804f66e1d8f4d6cc", "石墨"),
+        SkinSunflower => Loc.T("Str_Theme_Sunflower", "向日葵"),
+        SkinDark => Loc.T("Str_Legacy_4124a87eb58ea0d6", "黑色"),
+        SkinEggNote => Loc.T("Str_Theme_EggNote", "注意：此按钮以及以下的按钮均为彩蛋，均为白色系"),
+        SkinEggDisco => Loc.T("Str_Theme_EggDisco", "(彩蛋)雷霆动物集体蹦迪"),
+        SkinEggWheelchair => Loc.T("Str_Theme_EggWheelchair", "(彩蛋)轮椅老头鬼火漂移"),
+        SkinEggDance => Loc.T("Str_Theme_EggDance", "(彩蛋)隔壁的正太靠扭腰吸引了很多**"),
+        SkinEggCantWin => Loc.T("Str_Theme_EggCantWin", "(彩蛋)我们都扭不过他"),
+        SkinEggBug => Loc.T("Str_Theme_EggBug", "(彩蛋)（正在被bug改疯）"),
         _ => skin
     };
 }

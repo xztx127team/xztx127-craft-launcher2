@@ -20,8 +20,11 @@ public sealed class PluginLauncherService
     {
         protected readonly PluginContext Context;
         protected Reader(PluginContext context) { Context = context; }
-        protected async Task<T> Read<T>(string permission, Func<PluginHostBridge, CancellationToken, Task<T>> read, CancellationToken ct)
+        protected async Task<T> Read<T>(string permission, Func<PluginHostBridge, CancellationToken, Task<T>> read, CancellationToken ct, string remoteMethod, object? remoteArguments = null)
         {
+            Context.EnsureActive();
+            if (Context.Remote is { } remote)
+                return await remote.RequestAsync<T>(remoteMethod, remoteArguments, ct).ConfigureAwait(false);
             var host = Context.Host;
             Context.Permissions.Demand(permission);
             var revision = Interlocked.Read(ref Context.AuthorizationRevision);
@@ -47,37 +50,37 @@ public sealed class PluginLauncherService
     private sealed class AccountReader(PluginContext context) : Reader(context), IPluginAccounts
     {
         public Task<PluginListSnapshot<PluginAccount>> GetSnapshotAsync(CancellationToken ct = default) =>
-            Read(PluginPermissionNames.AccountsRead, (host, token) => host.GetAccountsAsync(token), ct);
+            Read(PluginPermissionNames.AccountsRead, (host, token) => host.GetAccountsAsync(token), ct, "accounts.list");
         public async Task<PluginAccount?> GetSelectedAsync(CancellationToken ct = default) =>
             (await GetSnapshotAsync(ct).ConfigureAwait(false)).Items.FirstOrDefault(a => a.IsSelected);
     }
     private sealed class InstanceReader(PluginContext context) : Reader(context), IPluginInstances
     {
         public Task<PluginListSnapshot<PluginInstance>> GetSnapshotAsync(PluginInstanceQuery? query = null, CancellationToken ct = default) =>
-            Read(PluginPermissionNames.InstancesRead, (host, token) => host.GetInstancesAsync(query ?? new(), token), ct);
+            Read(PluginPermissionNames.InstancesRead, (host, token) => host.GetInstancesAsync(query ?? new(), token), ct, "instances.list", new { query });
         public Task<PluginInstanceDetails?> GetDetailsAsync(string instanceId, CancellationToken ct = default) =>
-            Read(PluginPermissionNames.InstancesRead, (host, token) => host.GetInstanceDetailsAsync(instanceId, token), ct);
+            Read(PluginPermissionNames.InstancesRead, (host, token) => host.GetInstanceDetailsAsync(instanceId, token), ct, "instances.details", new { instanceId });
         public async Task<PluginInstance?> GetSelectedAsync(CancellationToken ct = default) =>
             (await GetSnapshotAsync(ct: ct).ConfigureAwait(false)).Items.FirstOrDefault(i => i.IsSelected);
     }
     private sealed class ModReader(PluginContext context) : Reader(context), IPluginMods
     {
         public Task<PluginListSnapshot<PluginMod>> GetSnapshotAsync(string instanceId, CancellationToken ct = default) =>
-            Read(PluginPermissionNames.ModsRead, (host, token) => host.GetModsAsync(instanceId, token), ct);
+            Read(PluginPermissionNames.ModsRead, (host, token) => host.GetModsAsync(instanceId, token), ct, "mods.list", new { instanceId });
     }
     private sealed class DownloadReader(PluginContext context) : Reader(context), IPluginDownloads
     {
         public Task<PluginListSnapshot<PluginDownload>> GetSnapshotAsync(CancellationToken ct = default) =>
-            Read(PluginPermissionNames.DownloadsRead, (host, token) => host.GetDownloadsAsync(token), ct);
+            Read(PluginPermissionNames.DownloadsRead, (host, token) => host.GetDownloadsAsync(token), ct, "downloads.list");
     }
     private sealed class SettingsReader(PluginContext context) : Reader(context), IPluginSettings
     {
         public Task<PluginSettingsSnapshot> GetSnapshotAsync(CancellationToken ct = default) =>
-            Read(PluginPermissionNames.SettingsRead, (host, token) => host.OnUiAsync(host.CopySettings, token), ct);
+            Read(PluginPermissionNames.SettingsRead, (host, token) => host.OnUiAsync(host.CopySettings, token), ct, "settings.snapshot");
     }
     private sealed class EnvironmentReader(PluginContext context) : Reader(context), IPluginEnvironment
     {
         public Task<PluginEnvironmentSnapshot> GetSnapshotAsync(CancellationToken ct = default) =>
-            Read(PluginPermissionNames.EnvironmentRead, (host, token) => host.OnUiAsync(host.CopyEnvironment, token), ct);
+            Read(PluginPermissionNames.EnvironmentRead, (host, token) => host.OnUiAsync(host.CopyEnvironment, token), ct, "environment.snapshot");
     }
 }

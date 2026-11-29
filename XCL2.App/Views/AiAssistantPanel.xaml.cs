@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -24,6 +24,7 @@ public partial class AiAssistantPanel : UserControl
     private AiChatSession _session = new();
     private readonly ObservableCollection<BubbleVm> _bubbles = new();
     private bool _sending;
+    private readonly SearchCompositionGate _inputComposition;
     private bool _overlayClosed;
     private readonly CancellationTokenSource _prewarmCancellation = new();
     private Task _prewarmTask = Task.CompletedTask;
@@ -38,23 +39,34 @@ public partial class AiAssistantPanel : UserControl
     private bool _confirmingWebSearch;
     private MainWindow? _owner;
     private readonly System.Windows.Threading.DispatcherTimer _waitTimer = new() { Interval = TimeSpan.FromSeconds(1) };
-    private DateTime _sendStartedUtc;
+
 
     public AiAssistantPanel()
     {
         InitializeComponent();
         RoundedWindowService.ClipContent(this);
+        MessagesItemsControl.ApplyTemplate();
+        MessagesScroll = (ScrollViewer)MessagesItemsControl.Template.FindName("PART_TranscriptScroll", MessagesItemsControl);
+        InitializeTranscriptScroll();
+        Unloaded += (_, _) => CloseToolSettings();
         MessagesItemsControl.ItemsSource = _bubbles;
         PendingAttachmentsItemsControl.ItemsSource = PendingAttachments;
+        _inputComposition = new SearchCompositionGate(InputTextBox, () => true, UpdateSendAvailability, UpdateSendAvailability);
+        InputTextBox.TextChanged += (_, _) => UpdateSendAvailability();
+        PendingAttachments.CollectionChanged += (_, _) => UpdateSendAvailability();
+        UpdateSendAvailability();
         _waitTimer.Tick += (_, _) => UpdateWaitHint();
     }
 
     private void UserControl_Loaded(object sender, RoutedEventArgs e)
     {
         _owner = Window.GetWindow(this) as MainWindow;
-        _owner?.UpdateAiFloatingButtonVisibility(false);
+        InitializeWorkspace();
+        if (!IsSideDrawerView) _owner?.UpdateAiFloatingButtonVisibility(false);
         RememberCurrentSession();
+        if (_sending && CurrentRun?.Cancellation.IsCancellationRequested == false) { _waitTimer.Start(); UpdateWaitHint(); }
         RefreshActivityVisibility();
+        FollowLatest();
 
         // 打开 AI 助手页面时预拉一次内置公共密钥并落盘缓存（已有缓存时内部会直接跳过），
         // 避免后续每次发消息都现拉一次。失败不影响页面正常打开，发消息时会自动兜底重拉。
@@ -65,7 +77,8 @@ public partial class AiAssistantPanel : UserControl
     private void UserControl_Unloaded(object sender, RoutedEventArgs e)
     {
 
-        _owner?.UpdateAiFloatingButtonVisibility(true);
+        _waitTimer.Stop();
+        if (!IsSideDrawerView) _owner?.UpdateAiFloatingButtonVisibility(true);
     }
 
     /// <summary>首次接入服务；优先恢复上次真正打开的会话，而不是简单取“最近修改的一条”。</summary>
@@ -90,7 +103,7 @@ public partial class AiAssistantPanel : UserControl
         // 页面被导航/创建时调用一次，不含设置保存后的 ApplyConfig 热更新）就在后台悄悄发
         // 一次预热请求，不等待、不展示、不影响页面其它初始化。fire-and-forget 用 _ = 忽略
         // 返回的 Task——WarmUpAsync 内部已经吞掉了所有异常，这里不需要再 catch 一次。
-        if (!SuppressPrewarm && _config.PrewarmSystemPromptOnOpen)
+        if (!SuppressPrewarm && !_config.EffectiveTokenSaverMode && _config.PrewarmSystemPromptOnOpen)
             _prewarmTask = _service.WarmUpAsync(_prewarmCancellation.Token);
     }
 
@@ -106,7 +119,7 @@ public partial class AiAssistantPanel : UserControl
         {
             ScrollToBottom();
             using var notice = AiAttentionService.Track(() => AiInteractionWindow,
-                () => IsLoaded && IsVisible, "AI 助手正在询问",
+                () => IsLoaded && IsVisible, XCL2.App.Services.Loc.T("Str_Legacy_920e59de30225069", "AI 助手正在询问"),
                 string.Join("\n", set.Questions.Select(q => q.Text)), () => ActivateAiInteraction(null));
             return await QuestionCard.AskAsync(set, ct);
         }
@@ -123,12 +136,27 @@ public partial class AiAssistantPanel : UserControl
         if (string.IsNullOrWhiteSpace(config.LastSessionId) && !string.IsNullOrWhiteSpace(_session.Id))
             config.LastSessionId = _session.Id;
 
+        var enteringOfflineMode = !_config.EffectivePseudoAiMode && config.EffectivePseudoAiMode;
+        // Attach applies config before a real session is restored. Do not manufacture a
+        // transition notice for the temporary placeholder session at initial attach.
+        if (_session.Messages.Count > 0)
+            QueueModeSwitchNotice(_config.WorkMode, config.WorkMode);
         _config = config;
+        if (enteringOfflineMode)
+        {
+            _uploadCts?.Cancel();
+            foreach (var activeRun in _runningSessions.Values.Where(item => !item.Completed).ToList())
+                activeRun.Cancellation.Cancel();
+        }
+        if (config.EffectiveTokenSaverMode && !_prewarmTask.IsCompleted) _prewarmCancellation.Cancel();
         if (CurrentRun is { } run) run.SetWorkMode(config.WorkMode);
         _sessionWorkModes[_session.Id] = AiWorkModePolicy.Normalize(config.WorkMode);
         NormalizeConfigModels();
         _service?.UpdateConfig(_config);
 
+        ComposerShortcutText.SetResourceReference(TextBlock.TextProperty, config.SendWithCtrlEnter ? "Str_AiSettings_CtrlEnter" : "Str_Legacy_15bbe5c7caa96d58");
+        InputTextBox.SetResourceReference(ToolTipProperty, config.SendWithCtrlEnter ? "Str_AiSettings_CtrlEnter" : "Str_Legacy_0fdf474aef160370");
+        SendButton.SetResourceReference(ToolTipProperty, config.SendWithCtrlEnter ? "Str_AiSettings_CtrlEnter" : "Str_Legacy_b450283191e61a04");
         WebSearchCheck.IsChecked = _config.EnableWebSearch;
         RefreshRoutingUi();
         RefreshModelCatalog();
@@ -136,6 +164,8 @@ public partial class AiAssistantPanel : UserControl
         RefreshWorkModeUi();
         UpdateRoutingText();
         UpdateConfigHint();
+        if (_config.EffectivePseudoAiMode) RouteStatusText.Text = AiOfflineAnswerPolicy.LocalModelName;
+        RefreshUploadState();
         UpdateTokenBadge();
         RefreshActivityVisibility();
         RefreshTaskSelection();
@@ -240,9 +270,9 @@ public partial class AiAssistantPanel : UserControl
         var expert = ModelDisplayName(_config.ExpertModelId);
         ResolvedModelText.Text = _config.RoutingMode switch
         {
-            AiRoutingMode.Normal => $"由设置决定：{normal}",
-            AiRoutingMode.Expert => $"由设置决定：{expert}",
-            _ => $"自动：普通 {normal} / 专家 {expert}"
+            AiRoutingMode.Normal => XCL2.App.Services.Loc.F("Str_Legacy_b4f7e752b33538ca", "由设置决定：{0}", (normal)),
+            AiRoutingMode.Expert => XCL2.App.Services.Loc.F("Str_Legacy_b4f7e752b33538ca", "由设置决定：{0}", (expert)),
+            _ => XCL2.App.Services.Loc.F("Str_Legacy_afdeb53e2b0f8f46", "自动：普通 {0} / 专家 {1}", (normal), (expert))
         };
     }
 
@@ -253,7 +283,7 @@ public partial class AiAssistantPanel : UserControl
         try { sessions = _service.ListSessions(); }
         catch (Exception ex)
         {
-            ToastService.ShowWarning("读取会话历史失败：" + ex.Message);
+            ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_ed461531bcacfb60", "读取会话历史失败：{0}", (ex.Message)));
             sessions = new List<AiChatSession>();
         }
         var items = sessions.Where(s => !_unsavedSessions.ContainsKey(s.Id)).Concat(_unsavedSessions.Values)
@@ -282,28 +312,42 @@ public partial class AiAssistantPanel : UserControl
             _bubbles.Add(run.Pending);
         }
         UpdateTokenBadge();
-        ScrollToBottom();
+        FollowLatest();
     }
 
     private void UpdateWaitHint()
     {
-        var elapsed = (int)(DateTime.UtcNow - _sendStartedUtc).TotalSeconds;
-        bool show = _sending && elapsed >= Math.Max(0, _config.LongWaitHintSeconds);
+        var elapsed = CurrentRun is { } active ? (long)active.Clock.Elapsed.TotalSeconds : 0;
+        CurrentRun?.Pending.ShowElapsed(elapsed);
+        if (CurrentRun is { } run)
+        {
+            var ms = run.Clock.ElapsedMilliseconds;
+            var shouldShow = AiRunSilenceHints.ShouldShow(ms - run.SilenceTracker.LastVisibleOutputMilliseconds,
+                _config.LongWaitHintSeconds, run.HasLiveRequest, run.WaitingForUser);
+            if (!shouldShow) { run.Pending.SetQuietRunHint(null); run.LastHintRotationMilliseconds = -1; }
+            else if (run.LastHintRotationMilliseconds < 0 || ms - run.LastHintRotationMilliseconds >= 10000)
+            {
+                run.Pending.SetQuietRunHint(run.SilenceHints.Next());
+                run.LastHintRotationMilliseconds = ms;
+            }
+        }
+        bool show = _sending && CurrentRun?.Cancellation.IsCancellationRequested == false && elapsed >= Math.Max(0, _config.LongWaitHintSeconds);
         LongWaitHintText.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (show)
         {
             string duration = $"{elapsed / 3600:00}:{elapsed / 60 % 60:00}:{elapsed % 60:00}";
-            LongWaitHintText.Text = $"本轮已运行 {duration} · {_config.LongWaitDescription}";
+            LongWaitHintText.Text = XCL2.App.Services.Loc.F("Str_Legacy_36b01f91ef0017f6", "本轮已运行 {0} · {1}", (duration), (_config.LongWaitDescription));
         }
     }
 
-    private void ScrollToBottom() => MessagesScroll.ScrollToEnd();
+
 
     private async void SendButton_Click(object sender, RoutedEventArgs e) => await SendCurrentInputAsync();
 
     private async void InputTextBox_KeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+        if (_inputComposition.IsComposing || e.Handled) return;
+        if (e.Key == Key.Enter && Keyboard.Modifiers == (_config.SendWithCtrlEnter ? ModifierKeys.Control : ModifierKeys.None) && !_sending && !e.IsRepeat)
         {
             e.Handled = true;
             await SendCurrentInputAsync();
@@ -315,7 +359,7 @@ public partial class AiAssistantPanel : UserControl
         // Resolve ownership at the moment of the click. Switching conversations or a
         // late background completion must never leave a shared cancellation alias.
         if (CurrentRun is not { Completed: false } run || run.Cancellation.IsCancellationRequested) return;
-        RouteStatusText.Text = run.RouteStatus = "正在停止生成…";
+        RouteStatusText.Text = run.RouteStatus = XCL2.App.Services.Loc.T("Str_Legacy_742ff8ce66e9e08c", "正在停止生成…");
         StopButton.IsEnabled = false;
         run.Cancellation.Cancel();
     }
@@ -397,18 +441,33 @@ public partial class AiAssistantPanel : UserControl
             WorkModeCombo.IsEnabled = !AnalysisOnly && !_newSessionDecisionPending;
             WebSearchCheck.IsEnabled = _config.WorkMode != AiWorkMode.Chat;
             UploadAttachmentButton.ToolTip = _config.WorkMode == AiWorkMode.Chat
-                ? "纯聊天支持图片；文字或日志请直接粘贴到消息中。"
-                : "支持图片和文件；ZIP 会安全解压到临时只读目录，上传不会授予命令权限。";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_9cd116d444aeab0c", "纯聊天支持图片；文字或日志请直接粘贴到消息中。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_a2e24ad848b27cf5", "支持图片和文件；ZIP 会安全解压到临时只读目录，上传不会授予命令权限。");
             WorkModeHintText.Text = _config.WorkMode == AiWorkMode.Chat
-                ? "纯聊天：仅用于交流；不使用工作目录或命令权限。需要分析日志时请明确提出，并开启日志分析设置。"
-                : AnalysisOnly ? "崩溃分析：只读调查并提供修复建议，不自动修改文件或运行命令。"
+                ? XCL2.App.Services.Loc.T("Str_Legacy_3e6114c618fec3ee", "纯聊天：仅用于交流；不使用工作目录或命令权限。需要分析日志时请明确提出，并开启日志分析设置。")
+                : AnalysisOnly ? XCL2.App.Services.Loc.T("Str_Legacy_5c1d074004cac919", "崩溃分析：只读调查并提供修复建议，不自动修改文件或运行命令。")
                 : _config.WorkMode == AiWorkMode.Plan
-                ? "Plan：只读调查与规划，不修改文件、不运行命令。切换 Build 或 Agent 后发送消息才开始执行。"
+                ? XCL2.App.Services.Loc.T("Str_Legacy_9fc6b67aa9ee56b5", "Plan：只读调查与规划，不修改文件、不运行命令。切换 Build 或 Agent 后发送消息才开始执行。")
                 : _config.WorkMode == AiWorkMode.Agent
-                ? "Agent：复杂任务建议保存 Plan，简单需求可直接处理；每个操作仍遵守 AI 设置中的命令权限。"
-                : "Build：按已有权限执行任务。已有计划可发送“按计划继续”开始执行。";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_eff4e31b684ced83", "Agent：复杂任务建议保存 Plan，简单需求可直接处理；每个操作仍遵守 AI 设置中的命令权限。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_91b07aabd2b09a8d", "Build：按已有权限执行任务。已有计划可发送“按计划继续”开始执行。");
         }
         finally { _suppressWorkModeSelection = false; }
+    }
+
+    /// <summary>Queue one system-role notification for the next user message in this session.</summary>
+    private void QueueModeSwitchNotice(AiWorkMode previous, AiWorkMode current)
+    {
+        if (_service == null || previous == current) return;
+        AiWorkModePolicy.RecordModeSwitch(_session, previous, current);
+        try { _service.SaveSession(_session); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException
+            or System.Text.Json.JsonException or ArgumentException)
+        {
+            // The pending switch still exists in memory. A later send may persist it;
+            // an unrelated disk error must never abort a mode selection in the UI.
+            ToastService.ShowWarning("会话模式切换提醒未能写入磁盘：" + ex.Message);
+        }
     }
 
     private void WorkModeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -417,6 +476,7 @@ public partial class AiAssistantPanel : UserControl
         if (WorkModeCombo.SelectedItem is not ComboBoxItem { Tag: string tag }
             || !Enum.TryParse<AiWorkMode>(tag, out var mode)) return;
 
+        QueueModeSwitchNotice(_config.WorkMode, mode);
         _config.WorkMode = mode;
         _sessionWorkModes[_session.Id] = mode;
         if (CurrentRun is { } run) run.SetWorkMode(mode);
@@ -454,7 +514,7 @@ public partial class AiAssistantPanel : UserControl
             level = AiReasoningLevel.Off;
             _config.ReasoningLevel = level;
             _config.EnableDeepThinking = false;
-            ToastService.ShowWarning("当前模型未确认支持极速模式，推理已切换为 off。自动路由时需普通、专家模型均支持极速。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_163812e97ebad1da", "当前模型未确认支持极速模式，推理已切换为 off。自动路由时需普通、专家模型均支持极速。"));
             PersistQuickConfig();
         }
         _suppressReasoningSelection = true;
@@ -490,13 +550,13 @@ public partial class AiAssistantPanel : UserControl
         if (FloatingQuickConfigSaved != null)
         {
             try { FloatingQuickConfigSaved(_config); }
-            catch (Exception ex) { ToastService.ShowWarning("保存悬浮聊天设置失败：" + ex.Message); }
+            catch (Exception ex) { ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_bfbb793b3659f1b6", "保存悬浮聊天设置失败：{0}", (ex.Message))); }
             return;
         }
         if (_owner == null) return;
         _owner.AiAssistantConfig = _config;
         try { _owner.PersistAiAssistantConfig(); }
-        catch (Exception ex) { ToastService.ShowWarning("保存 AI 设置失败：" + ex.Message); }
+        catch (Exception ex) { ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_04c4efe2cb751055", "保存 AI 设置失败：{0}", (ex.Message))); }
     }
 
     private void UpdateRoutingText()
@@ -508,20 +568,20 @@ public partial class AiAssistantPanel : UserControl
         switch (_config.RoutingMode)
         {
             case AiRoutingMode.Normal:
-                RouteStatusText.Text = $"普通模式 · {normal}";
-                RoutingHintText.Text = "固定使用设置中的普通模型；聊天页不能临时改模型。";
+                RouteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_93b854b0347302fa", "普通模式 · {0}", (normal));
+                RoutingHintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_4fd25239337ac115", "固定使用设置中的普通模型；聊天页不能临时改模型。");
                 break;
             case AiRoutingMode.Expert:
-                RouteStatusText.Text = $"专家模式 · {expert}";
-                RoutingHintText.Text = "固定使用设置中的专家模型；日志、崩溃、注入等分析建议使用此模式。";
+                RouteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_737c8bd778262e5c", "专家模式 · {0}", (expert));
+                RoutingHintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_3a083667cb4c1c2b", "固定使用设置中的专家模型；日志、崩溃、注入等分析建议使用此模式。");
                 break;
             case AiRoutingMode.SpecificModel:
-                RouteStatusText.Text = $"指定模型 · {selected}";
-                RoutingHintText.Text = "仅此模式可以在上方直接选择实际模型。";
+                RouteStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_920fe16949dfa6a4", "指定模型 · {0}", (selected));
+                RoutingHintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_1a7173b89e4a50c6", "仅此模式可以在上方直接选择实际模型。");
                 break;
             default:
-                RouteStatusText.Text = "自动路由 · 准备就绪";
-                RoutingHintText.Text = $"自动按问题切换：普通 → {normal}；专家 → {expert}。两个模型都在 AI 设置中配置。";
+                RouteStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_8d3fd09726751d28", "自动路由 · 准备就绪");
+                RoutingHintText.Text = XCL2.App.Services.Loc.F("Str_Legacy_8d813b7f4d54ce17", "自动按问题切换：普通 → {0}；专家 → {1}。两个模型都在 AI 设置中配置。", (normal), (expert));
                 break;
         }
         UpdateModelSelectionState();
@@ -553,7 +613,7 @@ public partial class AiAssistantPanel : UserControl
 
     private void UpdateConfigHint()
     {
-        NoKeyHint.Visibility = AiModelIds.GetCatalog(_config).Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoKeyHint.Visibility = !_config.EffectivePseudoAiMode && AiModelIds.GetCatalog(_config).Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async Task SendCurrentInputAsync(bool isCrashLogContext = false)
@@ -566,19 +626,22 @@ public partial class AiAssistantPanel : UserControl
         isCrashLogContext |= RequireCrashLogPermission;
         if (isCrashLogContext && !_config.AllowCrashLogReading)
         {
-            RouteStatusText.Text = "崩溃日志已带入 · 请先在 AI 设置中允许发送日志，再点击发送";
+            RouteStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_c9e9f3f196fad863", "崩溃日志已带入 · 请先在 AI 设置中允许发送日志，再点击发送");
             return; // 保留输入，不在权限关闭时发送、清空或丢弃本次日志。
         }
 
+        bool localAnswerAvailable = _config.EffectivePseudoAiMode ||
+            (_config.EffectiveTokenSaverMode && !isCrashLogContext && PendingAttachments.Count == 0 && AiQuickAnswers.TryAnswer(text) != null);
+
         // Credentials belong to each source; an empty legacy ApiKey cannot block another
         // configured endpoint or the built-in source in mixed mode.
-        if (AiModelIds.GetCatalog(_config).Count == 0)
+        if (!localAnswerAvailable && AiModelIds.GetCatalog(_config).Count == 0)
         {
             NoKeyHint.Visibility = Visibility.Visible;
             return;
         }
 
-        if (AnalysisOnly && _service.GetConfigurationIssue(text, isCrashLogContext) is string configurationIssue)
+        if (!_config.EffectivePseudoAiMode && AnalysisOnly && _service.GetConfigurationIssue(text, isCrashLogContext) is string configurationIssue)
         {
             RouteStatusText.Text = configurationIssue;
             return; // 初次配置未完成时日志仍留在输入框，设置完成后可以直接发送。
@@ -596,21 +659,26 @@ public partial class AiAssistantPanel : UserControl
             _ => null
         };
         var knownIssue = AiModelIds.GetKnownIssueNotice(AiModelIds.FindInCatalog(_config, activeModelId)?.Id ?? activeModelId);
-        if (!string.IsNullOrWhiteSpace(knownIssue))
+        if (!localAnswerAvailable && !string.IsNullOrWhiteSpace(knownIssue))
         {
             var displayName = ModelDisplayName(activeModelId);
             var proceed = MessageBoxDialog.ShowConfirm(
-                $"当前选择的模型“{displayName}”目前已知有问题：\n\n{knownIssue}\n\n大概率会请求失败，仍要继续发送吗？建议先去 AI 设置换一个模型。",
-                "模型暂不可用");
+                XCL2.App.Services.Loc.F("Str_Legacy_7234ad58dd683d53", "当前选择的模型“{0}”目前已知有问题：\n\n{1}\n\n大概率会请求失败，仍要继续发送吗？建议先去 AI 设置换一个模型。", (displayName), (knownIssue)),
+                XCL2.App.Services.Loc.T("Str_Legacy_6fc3ed6490b1cd77", "模型暂不可用"));
             if (!proceed) return;
         }
 
+        if (_config.EffectivePseudoAiMode && PendingAttachments.Count > 0)
+        {
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_bee5f956b03f50ae", "伪 AI 不读取附件，请移除附件或关闭伪 AI 后再发送。"));
+            return;
+        }
         List<AiAttachment> attachments;
         try { attachments = AiAttachmentService.ValidateForMessage(PendingAttachments); }
         catch (Exception ex) { ToastService.ShowWarning(ex.Message); return; }
         if (_config.WorkMode == AiWorkMode.Chat && attachments.Any(a => a.Kind != AiAttachmentKind.Image))
         {
-            ToastService.ShowWarning("纯聊天模式支持图片和直接粘贴的文字。请移除文件附件后发送；需要讨论的日志或文件文字可直接粘贴。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_305d08099dd52407", "纯聊天模式支持图片和直接粘贴的文字。请移除文件附件后发送；需要讨论的日志或文件文字可直接粘贴。"));
             return;
         }
         ClearInputAndResetUndo();
@@ -626,8 +694,9 @@ public partial class AiAssistantPanel : UserControl
     private void ClearInputAndResetUndo()
     {
         InputTextBox.Text = "";
+        var undoLimit = InputTextBox.UndoLimit;
         InputTextBox.UndoLimit = 0;
-        InputTextBox.UndoLimit = int.MaxValue;
+        InputTextBox.UndoLimit = undoLimit;
     }
 
     private async Task GenerateAsync(string text, bool isCrashLogContext, IReadOnlyList<AiAttachment>? attachments = null)
@@ -636,7 +705,7 @@ public partial class AiAssistantPanel : UserControl
         isCrashLogContext |= RequireCrashLogPermission;
         if (isCrashLogContext && !_config.AllowCrashLogReading)
         {
-            RouteStatusText.Text = "请先在 AI 设置中允许发送日志，再继续分析";
+            RouteStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_835830ef753c3aff", "请先在 AI 设置中允许发送日志，再继续分析");
             return;
         }
 
@@ -645,7 +714,9 @@ public partial class AiAssistantPanel : UserControl
         _parameterFailures.Remove(session.Id);
         ShowParameterFailure();
         var previousAssistant = session.Messages.LastOrDefault(message => message.Role == AiMessageRole.Assistant);
-        _bubbles.Add(BubbleVm.UserBubble(text, attachments));
+        var previousUser = session.Messages.LastOrDefault(message => message.Role == AiMessageRole.User);
+        var outgoing = BubbleVm.UserBubble(text, attachments);
+        _bubbles.Add(outgoing);
         var pending = BubbleVm.AssistantBubble("", null);
         pending.IsGenerating = true;
         pending.RefreshActivities(_config);
@@ -656,16 +727,44 @@ public partial class AiAssistantPanel : UserControl
         var run = new SessionRun(session, pending, sendCts, AnalysisOnly ? AiWorkMode.Plan : _config.WorkMode);
         _runningSessions.Add(session.Id, run);
         var sendToken = sendCts.Token;
+        using var stopClock = sendToken.Register(() =>
+        {
+            run.Clock.Stop();
+            void StopIndicator()
+            {
+                run.Pending.IsGenerating = false;
+                run.Pending.SetQuietRunHint(null);
+                if (IsCurrentRun(run))
+                {
+                    _waitTimer.Stop();
+                    LongWaitHintText.Visibility = Visibility.Collapsed;
+                }
+            }
+            if (Dispatcher.CheckAccess()) StopIndicator();
+            else _ = Dispatcher.BeginInvoke(new Action(StopIndicator));
+        });
         SetSendingState(true);
         RouteStatusText.Text = run.RouteStatus;
         RefreshHistory();
         // Progress 在 UI 上下文接收快照；生成结束后排队到达的旧通知不能污染下一轮回复。
+        using var textProgress = new ReplyTextProgress(Dispatcher, value =>
+        {
+            if (!run.Completed && !sendToken.IsCancellationRequested)
+            {
+                pending.DisplayContent = value;
+                run.ObserveVisibleAnswer(value);
+            }
+        });
         var progress = new Progress<AiAssistantActivity>(activity =>
         {
             if (run.Completed || sendToken.IsCancellationRequested) return;
             // 离开页面仍允许请求完成，但不再触发隐藏页面的布局；返回时统一刷新快照。
+            textProgress.Flush();
+            run.ObserveActivity(activity);
             pending.UpdateActivity(activity, _config, refresh: IsLoaded && IsCurrentRun(run));
-            if (activity.Status == AiActivityStatus.Completed && IsCurrentRun(run)) RefreshTaskUi();
+            if (activity.Status == AiActivityStatus.Completed && IsCurrentRun(run)
+                && activity.Kind is AiActivityKind.FileEdit or AiActivityKind.CodeChange or AiActivityKind.Command or AiActivityKind.SubAgent)
+                RefreshTaskUi();
         });
 
         try
@@ -679,11 +778,7 @@ public partial class AiAssistantPanel : UserControl
                 webSearch: WebSearchCheck.IsChecked == true,
                 ct: sendToken,
                 progress: progress,
-                textProgress: new Progress<string>(value =>
-                {
-                    if (run.Completed || sendToken.IsCancellationRequested) return;
-                    pending.DisplayContent = value;
-                }),
+                textProgress: textProgress,
                 usageProgress: new Progress<AiRequestUsage>(_ =>
                 {
                     if (!run.Completed && IsCurrentRun(run)) UpdateTokenBadge();
@@ -692,6 +787,7 @@ public partial class AiAssistantPanel : UserControl
                 askQuestionAsync: (set, token) => ShowSessionQuestionAsync(run, set, token),
                 attachments: attachments,
                 currentWorkMode: () => run.EffectiveWorkMode);
+            run.RequestTask = replyTask;
             // BeginTask runs synchronously before the first model request; expose the new task
             // while it is running instead of waiting for the first completed activity/reply.
             if (IsCurrentRun(run)) RefreshTaskUi();
@@ -704,8 +800,8 @@ public partial class AiAssistantPanel : UserControl
         }
         catch (OperationCanceledException)
         {
-            run.RouteStatus = "生成已停止";
-            run.FailureText = "已停止生成。";
+            run.RouteStatus = XCL2.App.Services.Loc.T("Str_Legacy_f607b3ff422cc0a9", "生成已停止");
+            run.FailureText = XCL2.App.Services.Loc.T("Str_Legacy_cb267633350c7576", "已停止生成。");
             SaveEarlyRunFailure(service, run, previousAssistant);
             if (!IsCurrentRun(run)) return;
             RememberCurrentSession();
@@ -714,19 +810,22 @@ public partial class AiAssistantPanel : UserControl
         {
             if (ex is AiParameterAdaptationException adaptation) _parameterFailures[session.Id] = adaptation;
             var friendly = FriendlyAiError(ex.Message);
-            run.FailureText = "出错了：" + friendly;
+            run.FailureText = XCL2.App.Services.Loc.F("Str_Legacy_f84a3ceb2c39471c", "出错了：{0}", (friendly));
             run.RouteStatus = ex.Message.Contains("模型 ID", StringComparison.OrdinalIgnoreCase)
-                ? "模型配置错误 · 请检查 model ID"
-                : "请求失败";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_1fdabb1af330c866", "模型配置错误 · 请检查 model ID")
+                : XCL2.App.Services.Loc.T("Str_Legacy_b3c2e36d7247472d", "请求失败");
             SaveEarlyRunFailure(service, run, previousAssistant);
             if (IsCurrentRun(run)) RememberCurrentSession();
         }
         finally
         {
+            textProgress.Flush();
+            run.Clock.Stop();
             run.Completed = true;
             if (IsCurrentRun(run)) ShowParameterFailure();
             _runningSessions.Remove(session.Id);
             pending.IsGenerating = false;
+            pending.SetQuietRunHint(null);
             run.Completion.TrySetResult(true);
             sendCts.Dispose();
             if (ReferenceEquals(session, _session))
@@ -738,16 +837,26 @@ public partial class AiAssistantPanel : UserControl
                 if (ReferenceEquals(session, _session))
                 {
                     SetSendingState(false);
-                    RebuildBubbles();
-                    if (run.FailureText != null) AddFailureBubbleIfMissing(pending, run.FailureText, previousAssistant);
+                    var finalMessage = session.Messages.LastOrDefault();
+                    if (finalMessage?.Role == AiMessageRole.Assistant && !ReferenceEquals(finalMessage, previousAssistant))
+                        pending.Finish(finalMessage, _config);
+                    else if (run.FailureText != null)
+                        pending.DisplayContent = run.FailureText;
+                    int replyIndex = _bubbles.IndexOf(pending);
+                    var userMessage = session.Messages.LastOrDefault(message => message.Role == AiMessageRole.User);
+                    if (replyIndex > 0 && ReferenceEquals(_bubbles[replyIndex - 1], outgoing))
+                    {
+                        if (userMessage != null && !ReferenceEquals(userMessage, previousUser)) outgoing.OriginalMessage = userMessage;
+                        else _bubbles.RemoveAt(replyIndex - 1);
+                    }
                     RouteStatusText.Text = run.RouteStatus;
                     UpdateTokenBadge();
-                    ScrollToBottom();
+                    FollowLatest();
                 }
                 RefreshHistory();
                 RefreshTaskUi();
             }
-            catch (Exception ex) { ToastService.ShowWarning("刷新会话界面失败：" + ex.Message); }
+            catch (Exception ex) { ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_82cf3cff886bac75", "刷新会话界面失败：{0}", (ex.Message))); }
         }
     }
 
@@ -756,26 +865,16 @@ public partial class AiAssistantPanel : UserControl
         foreach (var bubble in _bubbles) bubble.RefreshActivities(_config);
     }
 
-    private void AddFailureBubbleIfMissing(BubbleVm pending, string text, AiChatMessage? previousAssistant)
-    {
-        // 服务会保存带执行记录的中止/错误回复。只为尚未建立该回复的早期失败补显示，避免重复。
-        var last = _session.Messages.LastOrDefault();
-        if (last?.Role == AiMessageRole.Assistant && !ReferenceEquals(last, previousAssistant)) return;
-        pending.DisplayContent = text;
-        pending.RefreshActivities(_config);
-        _bubbles.Add(pending);
-    }
-
     private void SetSendingState(bool sending)
     {
         _sending = sending;
         RefreshTaskUi();
-        if (sending) { _sendStartedUtc = CurrentRun?.StartedUtc ?? DateTime.UtcNow; _waitTimer.Start(); }
+        if (sending && IsLoaded && CurrentRun?.Cancellation.IsCancellationRequested == false) _waitTimer.Start();
         else _waitTimer.Stop();
         UpdateWaitHint();
-        SendButton.IsEnabled = !sending && !_newSessionDecisionPending;
+        SendButton.Visibility = sending ? Visibility.Collapsed : Visibility.Visible;
         StopButton.Visibility = sending ? Visibility.Visible : Visibility.Collapsed;
-        StopButton.IsEnabled = sending;
+        StopButton.IsEnabled = sending && CurrentRun?.Cancellation.IsCancellationRequested == false;
         RoutingModeCombo.IsEnabled = !sending;
         ReasoningLevelCombo.IsEnabled = !sending;
         WorkModeCombo.IsEnabled = !AnalysisOnly && !_newSessionDecisionPending;
@@ -789,14 +888,15 @@ public partial class AiAssistantPanel : UserControl
 
     private string BuildReplyRouteStatus(AiChatMessage reply)
     {
-        var model = reply.ModelDisplayName ?? reply.ModelUsed ?? "未知模型";
+        if (reply.ModelDisplayName == AiOfflineAnswerPolicy.LocalModelName) return AiOfflineAnswerPolicy.LocalModelName;
+        var model = reply.ModelDisplayName ?? reply.ModelUsed ?? XCL2.App.Services.Loc.T("Str_Legacy_2f6c971428fdf7d0", "未知模型");
         var route = reply.RouteUsed switch
         {
-            AiRoutingMode.Expert => "专家",
-            AiRoutingMode.SpecificModel => "指定模型",
-            _ => "普通"
+            AiRoutingMode.Expert => XCL2.App.Services.Loc.T("Str_Legacy_ba113be4f65ced55", "专家"),
+            AiRoutingMode.SpecificModel => XCL2.App.Services.Loc.T("Str_Legacy_cc7ac15e94faf88c", "指定模型"),
+            _ => XCL2.App.Services.Loc.T("Str_Ui_Normal", "普通")
         };
-        return reply.WasAutoRouted ? $"自动 → {route} · {model}" : $"{route} · {model}";
+        return reply.WasAutoRouted ? XCL2.App.Services.Loc.F("Str_Legacy_a2df2b05a4ee27ec", "自动 → {0} · {1}", (route), (model)) : $"{route} · {model}";
     }
 
     private static string FriendlyAiError(string errorMsg)
@@ -808,13 +908,14 @@ public partial class AiAssistantPanel : UserControl
             errorMsg.Contains("违规", StringComparison.OrdinalIgnoreCase) ||
             errorMsg.Contains("被拦截", StringComparison.OrdinalIgnoreCase) ||
             errorMsg.Contains("封禁", StringComparison.OrdinalIgnoreCase))
-            return "可能是发送内容被提供商的安全策略拦截。";
+            return XCL2.App.Services.Loc.T("Str_Legacy_2b31eba4b5d4699d", "可能是发送内容被提供商的安全策略拦截。");
         return errorMsg;
     }
 
     private async void NewChatButton_Click(object sender, RoutedEventArgs e)
     {
         if (_service == null || _newSessionDecisionPending) return;
+        CloseWorkspacePanel();
 
         if (CurrentRun is { } run)
         {
@@ -825,12 +926,12 @@ public partial class AiAssistantPanel : UserControl
             try
             {
                 var choice = MessageBoxDialog.ShowThreeChoice(
-                    "当前会话仍在运行。新建会话时，可以保留当前会话在后台继续，也可以先停止它。\n\n后台会话保留自己的工作模式、提问和停止操作；切换新会话不会停止它。",
-                    "新建会话", "返回当前会话", "停止后新建", "保留后台并新建");
+                    XCL2.App.Services.Loc.T("Str_Legacy_8581b59a8ea910e5", "当前会话仍在运行。新建会话时，可以保留当前会话在后台继续，也可以先停止它。\n\n后台会话保留自己的工作模式、提问和停止操作；切换新会话不会停止它。"),
+                    XCL2.App.Services.Loc.T("Str_Legacy_269856e3fbb2f019", "新建会话"), XCL2.App.Services.Loc.T("Str_Legacy_930e44113d5a9a4d", "返回当前会话"), XCL2.App.Services.Loc.T("Str_Legacy_4e935aff7d7bd7f2", "停止后新建"), XCL2.App.Services.Loc.T("Str_Legacy_95352c437ed2eccb", "保留后台并新建"));
                 if (choice == XclMessageResult.Cancel) return;
                 if (choice == XclMessageResult.No && !run.Completed)
                 {
-                    RouteStatusText.Text = "正在停止当前规划…";
+                    RouteStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_65e25a43c99024e0", "正在停止当前规划…");
                     StopButton.IsEnabled = false;
                     run.Cancellation.Cancel();
                     await run.Completion.Task;
@@ -849,7 +950,7 @@ public partial class AiAssistantPanel : UserControl
         // 再点"新对话"没有意义，只会在历史列表里堆出一堆空会话——直接提示并返回。
         if (IsCurrentSessionEmpty())
         {
-            ToastService.ShowInfo("已经处在新会话当中了");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_55143f0b1dd86f7d", "已经处在新会话当中了"));
             InputTextBox.Focus();
             return;
         }
@@ -868,6 +969,7 @@ public partial class AiAssistantPanel : UserControl
         if (HistoryListBox.SelectedItem is not AiSessionListItemVm item) return;
         if (item.Session.Id == _session.Id) return;
 
+        CloseWorkspacePanel();
         SwitchToSession(_service.LoadSession(item.Session.Id) ?? item.Session);
     }
 
@@ -876,10 +978,10 @@ public partial class AiAssistantPanel : UserControl
         if (_service == null || sender is not Button { Tag: AiChatSession target }) return;
         if (_runningSessions.ContainsKey(target.Id))
         {
-            ToastService.ShowInfo("此会话正在运行，请先停止后再重命名。");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_f6198dedec718b7f", "此会话正在运行，请先停止后再重命名。"));
             return;
         }
-        var dialog = new RenameInstanceDialog(target.Title, _ => false, "重命名对话");
+        var dialog = new RenameInstanceDialog(target.Title, _ => false, XCL2.App.Services.Loc.T("Str_Legacy_d12536f1548f3781", "重命名对话"));
         if (OverlayDialogService.ShowModal(dialog) != true) return;
 
         target.Title = dialog.NewName.Trim();
@@ -894,10 +996,10 @@ public partial class AiAssistantPanel : UserControl
         if (_service == null || sender is not Button { Tag: AiChatSession target }) return;
         if (_runningSessions.ContainsKey(target.Id))
         {
-            ToastService.ShowInfo("此会话正在运行，请先停止后再删除。");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_e8f989c2080e63f7", "此会话正在运行，请先停止后再删除。"));
             return;
         }
-        if (!MessageBoxDialog.ShowConfirm($"确定删除对话“{target.Title}”吗？\n\n删除后无法恢复。", "删除对话")) return;
+        if (!MessageBoxDialog.ShowConfirm(XCL2.App.Services.Loc.F("Str_Legacy_f3ba2018e7eac467", "确定删除对话“{0}”吗？\n\n删除后无法恢复。", (target.Title)), XCL2.App.Services.Loc.T("Str_Legacy_8215355ecd66568f", "删除对话"))) return;
 
         _service.DeleteSession(target.Id);
         _unsavedSessions.Remove(target.Id);
@@ -945,11 +1047,11 @@ public partial class AiAssistantPanel : UserControl
                 case InputConflictChoice.ReplaceAndCopy:
                     if (existingInput.Length > 0) Clipboard.SetText(existingInput);
                     InputTextBox.Text = recalledText;
-                    ToastService.ShowSuccess("原内容已复制到剪贴板");
+                    ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_c25251477e5b8326", "原内容已复制到剪贴板"));
                     break;
                 case InputConflictChoice.KeepAndCopy:
                     Clipboard.SetText(recalledText);
-                    ToastService.ShowSuccess("撤回内容已复制到剪贴板");
+                    ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_5a05d26481af826d", "撤回内容已复制到剪贴板"));
                     return; // 不替换、不移除消息，用户只是想要一份撤回内容的副本。
             }
         }
@@ -999,22 +1101,23 @@ public partial class AiAssistantPanel : UserControl
         int idx = _session.Messages.IndexOf(vm.OriginalMessage);
         if (idx < 0) { vm.IsEditing = false; return; }
 
+        vm.IsEditing = false;
+        BranchBeforeMessage(idx);
+
+        await GenerateAsync(newText, isCrashLogContext: false, attachments: vm.OriginalMessage.Attachments);
+    }
+
+    private void BranchBeforeMessage(int messageIndex)
+    {
         var branch = new AiChatSession
         {
             Title = BuildBranchTitle(_session.Title),
             IsGuestSession = _session.IsGuestSession,
-            Messages = _session.Messages.Take(idx).Select(CloneMessage).ToList()
+            TaskTrackingEnabled = _session.TaskTrackingEnabled,
+            Messages = _session.Messages.Take(messageIndex).Select(CloneMessage).ToList()
         };
-        _service.SaveSession(branch);
-
-        vm.IsEditing = false;
+        _service!.SaveSession(branch);
         SwitchToSession(branch);
-        RememberCurrentSession();
-        RebuildBubbles();
-        RefreshHistory();
-        UpdateRoutingText();
-
-        await GenerateAsync(newText, isCrashLogContext: false, attachments: vm.OriginalMessage.Attachments);
     }
 
     private static AiChatMessage CloneMessage(AiChatMessage m) => new()
@@ -1035,7 +1138,7 @@ public partial class AiAssistantPanel : UserControl
     /// （比如在一个分支上继续修复出第二个分支），不重复叠加。</summary>
     private static string BuildBranchTitle(string? title)
     {
-        var baseTitle = string.IsNullOrWhiteSpace(title) ? "新对话" : title!.Trim();
+        var baseTitle = string.IsNullOrWhiteSpace(title) ? XCL2.App.Services.Loc.T("Str_Legacy_cd73281b4ca00d91", "新对话") : title!.Trim();
         return baseTitle.EndsWith("（分支）", StringComparison.Ordinal) ? baseTitle : baseTitle + "（分支）";
     }
 
@@ -1050,9 +1153,7 @@ public partial class AiAssistantPanel : UserControl
             if (_session.Messages[i].Role != AiMessageRole.User) continue;
             string userText = _session.Messages[i].Content;
             var attachments = (_session.Messages[i].Attachments ?? new()).Select(a => a.Clone()).ToList();
-            _session.Messages.RemoveRange(i, _session.Messages.Count - i);
-            _service.SaveSession(_session);
-            RebuildBubbles();
+            BranchBeforeMessage(i);
             await GenerateAsync(userText, isCrashLogContext: false, attachments: attachments);
             return;
         }
@@ -1063,7 +1164,7 @@ public sealed class AiSessionListItemVm
 {
     public AiChatSession Session { get; }
     public bool IsRunning { get; }
-    public string Title => (string.IsNullOrWhiteSpace(Session.Title) ? "新对话" : Session.Title) + (IsRunning ? " · 运行中" : "");
+    public string Title => (string.IsNullOrWhiteSpace(Session.Title) ? XCL2.App.Services.Loc.T("Str_Legacy_cd73281b4ca00d91", "新对话") : Session.Title) + (IsRunning ? XCL2.App.Services.Loc.T("Str_Legacy_330783479319c700", " · 运行中") : "");
     public string UpdatedText => Session.UpdatedUtc.ToLocalTime().ToString("MM-dd HH:mm");
     public AiSessionListItemVm(AiChatSession session, bool isRunning = false) { Session = session; IsRunning = isRunning; }
 }
@@ -1077,9 +1178,11 @@ public partial class BubbleVm : System.ComponentModel.INotifyPropertyChanged
     private void Raise(string name) => PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
 
     private string _displayContent = "";
-    public string DisplayContent { get => _displayContent; set { _displayContent = value; Raise(nameof(DisplayContent)); } }
+    public bool HasReplyText => !string.IsNullOrEmpty(DisplayContent);
+    public bool CanRegenerate => !IsGenerating && OriginalMessage != null;
+    public string DisplayContent { get => _displayContent; set { if (_displayContent == value) return; _displayContent = value; RefreshReplyParts(); Raise(nameof(DisplayContent)); Raise(nameof(HasReplyText)); } }
     private bool _isGenerating;
-    public bool IsGenerating { get => _isGenerating; set { _isGenerating = value; Raise(nameof(IsGenerating)); Raise(nameof(ReasoningVisibility)); } }
+    public bool IsGenerating { get => _isGenerating; set { if (_isGenerating == value) return; _isGenerating = value; RefreshReplyParts(); Raise(nameof(IsGenerating)); Raise(nameof(CanRegenerate)); Raise(nameof(ReasoningVisibility)); Raise(nameof(RunStatus)); Raise(nameof(QuietRunHintVisibility)); } }
     public string SubLabel { get; set; } = "";
     public Visibility SubLabelVisibility { get; set; } = Visibility.Collapsed;
     public HorizontalAlignment BubbleAlignment { get; set; }
@@ -1122,13 +1225,25 @@ public partial class BubbleVm : System.ComponentModel.INotifyPropertyChanged
         }
     }
 
+    internal void Finish(AiChatMessage message, AiAssistantConfig config)
+    {
+        OriginalMessage = message;
+        DisplayContent = message.Content;
+        SubLabel = BuildModelLabel(message);
+        SubLabelVisibility = string.IsNullOrWhiteSpace(message.ModelUsed) ? Visibility.Collapsed : Visibility.Visible;
+        LoadActivities(message.Activities, config, keepViews: true);
+        Raise(nameof(SubLabel));
+        Raise(nameof(SubLabelVisibility));
+        Raise(nameof(CanRegenerate));
+    }
+
     public static BubbleVm From(AiChatMessage m, AiAssistantConfig? config = null)
     {
         bool isUser = m.Role == AiMessageRole.User;
         var bubble = new BubbleVm
         {
-            DisplayContent = m.Content,
             BubbleAlignment = isUser ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            DisplayContent = m.Content,
             BubbleBrush = isUser
                 ? new SolidColorBrush(Color.FromArgb(0x2D, 0x18, 0x68, 0xE8))
                 : new SolidColorBrush(Color.FromArgb(0x16, 0x80, 0x90, 0xA0)),
@@ -1143,9 +1258,9 @@ public partial class BubbleVm : System.ComponentModel.INotifyPropertyChanged
 
     public static BubbleVm UserBubble(string text, IReadOnlyList<AiAttachment>? attachments = null) => new()
     {
+        BubbleAlignment = HorizontalAlignment.Right,
         DisplayContent = text,
         Attachments = attachments ?? Array.Empty<AiAttachment>(),
-        BubbleAlignment = HorizontalAlignment.Right,
         BubbleBrush = new SolidColorBrush(Color.FromArgb(0x2D, 0x18, 0x68, 0xE8))
     };
 
@@ -1170,10 +1285,10 @@ public partial class BubbleVm : System.ComponentModel.INotifyPropertyChanged
 
         var route = m.RouteUsed switch
         {
-            AiRoutingMode.Expert => "专家",
-            AiRoutingMode.SpecificModel => "指定",
-            _ => "普通"
+            AiRoutingMode.Expert => XCL2.App.Services.Loc.T("Str_Legacy_ba113be4f65ced55", "专家"),
+            AiRoutingMode.SpecificModel => XCL2.App.Services.Loc.T("Str_Legacy_1c183a1c14fd46e3", "指定"),
+            _ => XCL2.App.Services.Loc.T("Str_Ui_Normal", "普通")
         };
-        return m.WasAutoRouted ? $"自动→{route} · {display}" : $"{route} · {display}";
+        return m.WasAutoRouted ? XCL2.App.Services.Loc.F("Str_Legacy_6e2a12e93c616a89", "自动→{0} · {1}", (route), (display)) : $"{route} · {display}";
     }
 }

@@ -30,6 +30,8 @@ public static class AnimationSettingsService
     private static StartupAnimationPreferences? _startupPreferences;
 
     /// <summary>仅由主窗口创建前的独立提示调用；正式 ConfigService 存在后自动优先使用正式配置。</summary>
+    internal static string? StartupLanguageCode => ConfigService.Active?.Config.LauncherLanguage ?? _startupPreferences?.LauncherLanguage;
+
     public static void LoadStartupPreferences()
     {
         if (ConfigService.Active != null || _startupPreferences != null) return;

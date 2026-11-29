@@ -21,7 +21,7 @@ public partial class DatapackConverterTool : UserControl
 
     private void DpcBrowseSource_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = "选择源目录（数据包 / 行为包根目录）" };
+        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_321197c09595e528", "选择源目录（数据包 / 行为包根目录）") };
         if (!string.IsNullOrWhiteSpace(DpcSourceDirBox.Text) && Directory.Exists(DpcSourceDirBox.Text))
             dialog.InitialDirectory = DpcSourceDirBox.Text;
 
@@ -31,7 +31,7 @@ public partial class DatapackConverterTool : UserControl
 
     private void DpcBrowseOutput_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = "选择转换结果输出目录" };
+        var dialog = new XCL2.App.Services.CompatibleFolderDialog { Title = XCL2.App.Services.Loc.T("Str_Legacy_e5cf496429b937a2", "选择转换结果输出目录") };
         if (!string.IsNullOrWhiteSpace(DpcOutputDirBox.Text) && Directory.Exists(DpcOutputDirBox.Text))
             dialog.InitialDirectory = DpcOutputDirBox.Text;
 
@@ -44,7 +44,7 @@ public partial class DatapackConverterTool : UserControl
         var dir = DpcSourceDirBox.Text?.Trim();
         if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
         {
-            DpcDetectedText.Text = "尚未选择源目录";
+            DpcDetectedText.Text = XCL2.App.Services.Loc.T("Str_Legacy_d5956f16eb43ce79", "尚未选择源目录");
             return;
         }
 
@@ -52,15 +52,15 @@ public partial class DatapackConverterTool : UserControl
         switch (type)
         {
             case DatapackConverterService.PackType.JavaDatapack:
-                DpcDetectedText.Text = "检测到：Java 版数据包（找到 pack.mcmeta / data 目录）";
+                DpcDetectedText.Text = XCL2.App.Services.Loc.T("Str_Legacy_327a6a0e9b39a601", "检测到：Java 版数据包（找到 pack.mcmeta / data 目录）");
                 DirJavaToBedrock.IsChecked = true;
                 break;
             case DatapackConverterService.PackType.BedrockBehaviorPack:
-                DpcDetectedText.Text = "检测到：基岩版行为包（找到 manifest.json）";
+                DpcDetectedText.Text = XCL2.App.Services.Loc.T("Str_Legacy_3056518e364533a4", "检测到：基岩版行为包（找到 manifest.json）");
                 DirBedrockToJava.IsChecked = true;
                 break;
             default:
-                DpcDetectedText.Text = "没能自动识别出包类型，请确认这是数据包或行为包的根目录，并手动选择正确的转换方向。";
+                DpcDetectedText.Text = XCL2.App.Services.Loc.T("Str_Legacy_1534fda60ab49c68", "没能自动识别出包类型，请确认这是数据包或行为包的根目录，并手动选择正确的转换方向。");
                 break;
         }
 
@@ -78,24 +78,24 @@ public partial class DatapackConverterTool : UserControl
 
         if (string.IsNullOrWhiteSpace(source) || !Directory.Exists(source))
         {
-            MessageBoxDialog.ShowWarning("请先选择一个存在的源目录。", "数据包互转");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_ecd3f3a89f497d1b", "请先选择一个存在的源目录。"), XCL2.App.Services.Loc.T("Str_Legacy_93fc42c6da2c5435", "数据包互转"));
             return;
         }
         if (string.IsNullOrWhiteSpace(output))
         {
-            MessageBoxDialog.ShowWarning("请先选择输出目录。", "数据包互转");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_65a793789f4b3214", "请先选择输出目录。"), XCL2.App.Services.Loc.T("Str_Legacy_93fc42c6da2c5435", "数据包互转"));
             return;
         }
         if (Path.GetFullPath(output).Equals(Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
         {
-            MessageBoxDialog.ShowWarning("输出目录不能和源目录相同，请换一个目录，避免覆盖原始文件。", "数据包互转");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_0ae78648f31ff677", "输出目录不能和源目录相同，请换一个目录，避免覆盖原始文件。"), XCL2.App.Services.Loc.T("Str_Legacy_93fc42c6da2c5435", "数据包互转"));
             return;
         }
         if (Directory.Exists(output) && Directory.GetFileSystemEntries(output).Length > 0)
         {
             if (!MessageBoxDialog.ShowConfirm(
-                    "输出目录已经存在文件，转换过程中同名文件会被覆盖，其余文件不受影响。是否继续？",
-                    "数据包互转"))
+                    XCL2.App.Services.Loc.T("Str_Legacy_2f8b68bc3ec86335", "输出目录已经存在文件，转换过程中同名文件会被覆盖，其余文件不受影响。是否继续？"),
+                    XCL2.App.Services.Loc.T("Str_Legacy_93fc42c6da2c5435", "数据包互转")))
                 return;
         }
 
@@ -129,8 +129,8 @@ public partial class DatapackConverterTool : UserControl
     {
         if (!result.Success)
         {
-            DpcSummaryText.Text = "转换失败";
-            DpcSummaryText.Foreground = System.Windows.Media.Brushes.OrangeRed;
+            DpcSummaryText.Text = XCL2.App.Services.Loc.T("Str_Legacy_e959eb84e5ab36de", "转换失败");
+            DpcSummaryText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "DangerBrush");
             DpcSummaryText.Visibility = Visibility.Visible;
             DpcLogBox.Text = $"转换失败：{result.FatalError}";
             return;
@@ -166,9 +166,9 @@ public partial class DatapackConverterTool : UserControl
         DpcLogBox.Text = sb.ToString();
 
         DpcSummaryText.Text = result.FilesSkipped > 0
-            ? $"转换完成，但有 {result.FilesSkipped} 个文件因为两边没有对应功能被跳过，请看下方报告。"
-            : "转换完成。";
-        DpcSummaryText.Foreground = (System.Windows.Media.Brush)FindResource("TextPrimaryBrush");
+            ? XCL2.App.Services.Loc.F("Str_Legacy_c1752673e21e415a", "转换完成，但有 {0} 个文件因为两边没有对应功能被跳过，请看下方报告。", (result.FilesSkipped))
+            : XCL2.App.Services.Loc.T("Str_Legacy_4aa8ce92ec7b1805", "转换完成。");
+        DpcSummaryText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextPrimaryBrush");
         DpcSummaryText.Visibility = Visibility.Visible;
     }
 
@@ -177,7 +177,7 @@ public partial class DatapackConverterTool : UserControl
         var output = DpcOutputDirBox.Text?.Trim();
         if (string.IsNullOrWhiteSpace(output) || !Directory.Exists(output))
         {
-            MessageBoxDialog.ShowWarning("输出目录不存在，可能还没有执行过转换。", "数据包互转");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_09f01bf694c07d93", "输出目录不存在，可能还没有执行过转换。"), XCL2.App.Services.Loc.T("Str_Legacy_93fc42c6da2c5435", "数据包互转"));
             return;
         }
         FolderOpenHelper.Open(output);

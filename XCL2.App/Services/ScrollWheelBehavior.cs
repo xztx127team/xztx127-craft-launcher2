@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 
 namespace XCL2.App.Services;
 
@@ -129,16 +130,28 @@ public static class ScrollWheelBehavior
         DependencyProperty.RegisterAttached("ScrollGeneration", typeof(int), typeof(ScrollWheelBehavior),
             new PropertyMetadata(0));
 
+    internal static void CancelPendingScroll(ScrollViewer viewer) => FinishScroll(viewer, viewer.VerticalOffset);
+
     private static void FinishScroll(ScrollViewer viewer, double? offset = null)
     {
         var target = offset ?? (double)viewer.GetValue(TargetOffsetProperty);
         if (double.IsNaN(target)) target = viewer.VerticalOffset;
         target = Math.Clamp(target, 0, viewer.ScrollableHeight);
-        viewer.SetValue(ScrollGenerationProperty, (int)viewer.GetValue(ScrollGenerationProperty) + 1);
+        var generation = (int)viewer.GetValue(ScrollGenerationProperty) + 1;
+        viewer.SetValue(ScrollGenerationProperty, generation);
         viewer.SetCurrentValue(ScrollViewerOffsetHelper.VerticalOffsetProperty, target);
         viewer.BeginAnimation(ScrollViewerOffsetHelper.VerticalOffsetProperty, null);
         viewer.ScrollToVerticalOffset(target);
-        viewer.ClearValue(TargetOffsetProperty);
+        // WPF queues ScrollToVerticalOffset until layout. Retain the accumulated target
+        // until that command has landed, otherwise fast wheel events lose their final steps.
+        viewer.SetValue(TargetOffsetProperty, target);
+        viewer.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if ((int)viewer.GetValue(ScrollGenerationProperty) != generation) return;
+            viewer.ScrollToVerticalOffset(Math.Clamp(target, 0, viewer.ScrollableHeight));
+            viewer.UpdateLayout();
+            viewer.ClearValue(TargetOffsetProperty);
+        }));
         ActiveScrollers.RemoveAll(reference => !reference.TryGetTarget(out var active) || ReferenceEquals(active, viewer));
     }
 
@@ -183,6 +196,10 @@ public static class ScrollWheelBehavior
             ? sv.VerticalOffset
             : (double)sv.GetValue(TargetOffsetProperty);
 
+        // Reversing direction must respond from the position the reader actually sees,
+        // instead of first consuming the outstanding animation in the opposite direction.
+        if (Math.Abs(current - sv.VerticalOffset) > .5 && Math.Sign(current - sv.VerticalOffset) == Math.Sign(e.Delta))
+            current = sv.VerticalOffset;
         var steps = e.Delta / 120.0;
         var target = current - steps * WheelStepPixels;
 

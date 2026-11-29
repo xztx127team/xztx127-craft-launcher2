@@ -12,15 +12,15 @@
             <Grid Grid.Row="0" Margin="0,0,0,12">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock Text="{DynamicResource Str_Nav_Logs}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                <CheckBox x:Name="ShowLogCheck" Grid.Column="1" Content="显示日志" ToolTip="{DynamicResource Str_Ui_Show_The_Log_Panel_Hidden_By_Default_Tic}"
+                <CheckBox x:Name="ShowLogCheck" Grid.Column="1" Content="{DynamicResource Str_Legacy_4e6840b9ddaa33c0}" ToolTip="{DynamicResource Str_Ui_Show_The_Log_Panel_Hidden_By_Default_Tic}"
                           Margin="12,0" VerticalAlignment="Center" Checked="ShowLogCheck_Changed" Unchecked="ShowLogCheck_Changed"/>
-                <Button Grid.Column="2" Content="更多 ▾" Padding="10,5" Click="OpenButtonMenu_Click">
+                <Button Grid.Column="2" Content="{DynamicResource Str_Nav_More}" Padding="10,5" Click="OpenButtonMenu_Click">
                     <Button.ContextMenu><ContextMenu>
-                        <MenuItem Header="阅读字号与视图筛选…" Click="LogReading_Click"/>
-                        <MenuItem Header="日志离线帮助…" Click="LogHelp_Click"/>
+                        <MenuItem Header="{DynamicResource Str_Legacy_d067936e1b52b368}" Click="LogReading_Click"/>
+                        <MenuItem Header="{DynamicResource Str_Legacy_0afcab92ace6c756}" Click="LogHelp_Click"/>
                         <Separator/>
-                        <MenuItem Header="预览并导出诊断包…" Click="ExportDiagnostics_Click"/>
-                        <MenuItem Header="本次会话任务结果…" Click="TaskResults_Click"/>
+                        <MenuItem Header="{DynamicResource Str_Legacy_56a06bf65a696028}" Click="ExportDiagnostics_Click"/>
+                        <MenuItem Header="{DynamicResource Str_Legacy_e07ea0ea0110a360}" Click="TaskResults_Click"/>
                     </ContextMenu></Button.ContextMenu>
                 </Button>
             </Grid>
@@ -37,17 +37,17 @@
                             <Grid Grid.Row="0" Margin="0,8,0,8">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <ComboBox x:Name="ProcessCombo" Grid.Column="0" MinWidth="120" Margin="0,0,8,0" SelectionChanged="ProcessCombo_SelectionChanged"/>
-                                <Button Grid.Column="1" Content="刷新" Style="{StaticResource SideNavButton}" Padding="10,5" Click="RefreshGameLog_Click"/>
-                                <Button Grid.Column="2" Content="复制" ToolTip="复制脱敏后的内容" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="CopyCurrentGameLog_Click"/>
-                                <Button Grid.Column="3" Content="更多 ▾" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="OpenButtonMenu_Click">
+                                <Button Grid.Column="1" Content="{DynamicResource Str_Common_Refresh}" Style="{StaticResource SideNavButton}" Padding="10,5" Click="RefreshGameLog_Click"/>
+                                <Button Grid.Column="2" Content="{DynamicResource Str_Legacy_363201971d6658d8}" ToolTip="{DynamicResource Str_Legacy_e3e93d60b7d34d25}" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="CopyCurrentGameLog_Click"/>
+                                <Button Grid.Column="3" Content="{DynamicResource Str_Nav_More}" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="OpenButtonMenu_Click">
                                     <Button.ContextMenu><ContextMenu>
-                                        <MenuItem Header="AI 分析当前日志" Click="AnalyzeCurrentGameLogWithAi_Click"/><MenuItem Header="清空本视图" Click="ClearGameLogView_Click"/>
+                                        <MenuItem Header="{DynamicResource Str_Legacy_2fcaa5b1adff8744}" Click="AnalyzeCurrentGameLogWithAi_Click"/><MenuItem Header="{DynamicResource Str_Legacy_53dabde353b4465a}" Click="ClearGameLogView_Click"/>
                                     </ContextMenu></Button.ContextMenu>
                                 </Button>
                             </Grid>
                             <TextBox x:Name="GameLogBox" Grid.Row="1" IsReadOnly="True" TextWrapping="NoWrap"
                                      FontFamily="Consolas" FontSize="12" VerticalScrollBarVisibility="Auto"
-                                     HorizontalScrollBarVisibility="Auto" Background="#1E1E1E" Foreground="#D4D4D4"/>
+                                     HorizontalScrollBarVisibility="Auto" Background="{DynamicResource InputBackgroundBrush}" Foreground="{DynamicResource InputForegroundBrush}"/>
                         </Grid>
                     </TabItem>
 
@@ -60,17 +60,17 @@
                             <Grid Grid.Row="0" Margin="0,8,0,8">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 
-                                <Button Grid.Column="1" Content="刷新" Style="{StaticResource SideNavButton}" Padding="10,5" Click="RefreshLauncherLog_Click"/>
-                                <Button Grid.Column="2" Content="复制" ToolTip="复制脱敏后的内容" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="CopyLauncherLog_Click"/>
-                                <Button Grid.Column="3" Content="更多 ▾" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="OpenButtonMenu_Click">
+                                <Button Grid.Column="1" Content="{DynamicResource Str_Common_Refresh}" Style="{StaticResource SideNavButton}" Padding="10,5" Click="RefreshLauncherLog_Click"/>
+                                <Button Grid.Column="2" Content="{DynamicResource Str_Legacy_363201971d6658d8}" ToolTip="{DynamicResource Str_Legacy_e3e93d60b7d34d25}" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="CopyLauncherLog_Click"/>
+                                <Button Grid.Column="3" Content="{DynamicResource Str_Nav_More}" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="OpenButtonMenu_Click">
                                     <Button.ContextMenu><ContextMenu>
-                                        <MenuItem Header="AI 分析日志" Click="AnalyzeLauncherLogWithAi_Click"/>
+                                        <MenuItem Header="{DynamicResource Str_Legacy_dce4d017fb4d60e4}" Click="AnalyzeLauncherLogWithAi_Click"/>
                                     </ContextMenu></Button.ContextMenu>
                                 </Button>
                             </Grid>
                             <TextBox x:Name="LauncherLogBox" Grid.Row="1" IsReadOnly="True" TextWrapping="NoWrap"
                                      FontFamily="Consolas" FontSize="12" VerticalScrollBarVisibility="Auto"
-                                     HorizontalScrollBarVisibility="Auto" Background="#1E1E1E" Foreground="#D4D4D4"/>
+                                     HorizontalScrollBarVisibility="Auto" Background="{DynamicResource InputBackgroundBrush}" Foreground="{DynamicResource InputForegroundBrush}"/>
                         </Grid>
                     </TabItem>
 
@@ -84,11 +84,11 @@
                         <Grid Grid.Row="0" Margin="0,8,0,8">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <ComboBox x:Name="CrashFileCombo" Grid.Column="0" MinWidth="120" Margin="0,0,8,0" SelectionChanged="CrashFileCombo_SelectionChanged"/>
-                                <Button Grid.Column="1" Content="刷新" Style="{StaticResource SideNavButton}" Padding="10,5" Click="RescanCrash_Click"/>
-                                <Button Grid.Column="2" Content="复制" ToolTip="复制脱敏后的内容" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="CopyCrashLog_Click"/>
-                                <Button Grid.Column="3" Content="更多 ▾" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="OpenButtonMenu_Click">
+                                <Button Grid.Column="1" Content="{DynamicResource Str_Common_Refresh}" Style="{StaticResource SideNavButton}" Padding="10,5" Click="RescanCrash_Click"/>
+                                <Button Grid.Column="2" Content="{DynamicResource Str_Legacy_363201971d6658d8}" ToolTip="{DynamicResource Str_Legacy_e3e93d60b7d34d25}" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="CopyCrashLog_Click"/>
+                                <Button Grid.Column="3" Content="{DynamicResource Str_Nav_More}" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="OpenButtonMenu_Click">
                                     <Button.ContextMenu><ContextMenu>
-                                        <MenuItem Header="AI 分析崩溃报告" Click="AnalyzeCrashLogWithAi_Click"/>
+                                        <MenuItem Header="{DynamicResource Str_Legacy_a5184e0054e9da3c}" Click="AnalyzeCrashLogWithAi_Click"/>
                                     </ContextMenu></Button.ContextMenu>
                                 </Button>
                             </Grid>
@@ -99,7 +99,7 @@
                         </Border>
                         <TextBox x:Name="CrashRawBox" Grid.Row="2" IsReadOnly="True" TextWrapping="NoWrap"
                                  FontFamily="Consolas" FontSize="12" VerticalScrollBarVisibility="Auto"
-                                 HorizontalScrollBarVisibility="Auto" Background="#1E1E1E" Foreground="#D4D4D4"/>
+                                 HorizontalScrollBarVisibility="Auto" Background="{DynamicResource InputBackgroundBrush}" Foreground="{DynamicResource InputForegroundBrush}"/>
                     </Grid>
                 </TabItem>
 
@@ -112,11 +112,11 @@
                         <Grid Grid.Row="0" Margin="0,8,0,8">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                 <ComboBox x:Name="ScanProcessCombo" Grid.Column="0" MinWidth="120" Margin="0,0,8,0" />
-                                <Button Grid.Column="1" Content="扫描" Style="{StaticResource SideNavButton}" Padding="10,5" Click="ScanNow_Click"/>
-                                <Button Grid.Column="2" Content="复制" ToolTip="复制脱敏后的内容" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="CopyInjectionLog_Click"/>
-                                <Button Grid.Column="3" Content="更多 ▾" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="OpenButtonMenu_Click">
+                                <Button Grid.Column="1" Content="{DynamicResource Str_Legacy_9aeaa5564137b191}" Style="{StaticResource SideNavButton}" Padding="10,5" Click="ScanNow_Click"/>
+                                <Button Grid.Column="2" Content="{DynamicResource Str_Legacy_363201971d6658d8}" ToolTip="{DynamicResource Str_Legacy_e3e93d60b7d34d25}" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="CopyInjectionLog_Click"/>
+                                <Button Grid.Column="3" Content="{DynamicResource Str_Nav_More}" Style="{StaticResource SideNavButton}" Padding="10,5" Margin="8,0,0,0" Click="OpenButtonMenu_Click">
                                     <Button.ContextMenu><ContextMenu>
-                                        <MenuItem Header="AI 分析扫描结果" Click="AnalyzeInjectionLogWithAi_Click"/>
+                                        <MenuItem Header="{DynamicResource Str_Legacy_120ad4d4ebe57fc2}" Click="AnalyzeInjectionLogWithAi_Click"/>
                                     </ContextMenu></Button.ContextMenu>
                                 </Button>
                             </Grid>
@@ -142,13 +142,35 @@
                                     <Setter Property="Background" Value="Transparent"/>
                                     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
                                     <Setter Property="Padding" Value="4,3"/>
+                                    <Setter Property="BorderBrush" Value="Transparent"/>
+                                    <Setter Property="BorderThickness" Value="1"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListViewItem">
+                                                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                                        BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                                                    <GridViewRowPresenter Content="{TemplateBinding Content}"
+                                                                          Columns="{Binding View.Columns, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                                                          TextElement.Foreground="{TemplateBinding Foreground}"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
                                     <Style.Triggers>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
-                                            <Setter Property="Foreground" Value="White"/>
+                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource InputFocusBrush}"/>
                                         </Trigger>
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter Property="Background" Value="{DynamicResource ButtonHoverBackgroundBrush}"/>
+                                            <Setter Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource HoverForegroundBrush}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Background" Value="{DynamicResource DisabledBackgroundBrush}"/>
+                                            <Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/>
                                         </Trigger>
                                     </Style.Triggers>
                                 </Style>
@@ -174,18 +196,18 @@
                         </Grid.RowDefinitions>
                         <Grid Grid.Row="0" Margin="0,8,0,8">
                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Button Grid.Column="1" Content="刷新" Padding="10,5" Click="RefreshFullLauncherLog_Click"/>
-                            <Button Grid.Column="2" Content="复制" ToolTip="复制脱敏后的内容" Padding="10,5" Margin="8,0,0,0" Click="CopyFullLauncherLog_Click"/>
-                            <Button Grid.Column="3" Content="更多 ▾" Padding="10,5" Margin="8,0,0,0" Click="OpenButtonMenu_Click">
+                            <Button Grid.Column="1" Content="{DynamicResource Str_Common_Refresh}" Padding="10,5" Click="RefreshFullLauncherLog_Click"/>
+                            <Button Grid.Column="2" Content="{DynamicResource Str_Legacy_363201971d6658d8}" ToolTip="{DynamicResource Str_Legacy_e3e93d60b7d34d25}" Padding="10,5" Margin="8,0,0,0" Click="CopyFullLauncherLog_Click"/>
+                            <Button Grid.Column="3" Content="{DynamicResource Str_Nav_More}" Padding="10,5" Margin="8,0,0,0" Click="OpenButtonMenu_Click">
                                 <Button.ContextMenu><ContextMenu>
-                                    <MenuItem Header="AI 分析完整日志" Click="AnalyzeFullLauncherLogWithAi_Click"/>
-                                    <MenuItem Header="在独立窗口查看" Click="OpenLauncherLogInIndependentWindow_Click"/>
+                                    <MenuItem Header="{DynamicResource Str_Legacy_23d44ec424d24e4c}" Click="AnalyzeFullLauncherLogWithAi_Click"/>
+                                    <MenuItem Header="{DynamicResource Str_Ui_Open_In_Independent_Window}" Click="OpenLauncherLogInIndependentWindow_Click"/>
                                 </ContextMenu></Button.ContextMenu>
                             </Button>
                         </Grid>
                         <TextBox x:Name="FullLauncherLogBox" Grid.Row="1" IsReadOnly="True" TextWrapping="NoWrap"
                                  FontFamily="Consolas" FontSize="12" VerticalScrollBarVisibility="Auto"
-                                 HorizontalScrollBarVisibility="Auto" Background="#1E1E1E" Foreground="#D4D4D4"/>
+                                 HorizontalScrollBarVisibility="Auto" Background="{DynamicResource InputBackgroundBrush}" Foreground="{DynamicResource InputForegroundBrush}"/>
                     </Grid>
                 </TabItem>
                 </TabControl>

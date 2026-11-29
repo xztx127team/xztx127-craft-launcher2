@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using XCL2.App.Services;
 
 namespace XCL2.App.Views;
@@ -14,11 +15,28 @@ public partial class ModDetailPage
 
     private readonly PreviewLayoutOverrides _compactDetailValues = new();
     private bool _compactPreviewDetail;
+    private DispatcherOperation? _previewDetailLayoutRequest;
+    private readonly PreviewLayoutOverrides _detailViewportValues = new();
 
     private void InitializePreviewDetailLayout()
     {
-        SizeChanged += (_, _) => ApplyPreviewDetailLayout();
+        SizeChanged += (_, _) => QueuePreviewDetailLayout();
         Loaded += (_, _) => ApplyPreviewDetailLayout();
+        Unloaded += (_, _) =>
+        {
+            if (_previewDetailLayoutRequest?.Status == DispatcherOperationStatus.Pending) _previewDetailLayoutRequest.Abort();
+            _previewDetailLayoutRequest = null;
+        };
+    }
+
+    private void QueuePreviewDetailLayout()
+    {
+        if (!IsLoaded || _previewDetailLayoutRequest?.Status == DispatcherOperationStatus.Pending) return;
+        _previewDetailLayoutRequest = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _previewDetailLayoutRequest = null;
+            if (IsLoaded && IsVisible) ApplyPreviewDetailLayout();
+        }));
     }
 
     protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
@@ -32,7 +50,19 @@ public partial class ModDetailPage
 
     private void ApplyPreviewDetailLayout()
     {
-        bool compact = PreviewFluentTheme.GetIsActive(this) && ActualWidth > 0 && ActualWidth < 520;
+        var preview = PreviewFluentTheme.GetIsActive(this);
+        if (preview)
+        {
+            var padding = PreviewResponsiveLayoutPolicy.PagePadding(ActualWidth, ActualHeight);
+            _detailViewportValues.TrySet(DetailScrollViewer, Control.PaddingProperty, new Thickness(0, Math.Min(12, padding), 0, 0));
+            _detailViewportValues.TrySet(TitleText, TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+            _detailViewportValues.TrySet(VersionSummaryText, TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+            _detailViewportValues.TrySet(DetailMoreGroupsText, TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+            _detailViewportValues.TrySet(DetailMoreGroupsText, MaxWidthProperty, Math.Max(80, ActualWidth - 110));
+            _detailViewportValues.TrySet(DescriptionText, TextBlock.LineHeightProperty, 21d);
+        }
+        else _detailViewportValues.Restore();
+        bool compact = preview && ActualWidth > 0 && ActualWidth < 580;
         SetCurrentValue(IsCompactPreviewProperty, compact);
         if (_compactPreviewDetail == compact) return;
         _compactPreviewDetail = compact;

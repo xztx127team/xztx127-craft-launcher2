@@ -14,15 +14,15 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0" Text="隐藏项目" FontSize="18" FontWeight="Bold"
+        <TextBlock Grid.Row="0" Text="{DynamicResource Str_Legacy_37300cf482e0a625}" FontSize="18" FontWeight="Bold"
                    Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,10"/>
 
         <TabControl Grid.Row="1" x:Name="Tabs" Background="Transparent" BorderThickness="0">
-            <TabItem Header="功能隐藏">
+            <TabItem Header="{DynamicResource Str_Ui_Hide_Features}">
                 <DockPanel Margin="0,10,0,0">
                     <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,10"
                                Foreground="{DynamicResource TextSecondaryBrush}"
-                               Text="勾选的功能在界面上不再显示（导航按钮 / 子页面按钮 / 特定功能入口）。隐藏只影响显示，不会关闭对应功能。在任意界面按 F12 可以临时把隐藏的功能全部显示出来，再按一次恢复隐藏。"/>
+                               Text="{DynamicResource Str_Legacy_0265887ffd276043}"/>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="FeatureGroupList">
                             <ItemsControl.ItemTemplate>
@@ -58,11 +58,11 @@
                 </DockPanel>
             </TabItem>
 
-            <TabItem Header="隐藏设置项">
+            <TabItem Header="{DynamicResource Str_Legacy_5dcb3bcd38bd785f}">
                 <DockPanel Margin="0,10,0,0">
                     <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,10"
                                Foreground="{DynamicResource TextSecondaryBrush}"
-                               Text="设置页条目太多时，可以把用不到的设置藏起来。勾大项等于把这一类连同它底下的全部设置一起藏掉；也可以只勾其中几条。隐藏只影响设置页的显示，不会关闭功能、也不会改动已经保存的值。在设置页按 F10 可以临时把隐藏的设置项全部显示出来。"/>
+                               Text="{DynamicResource Str_Legacy_fdadf2b46a8c1897}"/>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="SettingGroupList">
                             <ItemsControl.ItemTemplate>
@@ -96,9 +96,9 @@
             <TextBlock x:Name="SummaryText" DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="11"
                        Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="全部取消勾选" Padding="12,7" Margin="0,0,8,0" Click="ClearAll_Click"/>
-                <Button Content="取消" Padding="16,7" Margin="0,0,8,0" Click="Cancel_Click"/>
-                <Button Content="确定" Padding="16,7" Click="Ok_Click" IsDefault="True"
+                <Button Content="{DynamicResource Str_Plugin_Review_Clear}" Padding="12,7" Margin="0,0,8,0" Click="ClearAll_Click"/>
+                <Button Content="{DynamicResource Str_Lang_Cancel}" Padding="16,7" Margin="0,0,8,0" Click="Cancel_Click"/>
+                <Button Content="{DynamicResource Str_Lang_Ok}" Padding="16,7" Click="Ok_Click" IsDefault="True"
                         Style="{StaticResource PrimaryButton}"/>
             </StackPanel>
         </DockPanel>

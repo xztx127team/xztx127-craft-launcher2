@@ -69,31 +69,6 @@ public class ConfigService
         LegacyMirrorConfigPath = Path.Combine(AppContext.BaseDirectory, "json", "config.json");
         LegacyConfigPath = Path.Combine(App.DataDir, "config.json");
 
-        // “appd”要求存的是路径字符串，因此不能用 REG_DWORD（DWORD 只能放数字）；这里按用户
-        // 所说“32 位”落在 HKCU 的 32-bit registry view，并用 REG_SZ 保存 AppData config 路径。
-        RegistryConfigService.SetAppDataConfigPath(ConfigPath);
-
-        // 首次升级时把旧配置迁到 AppData；如果旧路径不存在但便携镜像存在，也可从镜像恢复。
-        try
-        {
-            if (!File.Exists(ConfigPath))
-            {
-                var seed = File.Exists(LegacyConfigPath) ? LegacyConfigPath
-                    : File.Exists(MirrorConfigPath) ? MirrorConfigPath
-                    : File.Exists(LegacyMirrorConfigPath) ? LegacyMirrorConfigPath
-                    : null;
-                if (seed != null)
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
-                    File.Copy(seed, ConfigPath, overwrite: false);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            ErrorPresenter.LogFallback("迁移 AppData 配置失败，将在 Load 时继续使用兜底副本", ex);
-        }
-
         // 修复"登录好的账户，在另一个文件夹启动时就不会显示了"：
         // App.DataDir 是 AppContext.BaseDirectory（启动器自身 exe 所在目录）下的 "xcl2" 子目录，
         // 这是刻意的"便携版"设计——游戏文件、下载缓存都应该跟着 exe 走，拷到哪个文件夹/哪个盘
@@ -144,7 +119,8 @@ public class ConfigService
     {
         // 主副本损坏/不存在时才读取镜像；不会因为镜像时间更新就覆盖 AppData，
         // 从根本上保证“AppData 优先、运行目录仅镜像”。
-        var loadCandidates = new[] { ConfigPath, MirrorConfigPath, LegacyMirrorConfigPath, LegacyConfigPath }
+        var loadCandidates = SettingsFileCopies.Candidates(ConfigPath, MirrorConfigPath)
+            .Concat(new[] { LegacyMirrorConfigPath, LegacyConfigPath })
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(File.Exists)
             .ToArray();
@@ -177,8 +153,16 @@ public class ConfigService
         }
 
         _previousLocalJson = JsonSerializer.Serialize(Config, JsonOpts);
-        _previousDiskJson = loadedFrom == ConfigPath ? loadedConfigJson! : _previousLocalJson;
+        _previousDiskJson = loadedConfigJson ?? _previousLocalJson;
         _recoverInvalidPrimary = loadedFrom != ConfigPath && lastConfigReadError != null;
+        RegistryFeatureEnabled = Config.RegistryFeatureEnabled;
+        if (RegistryFeatureEnabled && loadedFrom == null)
+        {
+            // Seed fresh defaults before restoring explicit user choices.
+            Config.UseMachineWideRegistry = RegistryConfigService.IsRunningAsAdministrator();
+            RegistrySyncedFields.LoadFromRegistry(Config);
+        }
+        var captureToolMigrated = CaptureToolPolicy.Migrate(Config);
         var inputModeMigrated = false;
         var aiRequestTimeoutMigrated = false;
 
@@ -197,14 +181,6 @@ public class ConfigService
             inputModeMigrated = true; // 真正落盘放到 Load 末尾，避免在配置还没规范化完就写出去
         }
 
-        RegistryFeatureEnabled = Config.RegistryFeatureEnabled;
-
-        // AppData JSON 是主存储：只要任意 JSON 副本成功加载，就绝不再用注册表覆盖它。
-        // 注册表中的同步字段现在仅作为“完全没有可读 JSON 时”的灾难恢复来源；正常保存时仍会
-        // 写一份注册表镜像以兼容旧版。这样能严格满足“AppData 优先、运行目录/注册表仅镜像”。
-        if (RegistryFeatureEnabled && loadedFrom == null)
-            RegistrySyncedFields.LoadFromRegistry(Config);
-
         // 新动态策略不迁移/覆盖旧手动值或开关；只规范化动态字段的非法配置。
         MemoryOptimizerService.NormalizeConfig(Config);
 
@@ -213,12 +189,6 @@ public class ConfigService
         // 每次新进程启动都先恢复普通模式；只有本轮会话里再次手动开启才进入访客模式。
         Config.GuestModeEnabled = false;
         GuestAccount = null;
-
-        // 默认如有管理员权限，就把注册表的全局设置（全设备注册表）开启
-        if (RegistryConfigService.IsRunningAsAdministrator())
-        {
-            Config.UseMachineWideRegistry = true;
-        }
 
         // 反序列化后，若 JSON 中某属性显式写了 null（旧版本/手动编辑损坏的配置文件），
         // 该属性会被覆盖为 null 而不会走字段初始值，这里做兜底修复，避免后续 NullReferenceException。
@@ -321,7 +291,7 @@ public class ConfigService
 
         // 把上面那次一次性迁移的结果落盘。写失败也不影响本次会话（本次内存里已经应用迁移），
         // 只是下次启动会再迁移一遍，行为仍然正确。
-        if (inputModeMigrated || aiRequestTimeoutMigrated)
+        if (inputModeMigrated || aiRequestTimeoutMigrated || captureToolMigrated)
         {
             try { Save(); }
             catch (Exception ex) { ErrorPresenter.LogFallback("保存一次性设置迁移结果失败", ex); }
@@ -351,6 +321,7 @@ public class ConfigService
     public void Save()
     {
         lock (_saveGate) SaveCore();
+        AiAuthorizationSnapshot.ObserveConfiguration(Config.AiAssistant);
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         if (dispatcher != null && !dispatcher.CheckAccess())
         {
@@ -396,7 +367,7 @@ public class ConfigService
             var mergedJson = ConfigMergeStore.Commit(ConfigPath, json, _previousLocalJson, _previousDiskJson, _recoverInvalidPrimary,
                 publishMirror: merged =>
                 {
-                    try { WriteTextAtomically(MirrorConfigPath, merged); }
+                    try { SettingsFileCopies.WriteCopy(MirrorConfigPath, merged, IsValidConfiguration); }
                     catch (Exception ex) { ErrorPresenter.LogFallback($"更新便携配置镜像失败：{MirrorConfigPath}", ex); }
                     // Registry is another mirror. Publish it before releasing the same cross-process
                     // gate, using the committed global toggle rather than this instance's stale value.
@@ -409,7 +380,8 @@ public class ConfigService
                 },
                 onMirrorError: ex => ErrorPresenter.LogFallback("主配置已保存，但发布配置镜像失败", ex),
                 validate: merged => mergedConfig = JsonSerializer.Deserialize<AppConfig>(merged)
-                    ?? throw new JsonException("合并后的配置无法反序列化。"));
+                    ?? throw new JsonException("合并后的配置无法反序列化。"),
+                isValidBackup: IsValidConfiguration);
             _previousLocalJson = json;
             _previousDiskJson = mergedJson;
             _recoverInvalidPrimary = false;
@@ -421,10 +393,12 @@ public class ConfigService
         }
     }
 
-    private static void WriteTextAtomically(string path, string content)
+    private static bool IsValidConfiguration(string text)
     {
-        ConfigMergeStore.WriteAtomically(path, content);
+        try { return JsonSerializer.Deserialize<AppConfig>(text) != null; }
+        catch (JsonException) { return false; }
     }
+
 
     /// <summary>每次进入设置页先备份当前 AppData 主配置。仅保留最近 20 份，防止无限增长。</summary>
     public string CreateSettingsOpenBackup()
@@ -569,8 +543,9 @@ public class ConfigService
     /// </summary>
     public InstalledJava RegisterJava(string javawPath, int? majorVersion, string source)
     {
-        var existing = Config.InstalledJavas.FirstOrDefault(
-            j => string.Equals(j.JavawPath, javawPath, StringComparison.OrdinalIgnoreCase));
+        javawPath = JavaEnvironmentPaths.ResolveExecutable(javawPath) ?? javawPath;
+        var existing = Config.InstalledJavas.FirstOrDefault(j => string.Equals(
+            JavaEnvironmentPaths.RuntimeKey(j.JavawPath), JavaEnvironmentPaths.RuntimeKey(javawPath), StringComparison.OrdinalIgnoreCase));
         if (existing != null)
         {
             // 已存在：如果这次拿到了版本号而之前没有，顺便补全一下，不新建重复项。
@@ -635,10 +610,7 @@ public class ConfigService
     /// </summary>
     public string? ResolveJavaPath(string? javaId)
     {
-        var entry = FindJavaById(javaId);
-        if (entry == null || string.IsNullOrEmpty(entry.JavawPath) || !File.Exists(entry.JavawPath))
-            return null;
-        return entry.JavawPath;
+        return JavaEnvironmentPaths.ResolveExecutable(FindJavaById(javaId)?.JavawPath);
     }
 
     /// <summary>
@@ -839,14 +811,11 @@ public class ConfigService
         {
             var versionDir = ConfigArchivePolicy.ResolveInstanceDirectory(key, registeredRoots);
             if (versionDir == null || !Directory.Exists(versionDir)) continue;
-            var settingsPath = InstanceConfigService.GetSettingsPath(versionDir);
-            ArchiveImportSafety.CheckLinks(settingsPath);
-            if (json == null || json.Length > ArchiveImportSafety.MaximumManifestBytes)
+            InstanceConfigService.CheckSettingsPaths(versionDir);
+            if (json == null || System.Text.Encoding.UTF8.GetByteCount(json) > InstanceConfigService.MaximumBytes)
                 throw new InvalidDataException("实例配置内容无效或过大。");
-            var settings = JsonSerializer.Deserialize<InstanceSettings>(json)
-                ?? throw new InvalidDataException("实例配置内容为空。");
-            ConfigArchivePolicy.PreserveInstanceAuthority(settings, InstanceConfigService.TryLoad(versionDir));
-            restore.Add((settingsPath, settings));
+            var settings = InstanceConfigService.ParseImported(json);
+            restore.Add((versionDir, settings));
         }
 
         if (archive.Config != null)
@@ -859,12 +828,11 @@ public class ConfigService
         }
 
         var restoredInstances = 0;
-        foreach (var (settingsPath, settings) in restore)
+        foreach (var (versionDir, settings) in restore)
         {
             try
             {
-                ArchiveImportSafety.ExportAtomically(settingsPath,
-                    temporary => File.WriteAllText(temporary, JsonSerializer.Serialize(settings, JsonOpts)));
+                InstanceConfigService.Save(versionDir, settings, ConfigArchivePolicy.PreserveInstanceAuthority);
                 restoredInstances++;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

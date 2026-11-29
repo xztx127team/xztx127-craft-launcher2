@@ -3,16 +3,9 @@
                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                             xmlns:local="clr-namespace:XCL2.App.Views"
                             xmlns:services="clr-namespace:XCL2.App.Services"
-                            MinWidth="520"
                             MaxWidth="520"
-                            MinHeight="480"
                             MaxHeight="620">
-                            <!-- MinHeight 必须给：该弹窗的布局里有 RowDefinition Height="*"。
-                                 原来是 Window 且有固定 Height 时，"*"行能拿到剩余高度；
-                                 改成挂在自适应 OverlayCard 里的 UserControl 之后，
-                                 测量高度是无穷大，"*"行会塌陷成内容的期望高度——
-                                 列表为空/WebView2 这种没有期望尺寸的控件会直接塌成 0，
-                                 表现就是弹窗里一片空白。MinHeight 用回原来的设计高度即可。 -->
+                            <!-- 代码按缩放后的可用视口设置有限 Height，确保内容行可以滚动。 -->
     
     <Grid Margin="20">
         <Grid.RowDefinitions>
@@ -41,28 +34,37 @@
                 <TextBlock Text="{DynamicResource Str_Ui_Development_And_Concept_Builds_Only_Thin}"
                            Foreground="{DynamicResource WarningTextBrush}" FontSize="12" Margin="0,0,0,12" TextWrapping="Wrap"/>
 
-                <Button HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,8"
+                <Button x:Name="MultiLoaderFeatureButton" HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,8"
                         Click="MultiLoaderFeature_Click">
-                    <StackPanel Orientation="Horizontal">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <TextBlock Text="🧬" FontSize="16" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                        <StackPanel>
-                            <TextBlock Text="{DynamicResource Str_Ui_Experimental_1_Install_Multiple_Loaders}" FontWeight="Bold"/>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="{DynamicResource Str_Ui_Experimental_1_Install_Multiple_Loaders}" FontWeight="Bold" TextWrapping="Wrap"/>
                             <TextBlock Text="{DynamicResource Str_Ui_Install_Every_Loader_Into_The_Same_Insta}"
-                                       FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                       FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
-                    </StackPanel>
+                    </Grid>
                 </Button>
 
                 <Button x:Name="MiniWorldFeatureButton" HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,8"
                         Click="MiniWorldFeature_Click">
                     <StackPanel>
-                        <TextBlock Text="迷你世界 · 下载与启动（实验性）" FontWeight="Bold"/>
-                        <TextBlock Text="官方与社区渠道 · 需先阅读作者声明并完成阅读确认"
+                        <TextBlock Text="{DynamicResource Str_Legacy_07626e95e0642a2e}" FontWeight="Bold" TextWrapping="Wrap"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_57fa20d5b312051b}"
                                    FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Button>
 
+                <Button HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,12" Click="SharedEditions_Click">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource Str_Legacy_64e2d891983322ca}" FontWeight="Bold" TextWrapping="Wrap"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_fea06ff30051a458}" FontSize="11" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Button>
+                <TextBlock Text="{DynamicResource Str_Legacy_641fad037e83e587}" FontWeight="Bold" Margin="0,6,0,8"/>
                 <StackPanel x:Name="AdditionalFeaturesPanel"/>
+                <Button Content="{DynamicResource Str_Legacy_ebadb2b1312da618}" HorizontalAlignment="Left" Click="LockAll_Click" Margin="0,8,0,0"/>
 
                 <!-- 原「启动基岩版」入口已整合进侧边栏独立页「基岩版启动」（BedrockPage），
                      不再放在实验性功能弹窗里。 -->

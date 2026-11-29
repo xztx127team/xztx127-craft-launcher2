@@ -43,6 +43,7 @@ public partial class ModManagerPage : UserControl
     private bool _checkingBatchUpdates;
     private bool _versionScanFailed;
     private bool _modScanFailed;
+    private string? _lastDirectoryPathError;
 
     // 监视当前实例的 mods 文件夹：不管是拖拽导入、下载、还是用户手动往文件夹里丢文件，
     // 只要内容变了就自动刷新列表。防抖是因为复制一个 jar 会连续触发好几次文件事件。
@@ -75,7 +76,7 @@ public partial class ModManagerPage : UserControl
         VersionCombo.ItemsSource = _versions;
         VersionCombo.DisplayMemberPath = nameof(GameVersion.Id);
         ModsListBox.ItemsSource = _mods;
-        LoadingHost.Content = LoadingPlaceholderFactory.Create("正在读取版本与模组信息");
+        LoadingHost.Content = LoadingPlaceholderFactory.Create(XCL2.App.Services.Loc.T("Str_Legacy_4e379e0cf29e2840", "正在读取版本与模组信息"));
     }
 
     private void LoadFolders()
@@ -139,8 +140,8 @@ public partial class ModManagerPage : UserControl
             if (IsLoaded && !cancellation.IsCancellationRequested && generation == _versionScanGeneration)
             {
                 _versionScanFailed = true;
-                ErrorPresenter.ShowFriendlyError("扫描已安装版本失败，可能是该文件夹不是有效的 .minecraft 目录，或权限不足。",
-                    ex.ToString(), "扫描版本失败");
+                ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_8f322979bd583f01", "扫描已安装版本失败，可能是该文件夹不是有效的 .minecraft 目录，或权限不足。"),
+                    ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_83ad340c01f63581", "扫描版本失败"));
             }
         }
         finally
@@ -206,8 +207,30 @@ public partial class ModManagerPage : UserControl
         if (folder == null || version == null) return null;
 
         var cfg = _owner.ConfigService.Config;
-        return ModManagementPresentation.GameDirectory(folder.Path, version.Id,
-            cfg.IsolateVersionsByDefault, cfg.VersionIsolationOverrides);
+        try
+        {
+            var path = InstanceDirectoryPaths.CategoryParent(cfg, folder.Path, version.Id, "mods");
+            _lastDirectoryPathError = null;
+            return path;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { ReportDirectoryPathError(ex); return null; }
+    }
+
+    private InstanceDirectoryLayout? GetSelectedDirectoryLayout()
+    {
+        if (FolderCombo.SelectedItem is not GameFolder folder || VersionCombo.SelectedItem is not GameVersion version) return null;
+        try { return InstanceDirectoryLayout.Resolve(_owner.ConfigService.Config, folder.Path, version.Id); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { ReportDirectoryPathError(ex); return null; }
+    }
+
+    private void ReportDirectoryPathError(Exception error)
+    {
+        _modScanFailed = true;
+        if (_lastDirectoryPathError == error.Message) return;
+        _lastDirectoryPathError = error.Message;
+        ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_6cfa10a88b17768a", "无法确定模组目录：{0}", (error.Message)));
     }
 
     /// <summary>供主窗口调用：拖拽导入等操作装完文件后，如果用户正停在该页面，立刻刷新列表。</summary>
@@ -363,7 +386,7 @@ public partial class ModManagerPage : UserControl
                 _modScanFailed = true;
                 SetMods(Array.Empty<LocalModInfo>());
                 ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Scan_The_Mod_List_A_File_May_Be", "扫描 Mod 列表失败，可能是文件被占用或权限不足，请重试。"),
-                    ex.ToString(), "扫描 Mod 列表失败");
+                    ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_143af78e2431e603", "扫描 Mod 列表失败"));
             }
         }
         finally
@@ -399,10 +422,10 @@ public partial class ModManagerPage : UserControl
         EmptyHint.Text = state switch
         {
             ModManagementState.Failed => _versionScanFailed
-                ? "未能读取已安装版本，请检查文件夹权限后点击刷新。"
-                : "未能读取模组列表，请检查文件占用或权限后点击刷新。",
-            ModManagementState.FilterEmpty => "没有符合筛选条件的模组。清空关键词可显示全部；已选项目仍然保留。",
-            _ => "请先选择一个文件夹和版本。"
+                ? XCL2.App.Services.Loc.T("Str_Legacy_5590242fe938c338", "未能读取已安装版本，请检查文件夹权限后点击刷新。")
+                : XCL2.App.Services.Loc.T("Str_Legacy_61fd0f44b9018d58", "未能读取模组列表，请检查文件占用或权限后点击刷新。"),
+            ModManagementState.FilterEmpty => XCL2.App.Services.Loc.T("Str_Legacy_122097b544b7d361", "没有符合筛选条件的模组。清空关键词可显示全部；已选项目仍然保留。"),
+            _ => XCL2.App.Services.Loc.T("Str_Cs_Please_Choose_A_Folder_And_A_Version_Fir", "请先选择一个文件夹和版本。")
         };
     }
 
@@ -421,7 +444,7 @@ public partial class ModManagerPage : UserControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("无法打开该版本的模组下载页，请重试。", ex.ToString(), "添加模组");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_0b03edac4bb2306a", "无法打开该版本的模组下载页，请重试。"), ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_3f1fa666b3cf91f6", "添加模组"));
         }
     }
 
@@ -458,7 +481,7 @@ public partial class ModManagerPage : UserControl
     private async void PreviewCompatibility_Click(object sender, RoutedEventArgs e)
     {
         var gameDir = GetEffectiveGameDir(); var version = VersionCombo.SelectedItem as GameVersion;
-        if (gameDir == null || version == null) { ToastService.ShowInfo("请先选择游戏目录和实例。"); return; }
+        if (gameDir == null || version == null) { ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_7d4a5133ecd46e86", "请先选择游戏目录和实例。")); return; }
         CancelDependencyAnalysis(); var generation = _dependencyAnalysisGeneration; var cancellation = new CancellationTokenSource(); _dependencyAnalysisCancellation = cancellation;
         var button = sender as Button; if (button != null) button.IsEnabled = false;
         var id = version.Id; var mc = version.McVersion; var loader = version.ModLoader;
@@ -471,7 +494,7 @@ public partial class ModManagerPage : UserControl
             if (dialog.OpenUpdateCheckRequested && !cancellation.IsCancellationRequested) BatchUpdateMods_Click(sender, e);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception ex) { ToastService.ShowWarning("兼容性预览未完成：" + ex.Message); }
+        catch (Exception ex) { ToastService.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_706acfaee025e4c0", "兼容性预览未完成：{0}", (ex.Message))); }
         finally { if (ReferenceEquals(_dependencyAnalysisCancellation, cancellation)) _dependencyAnalysisCancellation = null; cancellation.Dispose(); if (button != null) button.IsEnabled = true; }
     }
 
@@ -501,7 +524,7 @@ public partial class ModManagerPage : UserControl
             string.Equals(GetEffectiveGameDir(), gameDir, StringComparison.OrdinalIgnoreCase);
         try
         {
-            ToastService.ShowInfo("正在检查前置模组…");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_4b1bab949acba3b9", "正在检查前置模组…"));
             var result = await Task.Run(() =>
             {
                 var enabledMods = _localModService.ScanMods(gameDir, cancellation.Token)
@@ -514,7 +537,7 @@ public partial class ModManagerPage : UserControl
             if (!IsCurrentRequest()) return;
             if (!result.Analysis.HasMissingDependencies)
             {
-                MessageBoxDialog.ShowInfo("没有发现缺失的前置模组。", "检查完成");
+                MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_bfe17cf2d89969d0", "没有发现缺失的前置模组。"), XCL2.App.Services.Loc.T("Str_Legacy_3513fbc0c2eb92cb", "检查完成"));
                 return;
             }
 
@@ -530,7 +553,7 @@ public partial class ModManagerPage : UserControl
         {
             if (IsCurrentRequest())
                 ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Scan_The_Mod_List_A_File_May_Be", "扫描 Mod 列表失败，可能是文件被占用或权限不足，请重试。"),
-                    ex.ToString(), "检查前置模组失败");
+                    ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_32d60d4f074a34bf", "检查前置模组失败"));
         }
         finally
         {
@@ -549,7 +572,7 @@ public partial class ModManagerPage : UserControl
     /// </summary>
     private async void BatchUpdateMods_Click(object sender, RoutedEventArgs e)
     {
-        if (_checkingBatchUpdates) { ToastService.ShowInfo("正在检查或更新模组，请稍候。"); return; }
+        if (_checkingBatchUpdates) { ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_d698e950fe0082cb", "正在检查或更新模组，请稍候。")); return; }
         var gameDir = GetEffectiveGameDir();
         var version = VersionCombo.SelectedItem as GameVersion;
         if (gameDir == null || version == null)
@@ -559,12 +582,12 @@ public partial class ModManagerPage : UserControl
         }
 
         if (!_owner.ConfigService.Config.AllowManualModUpdateNetworkChecks)
-        { ToastService.ShowInfo("手动联网检查已关闭，可在“兼容性预览 → 联网检查设置”中开启。"); return; }
+        { ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_eb0bb868f86c944e", "手动联网检查已关闭，可在“兼容性预览 → 联网检查设置”中开启。")); return; }
 
         var modsDir = Path.Combine(gameDir, "mods");
         if (!Directory.Exists(modsDir))
         {
-            MessageBoxDialog.ShowInfo("该实例还没有 mods 文件夹，没有可检查的模组。");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_4d7a5d67719a0d33", "该实例还没有 mods 文件夹，没有可检查的模组。"));
             return;
         }
 
@@ -577,13 +600,13 @@ public partial class ModManagerPage : UserControl
         {
             // 简单进度提示：检查过程可能要跑几十次网络请求（每个 mod 至少 2 次），
             // 用 Toast 提示一下"正在检查"，避免用户以为按钮没反应。
-            ToastService.ShowInfo("正在检查模组更新，可能需要一点时间…");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_b32483c27a86d653", "正在检查模组更新，可能需要一点时间…"));
             candidates = await batchUpdate.CheckAsync(modsDir, "*.jar",
                 version.McVersion, version.ModLoader, progress: null, ct: default);
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("检查更新失败，请检查网络连接后重试。", ex.ToString(), "检查更新失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_35fd10a88409008b", "检查更新失败，请检查网络连接后重试。"), ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_cb45aeb160773e91", "检查更新失败"));
             return;
         }
 
@@ -594,7 +617,7 @@ public partial class ModManagerPage : UserControl
         candidates = candidates.Where(candidate => !ModUpdatePreferenceService.IsIgnored(_owner.ConfigService.Config, gameDir, candidate)).ToList();
         if (candidates.Count == 0)
         {
-            MessageBoxDialog.ShowInfo(ignoredCount > 0 ? $"本次发现的 {ignoredCount} 个更新版本已被你忽略。可在“更多 → 已忽略的更新版本”恢复提醒。" : "没有发现可升级的模组（可能都已是最新版本，或者这些 mod 无法通过 Modrinth 识别）。", "检查完成");
+            MessageBoxDialog.ShowInfo(ignoredCount > 0 ? XCL2.App.Services.Loc.F("Str_Legacy_3bba0da1046b934e", "本次发现的 {0} 个更新版本已被你忽略。可在“更多 → 已忽略的更新版本”恢复提醒。", (ignoredCount)) : XCL2.App.Services.Loc.T("Str_Legacy_ca16a5cdb84ed43c", "没有发现可升级的模组（可能都已是最新版本，或者这些 mod 无法通过 Modrinth 识别）。"), XCL2.App.Services.Loc.T("Str_Legacy_3513fbc0c2eb92cb", "检查完成"));
             return;
         }
 
@@ -610,12 +633,12 @@ public partial class ModManagerPage : UserControl
         List<string> succeeded;
         List<(string name, string error)> failed;
         try { (succeeded, failed) = await batchUpdate.ApplyAsync(modsDir, candidates, progress: null, ct: default); }
-        catch (OperationCanceledException) { TaskResultHistoryService.Record(TaskResultKind.ModUpdate, TaskResultOutcome.Canceled); ToastService.ShowInfo("模组更新已取消，原文件快照仍可查看。"); return; }
+        catch (OperationCanceledException) { TaskResultHistoryService.Record(TaskResultKind.ModUpdate, TaskResultOutcome.Canceled); ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_955d9028dbf8b641", "模组更新已取消，原文件快照仍可查看。")); return; }
         catch (Exception ex)
         {
             TaskResultHistoryService.Record(TaskResultKind.ModUpdate, TaskResultOutcome.Failed);
-            ErrorPresenter.ShowFriendlyError("更新已停止：" + ex.Message + "\n可在设置的「提醒、启动检查与恢复」中查看快照或调整保留空间。",
-                ex.ToString(), "模组更新未完成");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.F("Str_Legacy_86d16dd778590b30", "更新已停止：{0}\n可在设置的「提醒、启动检查与恢复」中查看快照或调整保留空间。", (ex.Message)),
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_0bfff05dc293486e", "模组更新未完成"));
             RefreshMods();
             return;
         }
@@ -625,14 +648,14 @@ public partial class ModManagerPage : UserControl
 
         if (failed.Count == 0)
         {
-            ToastService.ShowSuccess($"已成功升级 {succeeded.Count} 个模组。");
+            ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_8b2c8278359434ec", "已成功升级 {0} 个模组。", (succeeded.Count)));
         }
         else
         {
             var failText = string.Join("\n", failed.Select(f => $"「{f.name}」：{f.error}"));
             MessageBoxDialog.ShowWarning(
-                $"成功升级 {succeeded.Count} 个，{failed.Count} 个失败：\n\n{failText}",
-                "升级完成（部分失败）");
+                XCL2.App.Services.Loc.F("Str_Legacy_b588c7b788980eba", "成功升级 {0} 个，{1} 个失败：\n\n{2}", (succeeded.Count), (failed.Count), (failText)),
+                XCL2.App.Services.Loc.T("Str_Legacy_0546cfa98c7d808a", "升级完成（部分失败）"));
         }
         }
         finally { _checkingBatchUpdates = false; }
@@ -648,8 +671,8 @@ public partial class ModManagerPage : UserControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("启用该 Mod 失败，可能是文件正被占用（比如游戏还在运行），请关闭游戏后重试。",
-                ex.ToString(), "启用 Mod 失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_64fb730275fb2503", "启用该 Mod 失败，可能是文件正被占用（比如游戏还在运行），请关闭游戏后重试。"),
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_50ad3e90e7793c6c", "启用 Mod 失败"));
         }
     }
 
@@ -663,8 +686,8 @@ public partial class ModManagerPage : UserControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("禁用该 Mod 失败，可能是文件正被占用（比如游戏还在运行），请关闭游戏后重试。",
-                ex.ToString(), "禁用 Mod 失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_8592dedbedaba93c", "禁用该 Mod 失败，可能是文件正被占用（比如游戏还在运行），请关闭游戏后重试。"),
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_bec547d42051bf72", "禁用 Mod 失败"));
         }
     }
 
@@ -677,8 +700,8 @@ public partial class ModManagerPage : UserControl
     {
         if (sender is not Button btn || btn.Tag is not LocalModDisplayItem item) return;
 
-        var confirm = MessageBoxDialog.ShowConfirm($"确定要删除「{item.DisplayName}」吗？此操作无法撤销。",
-            "确认删除");
+        var confirm = MessageBoxDialog.ShowConfirm(XCL2.App.Services.Loc.F("Str_Legacy_e1ed987ba3e7c51d", "确定要删除「{0}」吗？此操作无法撤销。", (item.DisplayName)),
+            XCL2.App.Services.Loc.T("Str_Cs_Confirm_Deletion", "确认删除"));
         if (!confirm) return;
 
         try
@@ -688,16 +711,17 @@ public partial class ModManagerPage : UserControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("删除该 Mod 失败，可能是文件正被占用（比如游戏还在运行），请关闭游戏后重试。",
-                ex.ToString(), "删除 Mod 失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_d44cfb659510d571", "删除该 Mod 失败，可能是文件正被占用（比如游戏还在运行），请关闭游戏后重试。"),
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_38c9f7049afde7d1", "删除 Mod 失败"));
         }
     }
 
     private async void ExportModpack_Click(object sender, RoutedEventArgs e)
     {
         var gameDir = GetEffectiveGameDir();
+        var directoryLayout = GetSelectedDirectoryLayout();
         var version = VersionCombo.SelectedItem as GameVersion;
-        if (gameDir == null || version == null)
+        if (gameDir == null || version == null || directoryLayout == null)
         {
             MessageBoxDialog.ShowInfo(Loc.T("Str_Cs_Please_Choose_A_Folder_And_A_Version_Fir", "请先选择一个文件夹和版本。"));
             return;
@@ -705,8 +729,8 @@ public partial class ModManagerPage : UserControl
 
         var dialog = new SaveFileDialog
         {
-            Title = "导出整合包",
-            Filter = "XCL2 整合包 (*.xclpack)|*.xclpack|Modrinth 整合包 (*.mrpack)|*.mrpack",
+            Title = XCL2.App.Services.Loc.T("Str_Ui_Export_Modpack", "导出整合包"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_3e71b751034e322e", "XCL2 整合包 (*.xclpack)|*.xclpack|Modrinth 整合包 (*.mrpack)|*.mrpack"),
             FilterIndex = 1,
             FileName = $"{version.Id}.xclpack"
         };
@@ -721,7 +745,7 @@ public partial class ModManagerPage : UserControl
         // 但因为 UI 线程本身被占满，Progress.Report 的回调也排不上队，看起来跟没弹一样。
         // 现在用 Task.Run 把真正的文件复制/压缩工作丢到后台线程，UI 线程只负责接收
         // ProgressDialog.Progress 的回调刷新界面，导出过程中窗口可以正常拖动/看到实时进度。
-        var progressWin = new ProgressDialog("正在导出整合包 ...");
+        var progressWin = new ProgressDialog(XCL2.App.Services.Loc.T("Str_Legacy_a621cddef4ce16d1", "正在导出整合包 ..."));
         progressWin.Show();
         try
         {
@@ -737,17 +761,23 @@ public partial class ModManagerPage : UserControl
             // 不再需要用 IProgress<string> 中转成只有一句阶段文字的假进度。
             await Task.Run(() =>
             {
-                if (exportAsMrpack)
-                    _modpackService.ExportMrpack(gameDir, dialog.FileName, manifest, progressWin.Progress);
-                else
-                    _modpackService.Export(gameDir, dialog.FileName, manifest, progressWin.Progress);
+                var snapshot = Path.Combine(Path.GetTempPath(), "xcl2-modpack-layout-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    InstanceDirectorySnapshot.Create(directoryLayout!, snapshot, modpackOnly: true);
+                    if (exportAsMrpack)
+                        _modpackService.ExportMrpack(snapshot, dialog.FileName, manifest, progressWin.Progress);
+                    else
+                        _modpackService.Export(snapshot, dialog.FileName, manifest, progressWin.Progress);
+                }
+                finally { InstanceDirectorySnapshot.DeleteWithoutFollowingLinks(snapshot); }
             });
-            MessageBoxDialog.ShowSuccess($"整合包已导出到：\n{dialog.FileName}");
+            MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_6db168b44d923d64", "整合包已导出到：\n{0}", (dialog.FileName)));
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("导出整合包失败，可能是磁盘空间不足或目标位置没有写入权限。",
-                ex.ToString(), "导出整合包失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_8ed2416bb2ad3b7c", "导出整合包失败，可能是磁盘空间不足或目标位置没有写入权限。"),
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_2e1af7413d802095", "导出整合包失败"));
         }
         finally
         {
@@ -763,12 +793,19 @@ public partial class ModManagerPage : UserControl
             MessageBoxDialog.ShowInfo(Loc.T("Str_Cs_Please_Choose_A_Folder_And_A_Version_Fir", "请先选择一个文件夹和版本。"));
             return;
         }
+        var layout = GetSelectedDirectoryLayout();
+        if (layout == null) return;
+        if (layout.Scopes.Any(scope => !InstanceDirectoryPathSafety.Same(scope.PhysicalPath, scope.RuntimePath)))
+        {
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_141fefb3fbb1afbe", "此实例按目录共享数据。为避免整合包合并覆盖其他实例正在使用的数据，请先通过实例迁移创建完全隔离的副本，再导入整合包。模组单独下载和整合包导出仍可使用当前目录设置。"), XCL2.App.Services.Loc.T("Str_Legacy_5128894b0fb4a36a", "请先隔离整合包导入目标"));
+            return;
+        }
+        gameDir = layout.GameDirectory;
 
         var dialog = new OpenFileDialog
         {
-            Title = "导入整合包",
-            Filter = "所有支持的整合包 (*.xclpack;*.mrpack;*.zip)|*.xclpack;*.mrpack;*.zip|" +
-                     "XCL2 整合包 (*.xclpack)|*.xclpack|Modrinth 整合包 (*.mrpack)|*.mrpack|所有文件 (*.*)|*.*"
+            Title = XCL2.App.Services.Loc.T("Str_Ui_Import_Modpack", "导入整合包"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_5cc5d25109b5f2e7", "所有支持的整合包 (*.xclpack;*.mrpack;*.zip)|*.xclpack;*.mrpack;*.zip|XCL2 整合包 (*.xclpack)|*.xclpack|Modrinth 整合包 (*.mrpack)|*.mrpack|所有文件 (*.*)|*.*")
         };
         if (dialog.ShowDialog() != true) return;
 
@@ -789,7 +826,7 @@ public partial class ModManagerPage : UserControl
         var confirm = _owner.ConfigService.Config.Ux50ImportPreview || MessageBoxDialog.ShowConfirm(confirmMsg, Loc.T("Str_Cs_Confirm_Import", Loc.T("Str_Cs_Confirm_Import", "确认导入")));
         if (!confirm) return;
 
-        var progressWin = new ProgressDialog("正在导入整合包 ...");
+        var progressWin = new ProgressDialog(XCL2.App.Services.Loc.T("Str_Legacy_14095c1a555c0a19", "正在导入整合包 ..."));
         progressWin.Show();
         try
         {
@@ -803,21 +840,21 @@ public partial class ModManagerPage : UserControl
                       (result.FailedFiles.Count > 10 ? $"\n... 等共 {result.FailedFiles.Count} 个" : "")
                     : "";
                 if (failedInfo.Length > 0)
-                    MessageBoxDialog.ShowWarning($"整合包已导入。\n整合包名称：{result.Name}{failedInfo}", "成功");
+                    MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_05253161e9e4de4b", "整合包已导入。\n整合包名称：{0}{1}", (result.Name), (failedInfo)), XCL2.App.Services.Loc.T("Str_Status_Success", "成功"));
                 else
-                    MessageBoxDialog.ShowSuccess($"整合包已导入。\n整合包名称：{result.Name}{failedInfo}");
+                    MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_05253161e9e4de4b", "整合包已导入。\n整合包名称：{0}{1}", (result.Name), (failedInfo)));
             }
             else
             {
                 var manifest = _modpackService.Import(dialog.FileName, gameDir, progress);
                 var nameInfo = manifest != null ? $"\n整合包名称：{manifest.Name}" : "";
-                MessageBoxDialog.ShowSuccess($"整合包已导入。{nameInfo}");
+                MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_8090187ac2240ce1", "整合包已导入。{0}", (nameInfo)));
             }
             RefreshMods();
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError("导入整合包失败，可能是整合包文件已损坏，或格式不受支持。",
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.T("Str_Legacy_c3590ee59d41b34b", "导入整合包失败，可能是整合包文件已损坏，或格式不受支持。"),
                 ex.ToString(), Loc.T("Str_Cs_Modpack_Import_Failed", "导入整合包失败"));
         }
         finally

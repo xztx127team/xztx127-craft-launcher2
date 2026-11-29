@@ -33,7 +33,7 @@ internal sealed class PerformanceOverlayHandleWindow : Window, IGlobalWindowTrea
         _overlay = overlay;
         _canMove = canMove;
         _movingChanged = movingChanged;
-        Title = "性能悬浮窗设置";
+        Title = XCL2.App.Services.Loc.T("Str_Legacy_c1483214978eb086", "性能悬浮窗设置");
         Width = Height = HandleSize;
         MinWidth = MinHeight = 0;
         WindowStyle = WindowStyle.None;
@@ -61,7 +61,7 @@ internal sealed class PerformanceOverlayHandleWindow : Window, IGlobalWindowTrea
         };
         icon.SetBinding(System.Windows.Shapes.Shape.FillProperty, new Binding(nameof(Control.Foreground)) { Source = _button });
         _button.Content = icon;
-        AutomationProperties.SetName(_button, "性能悬浮窗设置；按住拖动可移动");
+        AutomationProperties.SetName(_button, XCL2.App.Services.Loc.T("Str_Legacy_470a2e45b3048537", "性能悬浮窗设置；按住拖动可移动"));
         Content = _button;
         _button.Click += (_, _) => openMenu(_button);
         _button.PreviewMouseLeftButtonDown += BeginPointer;
@@ -141,9 +141,8 @@ internal sealed class PerformanceOverlayHandleWindow : Window, IGlobalWindowTrea
         _button.Foreground = foreground;
         _button.BorderBrush = border;
         _button.ToolTip = locked
-            ? "点击打开性能设置。位置已锁定，可在菜单中解锁。"
-            : "点击打开性能设置；按住并拖动此齿轮可移动悬浮窗。" +
-              (clickThrough ? "其余区域均可鼠标穿透。" : "也可拖动悬浮窗内容区。");
+            ? XCL2.App.Services.Loc.T("Str_Legacy_72252e99983824dd", "点击打开性能设置。位置已锁定，可在菜单中解锁。")
+            : XCL2.App.Services.Loc.F("Str_Legacy_70280e812be82e7b", "点击打开性能设置；按住并拖动此齿轮可移动悬浮窗。{0}", ((clickThrough ? "其余区域均可鼠标穿透。" : "也可拖动悬浮窗内容区。")));
     }
 
     internal void PositionAt(Point screenPoint)

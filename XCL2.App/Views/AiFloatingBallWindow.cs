@@ -15,26 +15,31 @@ internal sealed class AiFloatingBallWindow : Window, IGlobalWindowTreatmentExemp
     private readonly Action _closedByUser;
     private bool _hostClosing;
     private bool _closed;
+    private bool _positionLocked;
 
     internal AiFloatingBallWindow(AiFloatingBetaSettings settings, Action openChat,
         Func<System.Windows.Controls.ContextMenu> menu, Action positionChanged, Action closedByUser)
     {
         _positionChanged = positionChanged;
         _closedByUser = closedByUser;
-        Width = Height = 60;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
         Background = System.Windows.Media.Brushes.Transparent;
-        Topmost = settings.BallTopmost;
         ShowInTaskbar = false;
         ShowActivated = false;
+        Focusable = false;
+        _ball.BallButton.Focusable = false;
+        SourceInitialized += (_, _) =>
+        {
+            HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(KeepForegroundWindow);
+        };
         Content = _ball;
         _ball.Margin = new Thickness(6);
-        _ball.ApplySettings(settings, 48);
+        ApplySettings(settings);
         _ball.BallButton.ContextMenu = menu();
         _ball.Clicked += (_, _) => openChat();
-        _ = new NativeWindowDragGesture(this, _ball.BallButton, _ => true, () =>
+        _ = new NativeWindowDragGesture(this, _ball.BallButton, _ => !_positionLocked, () =>
         {
             ClampPosition();
             _positionChanged();
@@ -52,10 +57,24 @@ internal sealed class AiFloatingBallWindow : Window, IGlobalWindowTreatmentExemp
         ClampPosition();
     }
 
+    private static IntPtr KeepForegroundWindow(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int wmMouseActivate = 0x0021;
+        const int maNoActivate = 3;
+        if (message != wmMouseActivate) return IntPtr.Zero;
+        handled = true;
+        return new IntPtr(maNoActivate);
+    }
+
     internal void ApplySettings(AiFloatingBetaSettings settings)
     {
         Topmost = settings.BallTopmost;
-        _ball.ApplySettings(settings, 48);
+        _positionLocked = settings.LockDesktopPosition;
+        var size = settings.ButtonSize(desktop: true);
+        var resized = Width != size + 12;
+        Width = Height = size + 12;
+        _ball.ApplySettings(settings, size);
+        if (resized && IsLoaded) Dispatcher.BeginInvoke(new Action(() => { if (!_closed) ClampPosition(); }));
     }
 
     private void ClampPosition()

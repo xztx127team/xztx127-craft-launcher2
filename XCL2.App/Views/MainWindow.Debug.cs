@@ -103,28 +103,28 @@ public partial class MainWindow
                 case LauncherDebugAction.CopySummary:
                     if (!_debugPaused || _debugLastSnapshot == null) _debugLastSnapshot = CaptureDebugSnapshot();
                     Clipboard.SetText(LauncherDebugSnapshotFormatter.Format(_debugLastSnapshot, _debugView));
-                    ToastService.ShowInfo("已复制调试概况（不含账户、目录、启动参数或日志正文）");
+                    ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_8723fa882353a118", "已复制调试概况（不含账户、目录、启动参数或日志正文）"));
                     break;
             }
         }
         catch (Exception ex)
         {
             LauncherLogService.AppendLine("[调试快捷键] " + ex.GetType().Name);
-            ToastService.ShowWarning("调试操作未完成，请稍后重试。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_774a54ac6d7fbe39", "调试操作未完成，请稍后重试。"));
         }
     }
 
     private static void DebugNavigate(Button button)
     {
-        if (!button.IsEnabled) { ToastService.ShowInfo("当前模式下未开放此功能。"); return; }
+        if (!button.IsEnabled) { ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_314fc999ce9affca", "当前模式下未开放此功能。")); return; }
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
     private void EnsureDebugPanel()
     {
         if (_debugPanel != null) return;
-        var title = DebugText("XCL2 调试信息", 14); title.FontWeight = FontWeights.SemiBold;
-        var close = new Button { Content = "×", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(12, 0, 0, 0), ToolTip = "关闭（F3 / F3 + Esc）" };
+        var title = DebugText(XCL2.App.Services.Loc.T("Str_Legacy_2864feeb157758da", "XCL2 调试信息"), 14); title.FontWeight = FontWeights.SemiBold;
+        var close = new Button { Content = "×", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(12, 0, 0, 0), ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_6ab94fac8daccbc1", "关闭（F3 / F3 + Esc）") };
         close.SetResourceReference(StyleProperty, "SideNavButton");
         close.Click += (_, _) => SetDebugPanelVisible(false);
         var heading = new DockPanel { LastChildFill = true };
@@ -142,14 +142,14 @@ public partial class MainWindow
             _debugViewButtons[view] = button;
             tabs.Children.Add(button);
         }
-        _debugPauseButton = DebugTabButton("暂停", "F3 + R");
+        _debugPauseButton = DebugTabButton(XCL2.App.Services.Loc.T("Str_Legacy_a350489d6d13c69f", "暂停"), "F3 + R");
         _debugPauseButton.Click += (_, _) => ToggleDebugPause();
         tabs.Children.Add(_debugPauseButton);
-        _debugRuntimeText = DebugText("正在采样…");
+        _debugRuntimeText = DebugText(XCL2.App.Services.Loc.T("Str_Legacy_afcea6f718611272", "正在采样…"));
         _debugRuntimeText.FontFamily = new FontFamily("Consolas");
         _debugHelpText = DebugText(LauncherDebugShortcuts.HelpText);
         _debugHelpText.Margin = new Thickness(0, 14, 0, 0); _debugHelpText.Visibility = Visibility.Collapsed;
-        _debugFeedbackText = DebugText("刷新：每秒 · 仅窗口活动时采样", 11);
+        _debugFeedbackText = DebugText(XCL2.App.Services.Loc.T("Str_Legacy_5249d78336b51a74", "刷新：每秒 · 仅窗口活动时采样"), 11);
         _debugFeedbackText.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         var body = new StackPanel(); body.Children.Add(heading); body.Children.Add(tabs); body.Children.Add(_debugRuntimeText); body.Children.Add(_debugHelpText); body.Children.Add(_debugFeedbackText);
         _debugPanel = new Border
@@ -220,7 +220,7 @@ public partial class MainWindow
                 _debugSamplingCancellation = new CancellationTokenSource();
                 _debugMetrics = new PerformanceMetricsService();
                 _debugLastMetrics = null; _debugLastSnapshot = null;
-                if (_debugFeedbackText != null) _debugFeedbackText.Text = "正在采样；CPU 首轮需要建立基线。";
+                if (_debugFeedbackText != null) _debugFeedbackText.Text = XCL2.App.Services.Loc.T("Str_Legacy_c5b32a5491f70899", "正在采样；CPU 首轮需要建立基线。");
             }
             _debugTimer?.Start();
             RefreshDebugText();
@@ -232,7 +232,7 @@ public partial class MainWindow
             _debugSamplingCancellation?.Cancel(); _debugSamplingCancellation?.Dispose(); _debugSamplingCancellation = null;
             if (!_debugPaused || _isWindowClosed) { _debugLastMetrics = null; _debugLastSnapshot = null; }
             if (_debugFeedbackText != null) _debugFeedbackText.Text = _debugPaused
-                ? "已冻结当前读数 · F3 + R 继续；性能悬浮窗不受影响。" : "窗口未活动，已暂停采样。";
+                ? XCL2.App.Services.Loc.T("Str_Legacy_7caf8d22070a98a5", "已冻结当前读数 · F3 + R 继续；性能悬浮窗不受影响。") : XCL2.App.Services.Loc.T("Str_Legacy_c7128bbbee69eb13", "窗口未活动，已暂停采样。");
         }
     }
 
@@ -263,8 +263,7 @@ public partial class MainWindow
                 if (sample.SystemCpuPercent == null) notes.Add(sample.SystemCpuUnavailableReason?.StartsWith("首次采样", StringComparison.Ordinal) == true ? "系统 CPU 建立基线中" : "系统 CPU 暂不可用");
                 if (sample.LauncherCpuPercent == null) notes.Add(sample.LauncherCpuUnavailableReason?.StartsWith("首次采样", StringComparison.Ordinal) == true ? "启动器 CPU 建立基线中" : "启动器 CPU 暂不可用");
                 if (sample.TotalMemoryBytes == null || sample.AvailableMemoryBytes == null) notes.Add("系统内存暂不可用");
-                _debugFeedbackText.Text = $"采样于 {sample.SampledAt.LocalDateTime:HH:mm:ss} · CPU 按整机总算力计算" +
-                    (notes.Count == 0 ? "" : "\n" + string.Join("；", notes));
+                _debugFeedbackText.Text = XCL2.App.Services.Loc.F("Str_Legacy_62d01494ac77b52c", "采样于 {0:HH:mm:ss} · CPU 按整机总算力计算{1}", (sample.SampledAt.LocalDateTime), ((notes.Count == 0 ? "" : "\n" + string.Join("；", notes))));
             }
             RefreshDebugText();
         }
@@ -272,7 +271,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             _debugLastMetrics = null;
-            if (_debugFeedbackText != null) _debugFeedbackText.Text = "采样未完成，性能指标暂不可用。";
+            if (_debugFeedbackText != null) _debugFeedbackText.Text = XCL2.App.Services.Loc.T("Str_Legacy_608bd5e5d6023171", "采样未完成，性能指标暂不可用。");
             LauncherLogService.AppendLine("[调试采样] " + ex.GetType().Name);
             if (_debugPanelVisible && IsActive && !_isWindowClosed) RefreshDebugText();
         }
@@ -283,7 +282,7 @@ public partial class MainWindow
     {
         if (!_debugPaused || _debugLastSnapshot == null) _debugLastSnapshot = CaptureDebugSnapshot();
         if (_debugRuntimeText != null) _debugRuntimeText.Text = LauncherDebugSnapshotFormatter.Format(_debugLastSnapshot, _debugView);
-        if (_debugPauseButton != null) _debugPauseButton.Content = _debugPaused ? "继续" : "暂停";
+        if (_debugPauseButton != null) _debugPauseButton.Content = _debugPaused ? XCL2.App.Services.Loc.T("Str_Legacy_e8cb0362837f8d37", "继续") : XCL2.App.Services.Loc.T("Str_Legacy_a350489d6d13c69f", "暂停");
         foreach (var (view, button) in _debugViewButtons)
         {
             button.FontWeight = view == _debugView ? FontWeights.Bold : FontWeights.Normal;

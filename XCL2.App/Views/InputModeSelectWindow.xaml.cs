@@ -81,11 +81,11 @@ public partial class InputModeSelectWindow : Window
     {
         if (!_countdown.IsEnabled) return;
         _countdown.Stop();
-        CountdownText.Text = "已暂停自动选择，请选择一种操作方式。";
+        CountdownText.Text = XCL2.App.Services.Loc.T("Str_Legacy_127913b26196002e", "已暂停自动选择，请选择一种操作方式。");
     }
 
     private void UpdateCountdownText()
-        => CountdownText.Text = $"{_remainingSeconds} 秒后自动以「键鼠模式」启动（点一下窗口即可取消自动选择）。";
+        => CountdownText.Text = XCL2.App.Services.Loc.F("Str_Legacy_0df0ea283df3427b", "{0} 秒后自动以「键鼠模式」启动（点一下窗口即可取消自动选择）。", (_remainingSeconds));
 
     private void Keyboard_Click(object sender, RoutedEventArgs e)
     {

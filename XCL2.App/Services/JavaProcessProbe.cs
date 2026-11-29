@@ -7,6 +7,31 @@ namespace XCL2.App.Services;
 /// <summary>Bounded Java probe. Drain both pipes concurrently and stop a hung executable.</summary>
 internal static class JavaProcessProbe
 {
+    internal static async Task<string?> ReadVersionAsync(string javaPath, CancellationToken ct, TimeSpan? timeout = null)
+    {
+        ct.ThrowIfCancellationRequested();
+        var probe = JavaEnvironmentPaths.ResolveExecutable(javaPath, preferConsole: true);
+        if (probe == null) return null;
+        try
+        {
+            var output = await ReadVersionOutputAsync(probe, timeout ?? TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+            var version = JavaVersionOutputPolicy.ParseVersion(output);
+            if (JavaVersionOutputPolicy.ParseMajorValue(version) is > 0) return version;
+            // javaw-only distributions may produce no console output, and a cold JVM
+            // may hit the deadline. Use the release file only beside an actual PE runtime.
+            if (string.IsNullOrWhiteSpace(output) && JavaExecutableArchitecture.TryReadBitness(probe) != null)
+                return JavaRuntimeCompatibility.ReadVersionFromRelease(probe);
+            return null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception
+            or InvalidOperationException or System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            ErrorPresenter.LogFallback($"探测 Java 版本失败：{probe}", ex);
+            return null;
+        }
+    }
+
     internal static async Task<string?> ReadVersionOutputAsync(string javaExecutable,
         TimeSpan timeout, CancellationToken cancellationToken = default)
     {
@@ -31,6 +56,8 @@ internal static class JavaProcessProbe
             await Task.WhenAll(stdout, stderr).WaitAsync(deadline.Token).ConfigureAwait(false);
             var errors = await stderr.ConfigureAwait(false);
             var output = await stdout.ConfigureAwait(false);
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException($"Java -version exited with code {process.ExitCode}.");
             return errors + "\n" + output;
         }
         catch (OperationCanceledException)

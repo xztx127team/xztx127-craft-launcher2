@@ -20,74 +20,117 @@ public static class TouchControlSettingsService
     // 与按键布局分开存一个小文件，不改动 touch-controls.json 的格式，旧配置照常可用。
     private static readonly string TouchpadFilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "XCL2", "touch-pad.json");
-    private sealed class TouchpadSettings { public bool Enabled { get; set; } }
+    private static readonly string LayoutMirror = Path.Combine(AppContext.BaseDirectory, "XCL2", "Json", "touch-controls.json");
+    private static readonly string TouchpadMirror = Path.Combine(AppContext.BaseDirectory, "XCL2", "Json", "touch-pad.json");
+    private static readonly object FileGate = new();
+    private sealed class TouchpadSettings { public required bool Enabled { get; init; } }
     private static bool? _touchpadEnabled;
+
+    private static T? ReadValid<T>(string primary, string mirror, Func<string, T?> parse) where T : class
+    {
+        foreach (var path in SettingsFileCopies.Candidates(primary, mirror))
+        {
+            try
+            {
+                if (!File.Exists(path)) continue;
+                if (parse(File.ReadAllText(path)) is { } value) return value;
+                LauncherLogService.AppendLine($"[触屏设置] 跳过无效设置副本 {path}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+            { ErrorPresenter.LogFallback($"读取触屏设置副本 {path}", ex); }
+        }
+        return null;
+    }
+
+    internal static bool LoadTouchpad(string primary, string mirror) =>
+        ReadValid(primary, mirror, ParseTouchpad)?.Enabled ?? false;
+
+    internal static List<TouchControlDefinition> LoadLayout(string primary, string mirror) =>
+        ReadValid(primary, mirror, ParseLayout) ?? CreateDefaults();
+
+    private static TouchpadSettings? ParseTouchpad(string json) =>
+        JsonSerializer.Deserialize<TouchpadSettings>(json, JsonOptions);
+
+    private static List<TouchControlDefinition>? ParseLayout(string json)
+    {
+        var controls = JsonSerializer.Deserialize<List<TouchControlDefinition>>(json, JsonOptions);
+        return controls != null && Validate(controls) == null ? controls : null;
+    }
+
+    private static bool IsValid<T>(string json, Func<string, T?> parse) where T : class
+    {
+        try { return parse(json) != null; }
+        catch (JsonException) { return false; }
+    }
+
+    private static bool IsValidTouchpad(string json) => IsValid(json, ParseTouchpad);
+    private static bool IsValidLayout(string json) => IsValid(json, ParseLayout);
 
     public static bool TouchpadEnabled
     {
         get
         {
-            if (_touchpadEnabled is { } cached) return cached;
-            var value = false;
-            try
-            {
-                if (File.Exists(TouchpadFilePath))
-                    value = JsonSerializer.Deserialize<TouchpadSettings>(File.ReadAllText(TouchpadFilePath))?.Enabled ?? false;
-            }
-            catch (Exception ex) { ErrorPresenter.LogTechnicalDetail($"[读取触摸板显示设置]\n{ex}"); }
-            _touchpadEnabled = value;
-            return value;
+            lock (FileGate) return _touchpadEnabled ??= LoadTouchpad(TouchpadFilePath, TouchpadMirror);
         }
     }
 
-    /// <summary>保存触摸板显示开关；notify 为 false 时不触发 Changed（调用方随后还会保存按键并触发一次）。</summary>
+    internal static void WriteTouchpad(string primary, string mirror, bool enabled)
+    {
+        var json = JsonSerializer.Serialize(new TouchpadSettings { Enabled = enabled }, JsonOptions);
+        SettingsFileCopies.Save(primary, mirror, json, IsValidTouchpad);
+    }
+
     public static void SaveTouchpadEnabled(bool enabled, bool notify = true)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(TouchpadFilePath)!);
-        var temporary = TouchpadFilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
+        lock (FileGate)
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(new TouchpadSettings { Enabled = enabled }, JsonOptions));
-            File.Move(temporary, TouchpadFilePath, overwrite: true);
+            WriteTouchpad(TouchpadFilePath, TouchpadMirror, enabled);
+            _touchpadEnabled = enabled;
         }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
-        _touchpadEnabled = enabled;
-        if (notify) Changed?.Invoke();
+        if (notify) NotifyChanged();
     }
 
     public static List<TouchControlDefinition> Load()
     {
-        try
-        {
-            if (File.Exists(FilePath))
-            {
-                var controls = JsonSerializer.Deserialize<List<TouchControlDefinition>>(File.ReadAllText(FilePath), JsonOptions);
-                if (controls != null && Validate(controls) == null)
-                {
-                    // 已保存布局按用户设置加载，不在读取时改写 E 键或其它按键的显示范围。
-                    return controls;
-                }
-                LauncherLogService.AppendLine("[触屏设置] 按键配置无效，本次使用默认布局，原文件未覆盖。");
-            }
-        }
-        catch (Exception ex) { ErrorPresenter.LogTechnicalDetail($"[读取触屏按键配置]\n{ex}"); }
-        return CreateDefaults();
+        lock (FileGate) return LoadLayout(FilePath, LayoutMirror);
     }
 
-    public static void Save(IEnumerable<TouchControlDefinition> controls)
+    internal static void WriteLayout(string primary, string mirror, string json) =>
+        SettingsFileCopies.Save(primary, mirror, json, IsValidLayout);
+
+    public static void Save(IEnumerable<TouchControlDefinition> controls) => SaveLayout(controls, null);
+
+    internal static void SaveLayout(IEnumerable<TouchControlDefinition> controls, bool? touchpad)
     {
         var list = controls.Select(c => c.Copy()).ToList();
-        var error = Validate(list);
-        if (error != null) throw new ArgumentException(error);
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
+        if (Validate(list) is { } error) throw new ArgumentException(error);
+        var json = JsonSerializer.Serialize(list, JsonOptions);
+        lock (FileGate)
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(list, JsonOptions));
-            File.Move(temporary, FilePath, overwrite: true);
+            var previous = TouchpadEnabled;
+            if (touchpad.HasValue) WriteTouchpad(TouchpadFilePath, TouchpadMirror, touchpad.Value);
+            try { WriteLayout(FilePath, LayoutMirror, json); }
+            catch (Exception writeError)
+            {
+                if (touchpad.HasValue && touchpad.Value != previous)
+                {
+                    try { WriteTouchpad(TouchpadFilePath, TouchpadMirror, previous); }
+                    catch (Exception restoreError) { throw new AggregateException(writeError, restoreError); }
+                }
+                throw;
+            }
+            if (touchpad.HasValue) _touchpadEnabled = touchpad.Value;
         }
-        finally { if (File.Exists(temporary)) File.Delete(temporary); }
-        Changed?.Invoke();
+        NotifyChanged();
+    }
+
+    private static void NotifyChanged()
+    {
+        foreach (var listener in Changed?.GetInvocationList() ?? Array.Empty<Delegate>())
+        {
+            try { ((Action)listener)(); }
+            catch (Exception ex) { ErrorPresenter.LogFallback("刷新触屏布局", ex); }
+        }
     }
 
     public static string? Validate(IReadOnlyList<TouchControlDefinition> controls)

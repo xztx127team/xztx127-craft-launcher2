@@ -71,7 +71,7 @@ public partial class LoginPage : UserControl
         
         Reload();
         _owner.RefreshSidebar();
-        StatusText.Text = $"离线账户 {name} 已添加。UUID: {account.Uuid}，请在下方列表中点「选用」。";
+        StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_73f45a3932e9b361", "离线账户 {0} 已添加。UUID: {1}，请在下方列表中点「选用」。", (name), (account.Uuid));
     }
 
     private async void AddMicrosoft_Click(object sender, RoutedEventArgs e)
@@ -85,7 +85,7 @@ public partial class LoginPage : UserControl
         }
         catch (AuthStepException ex)
         {
-            StatusText.Text = $"登录在「{ex.Step}」这一步失败，详情见弹窗。";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_4869eb8173d54d80", "登录在「{0}」这一步失败，详情见弹窗。", (ex.Step));
             ShowLoginFailure(ex);
             return;
         }
@@ -120,7 +120,7 @@ public partial class LoginPage : UserControl
             
             Reload();
             _owner.RefreshSidebar();
-            StatusText.Text = $"微软账户 {account.Username} 登录成功，请在下方列表中点「选用」。";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_d507354065c21379", "微软账户 {0} 登录成功，请在下方列表中点「选用」。", (account.Username));
         }
         catch (OperationCanceledException)
         {
@@ -130,7 +130,7 @@ public partial class LoginPage : UserControl
         catch (AuthStepException ex)
         {
             popup?.Dispatcher.Invoke(() => popup.Close());
-            StatusText.Text = $"登录在「{ex.Step}」这一步失败，详情见弹窗。";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_4869eb8173d54d80", "登录在「{0}」这一步失败，详情见弹窗。", (ex.Step));
             ShowLoginFailure(ex);
         }
         catch (Exception ex)
@@ -161,27 +161,14 @@ public partial class LoginPage : UserControl
         // 抛异常才知道原因的空窗口，不如现在就提示清楚，让用户直接去下载运行时或者改用浏览器登录。
         if (!WebView2RuntimeDetector.IsAvailable())
         {
-            var choice = MessageBoxDialog.ShowConfirm(
-                "本机未检测到 WebView2 运行时，无法使用内嵌登录。\n\n" +
-                "点「是」前往下载 WebView2 运行时（安装后重启本程序即可使用内嵌登录）；\n" +
-                "点「否」改用「浏览器登录」（不需要 WebView2，效果相同，只是登录过程会在系统默认浏览器里完成，需要手动复制验证码/等待自动跳转）。",
-                "未检测到 WebView2 运行时");
-
-            if (choice)
+            if (MessageBoxDialog.ShowConfirm(
+                Loc.T("Str_WebView2_DownloadPrompt", "本机未检测到 WebView2 运行时。是否直接下载微软官方在线安装程序？下载后请手动安装并重启启动器；也可以取消并使用浏览器登录。"),
+                Loc.T("Str_WebView2_Missing", "未检测到 WebView2 运行时")))
             {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(WebView2RuntimeDetector.DownloadUrl) { UseShellExecute = true });
-                }
-                catch (Exception ex)
-                {
-                    ErrorPresenter.LogTechnicalDetail($"打开 WebView2 下载页失败: {ex}");
-                    StatusText.Text = $"打开下载页失败，请手动访问：{WebView2RuntimeDetector.DownloadUrl}";
-                }
-            }
-            else
-            {
-                StatusText.Text = Loc.T("Str_Cs_Embedded_Sign_In_Cancelled_You_Can_Use_B", "已取消内嵌登录，可以点击「浏览器登录」改用系统浏览器完成登录。");
+                var queued = WebView2RuntimeDownloadService.StartWithSavePicker();
+                StatusText.Text = queued
+                    ? Loc.T("Str_WebView2_DownloadQueued", "WebView2 安装程序已加入下载管理。")
+                    : Loc.T("Str_WebView2_DownloadCanceled", "已取消下载，可使用浏览器登录。");
             }
             return;
         }
@@ -199,7 +186,7 @@ public partial class LoginPage : UserControl
         }
         catch (AuthStepException ex)
         {
-            StatusText.Text = $"登录在「{ex.Step}」这一步失败，详情见弹窗。";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_4869eb8173d54d80", "登录在「{0}」这一步失败，详情见弹窗。", (ex.Step));
             ShowLoginFailure(ex);
             return;
         }
@@ -217,7 +204,7 @@ public partial class LoginPage : UserControl
         }
         catch (AuthStepException ex)
         {
-            StatusText.Text = $"登录在「{ex.Step}」这一步失败，详情见弹窗。";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_4869eb8173d54d80", "登录在「{0}」这一步失败，详情见弹窗。", (ex.Step));
             ShowLoginFailure(ex);
             return;
         }
@@ -234,11 +221,11 @@ public partial class LoginPage : UserControl
             
             Reload();
             _owner.RefreshSidebar();
-            StatusText.Text = $"微软账户 {account.Username} 登录成功，请在下方列表中点「选用」。";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_d507354065c21379", "微软账户 {0} 登录成功，请在下方列表中点「选用」。", (account.Username));
         }
         catch (AuthStepException ex)
         {
-            StatusText.Text = $"登录在「{ex.Step}」这一步失败，详情见弹窗。";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_4869eb8173d54d80", "登录在「{0}」这一步失败，详情见弹窗。", (ex.Step));
             ShowLoginFailure(ex);
         }
         catch (Exception ex)
@@ -283,12 +270,12 @@ public partial class LoginPage : UserControl
             // 或者用同一个服务器再登另一个账号。
             AuthServerPasswordBox.Password = "";
 
-            StatusText.Text = $"认证服务器账户 {account.Username} 登录成功，请在下方列表中点「选用」。";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_858be9ed0253e330", "认证服务器账户 {0} 登录成功，请在下方列表中点「选用」。", (account.Username));
         }
         catch (AuthStepException ex)
         {
-            StatusText.Text = $"登录在「{ex.Step}」这一步失败，详情见弹窗。";
-            ErrorPresenter.ShowFriendlyError(ex.Message, $"[认证服务器登录失败 - {ex.Step}] {ex.Message}", "认证服务器登录失败");
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_4869eb8173d54d80", "登录在「{0}」这一步失败，详情见弹窗。", (ex.Step));
+            ErrorPresenter.ShowFriendlyError(ex.Message, XCL2.App.Services.Loc.F("Str_Legacy_11ce5f90878538c1", "[认证服务器登录失败 - {0}] {1}", (ex.Step), (ex.Message)), XCL2.App.Services.Loc.T("Str_Legacy_2d40a59114f754bf", "认证服务器登录失败"));
         }
         catch (Exception ex)
         {
@@ -310,7 +297,7 @@ public partial class LoginPage : UserControl
         {
             _owner.ConfigService.SelectAccount(acc.Id);
             _owner.RefreshSidebar();
-            StatusText.Text = $"已切换到账户：{acc.DisplayLabel}";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_7aa071cc5c4b14ad", "已切换到账户：{0}", (acc.DisplayLabel));
         }
     }
 
@@ -320,7 +307,7 @@ public partial class LoginPage : UserControl
         Clipboard.SetText(acc.Uuid ?? "");
         if (_owner.ConfigService.Config.Ux50InputLocalCopyFeedback)
             InputExperienceService.ShowCopied((FrameworkElement)sender);
-        else ToastService.ShowSuccess("UUID 已复制");
+        else ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_2f72d61f2c3cc5e8", "UUID 已复制"));
     }
 
     private void OpenAccountPortal_Click(object sender, RoutedEventArgs e)
@@ -334,11 +321,11 @@ public partial class LoginPage : UserControl
         };
         if (url == null)
         {
-            StatusText.Text = "离线账户的皮肤可使用「皮肤」按钮导入或设置预设皮肤。";
+            StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_6859e18d190cd002", "离线账户的皮肤可使用「皮肤」按钮导入或设置预设皮肤。");
             return;
         }
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch { StatusText.Text = "打开账户页面失败。"; }
+        try { XCL2.App.Services.ExternalLinkService.OpenInBrowser(url); }
+        catch { StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_e659aae56b403a89", "打开账户页面失败。"); }
     }
 
     private void SkinModel_Click(object sender, RoutedEventArgs e)
@@ -358,7 +345,7 @@ public partial class LoginPage : UserControl
         {
             _owner.ConfigService.AddOrUpdateAccount(acc);
             Reload();
-            StatusText.Text = $"已更新账户 {acc.Username} 的皮肤设置。";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_dcbea176b06ac211", "已更新账户 {0} 的皮肤设置。", (acc.Username));
         }
     }
 
@@ -373,8 +360,8 @@ public partial class LoginPage : UserControl
 
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "选择一张头像照片",
-            Filter = "图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif",
+            Title = XCL2.App.Services.Loc.T("Str_Legacy_fc92b8e1f743706f", "选择一张头像照片"),
+            Filter = XCL2.App.Services.Loc.T("Str_Legacy_50958c952078b8b0", "图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.gif"),
             CheckFileExists = true
         };
         if (dialog.ShowDialog() != true) return;
@@ -385,12 +372,12 @@ public partial class LoginPage : UserControl
             acc.AvatarPhotoPath = skinService.SaveAvatarPhoto(acc.Id, dialog.FileName);
             _owner.ConfigService.AddOrUpdateAccount(acc);
             Reload();
-            StatusText.Text = $"已为账户 {acc.Username} 设置头像照片。";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1224056bcd20c034", "已为账户 {0} 设置头像照片。", (acc.Username));
         }
         catch (Exception ex)
         {
             ErrorPresenter.LogFallback("导入头像照片失败", ex);
-            StatusText.Text = "导入头像照片失败，请确认文件没有被其它程序占用后重试。";
+            StatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_f1db5138a36a813a", "导入头像照片失败，请确认文件没有被其它程序占用后重试。");
         }
     }
 
@@ -400,7 +387,7 @@ public partial class LoginPage : UserControl
         if (sender is not FrameworkElement { Tag: Account acc }) return;
         if (string.IsNullOrWhiteSpace(acc.AvatarPhotoPath))
         {
-            StatusText.Text = $"账户 {acc.Username} 目前没有设置头像照片。";
+            StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_e031306855bfc796", "账户 {0} 目前没有设置头像照片。", (acc.Username));
             return;
         }
 
@@ -408,20 +395,20 @@ public partial class LoginPage : UserControl
         acc.AvatarPhotoPath = null;
         _owner.ConfigService.AddOrUpdateAccount(acc);
         Reload();
-        StatusText.Text = $"已清除账户 {acc.Username} 的头像照片。";
+        StatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_e04b76998f9b44e8", "已清除账户 {0} 的头像照片。", (acc.Username));
     }
 
     private static void ShowLoginFailure(AuthStepException ex)
     {
         var friendly = ex.Step switch
         {
-            "获取登录令牌" or "请求登录代码" => "登录请求失败，可能是网络连接问题，或微软登录服务暂时不可用，请检查网络后重试。",
-            "Minecraft 服务登录" => "登录到 Minecraft 服务失败，可能是网络问题，也可能是该微软账户还没有购买 Minecraft，请确认账户状态后重试。",
-            "获取游戏档案" => "获取游戏档案失败，可能是该微软账户还没有创建过 Minecraft 游戏角色，请先在官网完成角色创建。",
-            _ => $"登录在「{ex.Step}」这一步失败，可能是网络连接问题，请检查网络后重试。"
+            "获取登录令牌" or "请求登录代码" => XCL2.App.Services.Loc.T("Str_Legacy_25692724b3f2dd6a", "登录请求失败，可能是网络连接问题，或微软登录服务暂时不可用，请检查网络后重试。"),
+            "Minecraft 服务登录" => XCL2.App.Services.Loc.T("Str_Legacy_1d064c88b0d4fd9b", "登录到 Minecraft 服务失败，可能是网络问题，也可能是该微软账户还没有购买 Minecraft，请确认账户状态后重试。"),
+            "获取游戏档案" => XCL2.App.Services.Loc.T("Str_Legacy_3640b4147672bdc3", "获取游戏档案失败，可能是该微软账户还没有创建过 Minecraft 游戏角色，请先在官网完成角色创建。"),
+            _ => XCL2.App.Services.Loc.F("Str_Legacy_fa4a8d7afdb6b476", "登录在「{0}」这一步失败，可能是网络连接问题，请检查网络后重试。", (ex.Step))
         };
 
-        ErrorPresenter.ShowFriendlyError(friendly, $"[登录失败 - {ex.Step}] {ex.Message}", "微软账户登录失败");
+        ErrorPresenter.ShowFriendlyError(friendly, XCL2.App.Services.Loc.F("Str_Legacy_2849e2420e1e6eda", "[登录失败 - {0}] {1}", (ex.Step), (ex.Message)), XCL2.App.Services.Loc.T("Str_Legacy_dfe5044d3ea3d0e0", "微软账户登录失败"));
     }
 
     private void RemoveAccount_Click(object sender, RoutedEventArgs e)

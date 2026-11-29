@@ -86,7 +86,7 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
                 case ServerCoreType.LegacyFabric: LoaderLegacyFabric.IsChecked = true; break;
             }
             BuildVersionPanel.Visibility = loaderType == ServerCoreType.NeoForge ? Visibility.Collapsed : Visibility.Visible;
-            BuildVersionLabel.Text = loaderType == ServerCoreType.Forge ? "安装器版本" : "构建版本";
+            BuildVersionLabel.Text = loaderType == ServerCoreType.Forge ? XCL2.App.Services.Loc.T("Str_Legacy_5ac1349a188e4260", "安装器版本") : XCL2.App.Services.Loc.T("Str_Ui_Build", "构建版本");
         }
         else
         {
@@ -123,12 +123,12 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
             ? Visibility.Collapsed : Visibility.Visible;
         BuildVersionLabel.Text = loaderType switch
         {
-            ServerCoreType.Fabric => "Loader 版本",
-            ServerCoreType.LegacyFabric => "Loader 版本",
-            ServerCoreType.Quilt => "Loader 版本",
-            ServerCoreType.Forge => "安装器版本",
-            ServerCoreType.OptiFine => "OptiFine 版本",
-            _ => "构建版本"
+            ServerCoreType.Fabric => XCL2.App.Services.Loc.T("Str_Legacy_84d546a7fd0bb822", "Loader 版本"),
+            ServerCoreType.LegacyFabric => XCL2.App.Services.Loc.T("Str_Legacy_84d546a7fd0bb822", "Loader 版本"),
+            ServerCoreType.Quilt => XCL2.App.Services.Loc.T("Str_Legacy_84d546a7fd0bb822", "Loader 版本"),
+            ServerCoreType.Forge => XCL2.App.Services.Loc.T("Str_Legacy_5ac1349a188e4260", "安装器版本"),
+            ServerCoreType.OptiFine => XCL2.App.Services.Loc.T("Str_Legacy_206eff174b4a64d3", "OptiFine 版本"),
+            _ => XCL2.App.Services.Loc.T("Str_Ui_Build", "构建版本")
         };
 
         // Fabric/Quilt/Legacy Fabric 都走各自 Meta API 的现成 profile json，不需要本地跑安装器，
@@ -198,7 +198,7 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[获取版本列表失败] {ex}", "获取版本列表失败");
+            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_31bc3bf2c0773f8d", "[获取版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Versions", "获取版本列表失败"));
         }
         finally
         {
@@ -234,7 +234,7 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
             if (builds.Count == 0 && _selectedLoaderType == ServerCoreType.OptiFine)
             {
 
-                BuildVersionHintText.Text = $"Minecraft {mcVersion} 暂无 OptiFine 构建（不是所有版本 OptiFine 官方都发布过），请换一个版本。";
+                BuildVersionHintText.Text = XCL2.App.Services.Loc.F("Str_Legacy_79df47a8b17e7f80", "Minecraft {0} 暂无 OptiFine 构建（不是所有版本 OptiFine 官方都发布过），请换一个版本。", (mcVersion));
                 BuildVersionHintText.Visibility = Visibility.Visible;
             }
         }
@@ -243,11 +243,11 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
             // 这一类是我们自己在 ClientLoaderInstallService 里抛出的"人话"异常
             // （比如"Fabric 还没有为 MC xxx 发布 Loader"），直接把原文给用户，
             // 不要再套一层笼统的"可能是网络连接问题"，那会把真正的原因盖掉。
-            ErrorPresenter.ShowFriendlyError(ex.Message, $"[获取构建版本列表失败] {ex}", "获取构建版本列表失败");
+            ErrorPresenter.ShowFriendlyError(ex.Message, XCL2.App.Services.Loc.F("Str_Legacy_4ddf6bfa23548f0d", "[获取构建版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Builds", "获取构建版本列表失败"));
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Build_List_This_Is_Us", "获取构建版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), $"[获取构建版本列表失败] {ex}", "获取构建版本列表失败");
+            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Build_List_This_Is_Us", "获取构建版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_4ddf6bfa23548f0d", "[获取构建版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Builds", "获取构建版本列表失败"));
         }
     }
 
@@ -264,13 +264,13 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
         {
             
 
-            InstanceNameHintText.Text = "留空：安装完成后使用默认命名（版本号+加载器+加载器版本）";
+            InstanceNameHintText.Text = XCL2.App.Services.Loc.T("Str_Legacy_cd902be41c18cbfb", "留空：安装完成后使用默认命名（版本号+加载器+加载器版本）");
             return;
         }
         var sanitized = ModpackInstallService.SanitizeInstanceName(raw);
         InstanceNameHintText.Text = string.Equals(raw.Trim(), sanitized, StringComparison.Ordinal)
-            ? "会在 versions 文件夹下建一个同名目录（重名时自动加编号）"
-            : $"名称里有文件夹不允许的字符，实际会建成：{sanitized}";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_64128eb7eb1b8f09", "会在 versions 文件夹下建一个同名目录（重名时自动加编号）")
+            : XCL2.App.Services.Loc.F("Str_Legacy_03c04f579fefd732", "名称里有文件夹不允许的字符，实际会建成：{0}", (sanitized));
     }
 
     /// <summary>
@@ -306,8 +306,8 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
         InstanceNameBox.Text = suggested;
         _isUpdatingInstanceNameProgrammatically = false;
         InstanceNameHintText.Text = string.IsNullOrEmpty(suggested)
-            ? "请先选择完整的版本信息"
-            : "默认命名（版本号+加载器+加载器版本），可以直接修改";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_a92f04939ce36656", "请先选择完整的版本信息")
+            : XCL2.App.Services.Loc.T("Str_Legacy_28bc5c1bf90323de", "默认命名（版本号+加载器+加载器版本），可以直接修改");
     }
 
     /// <summary>
@@ -329,8 +329,7 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
         }
 
         var estimated = ServerJavaRequirement.EstimateMajorVersionForMcVersion(mcVersion);
-        JavaRequirementHintText.Text = $"提示：MC {mcVersion} 预计需要 Java {estimated} 来运行安装器" +
-            "（点击「自动检测」尝试匹配，找不到时需要先去「设置」页下载对应版本的 Java）。";
+        JavaRequirementHintText.Text = XCL2.App.Services.Loc.F("Str_Legacy_28f505416e4678a4", "提示：MC {0} 预计需要 Java {1} 来运行安装器（点击「自动检测」尝试匹配，找不到时需要先去「设置」页下载对应版本的 Java）。", (mcVersion), (estimated));
         JavaRequirementHintText.Visibility = Visibility.Visible;
     }
 
@@ -372,9 +371,9 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
         }
 
         if (_selectedLoaderType is not (ServerCoreType.Fabric or ServerCoreType.Quilt or ServerCoreType.LegacyFabric or ServerCoreType.Vanilla) &&
-            (string.IsNullOrWhiteSpace(JavaPathBox.Text) || !File.Exists(JavaPathBox.Text)))
+            (JavaEnvironmentPaths.ResolveExecutable(JavaPathBox.Text) == null))
         {
-            MessageBoxDialog.ShowInfo("请提供一个有效的 Java 路径（点击「自动检测」或手动填写），Forge/NeoForge 安装器需要本地 Java 才能运行。", Loc.T("Str_Status_Tip", "提示"));
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_0729ac340e19a074", "请提供一个有效的 Java 路径（点击「自动检测」或手动填写），Forge/NeoForge 安装器需要本地 Java 才能运行。"), Loc.T("Str_Status_Tip", "提示"));
             return;
         }
 
@@ -382,7 +381,7 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
             .FirstOrDefault(f => f.Path == _owner.ConfigService.Config.SelectedFolderPath)?.Path;
         if (string.IsNullOrEmpty(minecraftDir))
         {
-            MessageBoxDialog.ShowWarning("没有找到当前选中的 .minecraft 文件夹，请先在「版本管理」页选择/添加一个文件夹。", Loc.T("Str_Status_Tip", "提示"));
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_7c322de37c66308a", "没有找到当前选中的 .minecraft 文件夹，请先在「版本管理」页选择/添加一个文件夹。"), Loc.T("Str_Status_Tip", "提示"));
             return;
         }
 
@@ -394,22 +393,19 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
         if (_selectedLoaderType == ServerCoreType.OptiFine)
         {
             var proceed = MessageBoxDialog.ShowConfirm(
-                "OptiFine 对很多 Mod 的兼容性不太好，容易跟需要 Mixin 注入或者光影相关的 Mod 冲突；" +
-                "在较新版本上，它的性能也往往不如 Sodium（俗称\"钠\"）这类基于 Fabric 的现代渲染优化 Mod。\n\n" +
-                "如果只是单纯想要光影/高清材质支持，不一定非要 OptiFine 不可，可以考虑 Fabric + Sodium + Iris 该组合。\n\n" +
-                "仍然要继续安装 OptiFine 吗？",
-                "安装前提醒：OptiFine 兼容性");
+                XCL2.App.Services.Loc.T("Str_Legacy_c3434e65a9a0dbb7", "OptiFine 对很多 Mod 的兼容性不太好，容易跟需要 Mixin 注入或者光影相关的 Mod 冲突；在较新版本上，它的性能也往往不如 Sodium（俗称\"钠\"）这类基于 Fabric 的现代渲染优化 Mod。\n\n如果只是单纯想要光影/高清材质支持，不一定非要 OptiFine 不可，可以考虑 Fabric + Sodium + Iris 该组合。\n\n仍然要继续安装 OptiFine 吗？"),
+                XCL2.App.Services.Loc.T("Str_Legacy_afda37d6ec66feda", "安装前提醒：OptiFine 兼容性"));
             if (!proceed) return;
         }
 
         _isInstalling = true;
         InstallBtn.IsEnabled = false;
         ProgressPanel.Visibility = Visibility.Visible;
-        ProgressStageText.Text = "已加入右上角下载任务栏";
+        ProgressStageText.Text = XCL2.App.Services.Loc.T("Str_Legacy_dc11ea2c0e6ce362", "已加入右上角下载任务栏");
 
         // 固定这次安装的选项，避免排队时界面选择变化影响已经登记的任务。
         var loaderType = _selectedLoaderType;
-        var javaPath = JavaPathBox.Text;
+        var javaPath = JavaEnvironmentPaths.ResolveExecutable(JavaPathBox.Text, preferConsole: true) ?? JavaPathBox.Text;
         var rawIdentifier = (BuildVersionCombo.SelectedItem as ServerCoreBuild)?.RawIdentifier ?? "";
         var installFabricApi = InstallFabricApiCheck.IsChecked == true;
         var installQsl = InstallQslCheck.IsChecked == true;
@@ -418,7 +414,7 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
         try
         {
             var installedId = await DownloadQueueService.Instance.RunAndWaitAsync(
-                $"安装 {mcVersion}（{loaderType}）", async (item, ct) =>
+                XCL2.App.Services.Loc.F("Str_Legacy_6fd8c733123977aa", "安装 {0}（{1}）", (mcVersion), (loaderType)), async (item, ct) =>
                 {
                     var queueProgress = item.CreateProgress();
                     IProgress<ProgressInfo> progress = new Progress<ProgressInfo>(p =>
@@ -443,7 +439,7 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
                             var entry = _versionManifest?.Versions.FirstOrDefault(v => v.Id == mcVersion);
                             if (entry == null)
                             {
-                                throw new InvalidOperationException("找不到该版本的清单信息，请重新打开该窗口再试一次。");
+                                throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_7e627d85662e9f27", "找不到该版本的清单信息，请重新打开该窗口再试一次。"));
                             }
                             await _vanillaDownloader.InstallVersionAsync(minecraftDir, entry, progress, ct);
                             versionId = entry.Id;
@@ -514,17 +510,17 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
             InstalledVersionId = installedId;
             _owner.RefreshVersionsPageIfActive();
             if (_overlayClosed) return;
-            MessageBoxDialog.ShowInfo($"版本「{installedId}」安装完成！\n可以在「已安装版本」列表里选中它。", "成功");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_99abb2e723d2d49a", "版本「{0}」安装完成！\n可以在「已安装版本」列表里选中它。", (installedId)), XCL2.App.Services.Loc.T("Str_Status_Success", "成功"));
             CloseWith(true);
         }
         catch (OperationCanceledException)
         {
-            if (!_overlayClosed) ToastService.ShowInfo("安装已取消，已校验的完整文件会保留。");
+            if (!_overlayClosed) ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_db9796023a19dce6", "安装已取消，已校验的完整文件会保留。"));
         }
         catch (Exception ex)
         {
             if (_overlayClosed) return;
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Installation_Failed_This_Could_Be_A_Netw", "安装失败，可能是网络连接问题、下载源暂时不可用，或安装文件已损坏，请检查网络后重试。"), $"[安装失败] {ex}", "安装失败");
+            ErrorPresenter.ShowDownloadFailure(Loc.T("Str_Cs_Installation_Failed_This_Could_Be_A_Netw", "安装失败，可能是网络连接问题、下载源暂时不可用，或安装文件已损坏，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_aee90eed0e224cf7", "[安装失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Installation_Failed", "安装失败"));
         }
         finally
         {

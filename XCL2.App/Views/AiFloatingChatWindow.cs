@@ -15,13 +15,11 @@ internal sealed class AiFloatingChatWindow : Window, IGlobalWindowTreatmentExemp
     private readonly MainWindow _launcher;
     private readonly HttpClient _http = new() { Timeout = Timeout.InfiniteTimeSpan };
     private bool _shuttingDown;
-    private bool _hidingChat;
-    private bool _minimizing;
-    private readonly System.Windows.Media.TranslateTransform _windowMove = new();
     private readonly Action _showBallSettings;
     internal AiAssistantPanel Panel { get; }
     private Grid _panelRoot = null!;
     private AiFloatingBallScope _scope;
+    internal AiFloatingBallScope CurrentScope => _scope;
     internal Action? LauncherRevealRequested { get; set; }
     internal Action? LauncherCollapseRequested { get; set; }
 
@@ -30,7 +28,7 @@ internal sealed class AiFloatingChatWindow : Window, IGlobalWindowTreatmentExemp
     {
         _launcher = launcher;
         _showBallSettings = showBallSettings;
-        Title = "AI助手";
+        Title = XCL2.App.Services.Loc.T("Str_Legacy_e67e4c4c274b3e87", "AI助手");
         Width = Math.Min(440, SystemParameters.WorkArea.Width - 32);
         Height = Math.Min(620, SystemParameters.WorkArea.Height - 48);
         MinWidth = Math.Min(360, SystemParameters.WorkArea.Width - 32);
@@ -46,7 +44,7 @@ internal sealed class AiFloatingChatWindow : Window, IGlobalWindowTreatmentExemp
             WindowChromeService.ApplyNativeTransitionPreference(this);
         };
         WindowStartupLocation = WindowStartupLocation.Manual;
-        SetResourceReference(BackgroundProperty, "PanelBrush");
+        SetResourceReference(BackgroundProperty, "PopupSurfaceBrush");
         SetResourceReference(ForegroundProperty, "TextPrimaryBrush");
         var service = new AiAssistantService(config, App.DataDir, _http)
         {
@@ -59,25 +57,26 @@ internal sealed class AiFloatingChatWindow : Window, IGlobalWindowTreatmentExemp
             HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
         Panel.EnableSideDrawerView();
         Panel.Attach(service, config);
-        Panel.CloseRequested += (_, _) => { if (_scope == AiFloatingBallScope.Launcher) LauncherCollapseRequested?.Invoke(); else HideWithTransition(); };
-        Panel.SettingsRequested += (_, _) => OpenAiSettings();
-        var root = _panelRoot = new Grid { RenderTransform = _windowMove };
+        Panel.CloseRequested += (_, _) => { if (_scope == AiFloatingBallScope.Launcher) LauncherCollapseRequested?.Invoke(); else HideChat(); };
+        Panel.SettingsRequested += (_, entryPoint) => OpenAiSettings(entryPoint);
+        var root = _panelRoot = new Grid();
+        root.SetResourceReference(Grid.BackgroundProperty, "PopupSurfaceBrush");
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         var caption = new Grid { Margin = new Thickness(16, 6, 8, 0) };
-        caption.SetResourceReference(System.Windows.Controls.Panel.BackgroundProperty, "PanelBrush");
+        caption.SetResourceReference(System.Windows.Controls.Panel.BackgroundProperty, "PopupSurfaceBrush");
         caption.ColumnDefinitions.Add(new ColumnDefinition());
         caption.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         titleRow.Children.Add(AiAssistantPanel.CreateCompactTitle());
-        var dock = new Button { Content = "回到启动器", FontSize = 11, Margin = new Thickness(12, 0, 0, 0),
-            Padding = new Thickness(8, 4, 8, 4), ToolTip = "将当前对话移回启动器内，保留历史、选中模型和正在进行的请求。" };
+        var dock = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_6e7f15c406b2bbd6", "回到启动器"), FontSize = 11, Margin = new Thickness(12, 0, 0, 0),
+            Padding = new Thickness(8, 4, 8, 4), ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_fafd456c40803795", "将当前对话移回启动器内，保留历史、选中模型和正在进行的请求。") };
         dock.SetResourceReference(StyleProperty, "QuietActionButton");
         WindowChrome.SetIsHitTestVisibleInChrome(dock, true);
         dock.Click += (_, _) => _launcher.DockFloatingAiChat();
         titleRow.Children.Add(dock);
         caption.Children.Add(titleRow);
-        caption.ToolTip = "拖动标题移动窗口；右键可配置 AI、悬浮球外观和窗口置顶。";
+        caption.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_e6c311a3e21af3fc", "拖动标题移动窗口；右键可配置 AI、悬浮球外观和窗口置顶。");
         // Only blank caption space starts a native window drag. Buttons retain their
         // mouse capture until Click; right-click still opens the configuration menu.
         WindowChrome.SetIsHitTestVisibleInChrome(caption, true);
@@ -103,22 +102,17 @@ internal sealed class AiFloatingChatWindow : Window, IGlobalWindowTreatmentExemp
             button.Click += (_, _) => action();
             windowButtons.Children.Add(button);
         }
-        CaptionButton("IconWinMinimize", "最小化", "最小化到任务栏", MinimizeChat);
-        CaptionButton("IconWinClose", "关闭", "关闭聊天窗口，保留当前对话和后台请求；点击悬浮球可重新打开。", HideWithTransition);
+        CaptionButton("IconWinMinimize", "最小化", XCL2.App.Services.Loc.T("Str_Legacy_ec9c61c474e6003a", "最小化到任务栏"), MinimizeChat);
+        CaptionButton("IconWinClose", "关闭", XCL2.App.Services.Loc.T("Str_Legacy_7180d97ee84954df", "关闭聊天窗口，保留当前对话和后台请求；点击悬浮球可重新打开。"), HideChat);
         root.Children.Add(caption);
         Grid.SetRow(Panel, 1); root.Children.Add(Panel);
         Content = root;
         RoundedWindowService.Attach(this, root);
-        StateChanged += (_, _) =>
-        {
-            if (WindowState != WindowState.Minimized && IsVisible && !_shuttingDown)
-                UiAnimationHelper.SettleScale(root, new System.Windows.Media.ScaleTransform(), kind: AnimationKind.WindowRestore);
-        };
         Closing += OnClosing;
         KeyDown += (_, args) =>
         {
             if (args.Key != Key.Escape) return;
-            HideWithTransition(); args.Handled = true;
+            HideChat(); args.Handled = true;
         };
     }
 
@@ -131,17 +125,17 @@ internal sealed class AiFloatingChatWindow : Window, IGlobalWindowTreatmentExemp
             item.Click += (_, _) => action();
             menu.Items.Add(item);
         }
-        Add("AI 设置…", "配置接口、模型、联网搜索、自动保存与助手权限。", OpenAiSettings);
-        Add("悬浮球外观与位置…", "调整悬浮球颜色、样式、显示范围及独立置顶设置。", _showBallSettings);
-        var topmost = new MenuItem { Header = "聊天窗口置顶", IsCheckable = true,
-            ToolTip = "桌面聊天窗口保持在其他普通窗口上方；与悬浮球置顶分别保存。" };
+        Add(XCL2.App.Services.Loc.T("Str_Legacy_a55d4cc7cd41ca43", "AI 设置…"), XCL2.App.Services.Loc.T("Str_Legacy_24bd11c66d39564c", "配置接口、模型、联网搜索、自动保存与助手权限。"), OpenAiSettings);
+        Add(XCL2.App.Services.Loc.T("Str_Legacy_86552ca768c17434", "悬浮球外观与位置…"), XCL2.App.Services.Loc.T("Str_Legacy_991f3bfac7455c37", "调整悬浮球颜色、样式、显示范围及独立置顶设置。"), _showBallSettings);
+        var topmost = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_8d41a8c8047efaa6", "聊天窗口置顶"), IsCheckable = true,
+            ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_2f1b211d8132bcd0", "桌面聊天窗口保持在其他普通窗口上方；与悬浮球置顶分别保存。") };
         topmost.Click += (_, _) => _launcher.SetAiFloatingTopmost(ball: false, enabled: topmost.IsChecked);
         menu.Items.Add(topmost);
         menu.Opened += (_, _) => topmost.IsChecked = _launcher.ConfigService.Config.AiFloatingBeta.ChatTopmost;
         menu.Items.Add(new Separator());
-        Add("新对话", "当前对话会保留在历史中。", Panel.NewFloatingConversation);
-        Add("回到启动器", "将当前对话移回启动器内。", _launcher.DockFloatingAiChat);
-        Add("关闭聊天窗口", "收起窗口，后台请求继续；点击悬浮球可回来。", HideWithTransition);
+        Add(XCL2.App.Services.Loc.T("Str_Legacy_cd73281b4ca00d91", "新对话"), XCL2.App.Services.Loc.T("Str_Legacy_1f99f3db1d81cbaa", "当前对话会保留在历史中。"), Panel.NewFloatingConversation);
+        Add(XCL2.App.Services.Loc.T("Str_Legacy_6e7f15c406b2bbd6", "回到启动器"), XCL2.App.Services.Loc.T("Str_Legacy_351e1a81352587c8", "将当前对话移回启动器内。"), _launcher.DockFloatingAiChat);
+        Add(XCL2.App.Services.Loc.T("Str_Legacy_13d02b12ed8bf43d", "关闭聊天窗口"), XCL2.App.Services.Loc.T("Str_Legacy_d6052e97ed15bebd", "收起窗口，后台请求继续；点击悬浮球可回来。"), HideChat);
         return menu;
     }
 
@@ -156,8 +150,6 @@ internal sealed class AiFloatingChatWindow : Window, IGlobalWindowTreatmentExemp
     internal void Reveal()
     {
         if (_shuttingDown) return;
-        _hidingChat = _minimizing = false;
-        UiAnimationHelper.Reset(_panelRoot, _windowMove);
         if (_scope == AiFloatingBallScope.Launcher && LauncherRevealRequested != null)
         { LauncherRevealRequested(); return; }
         AttachPanelToWindow();
@@ -166,16 +158,10 @@ internal sealed class AiFloatingChatWindow : Window, IGlobalWindowTreatmentExemp
             if (!owner.IsVisible) owner.Show();
             if (owner.WindowState == WindowState.Minimized) owner.WindowState = WindowState.Normal;
         }
-        var opening = !IsVisible;
-        if (opening)
-        {
-            _panelRoot.Opacity = 1 - .65 * AnimationSettingsService.Intensity(AnimationKind.WindowOpen);
-            Show();
-        }
+        if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         Focus();
-        if (opening) UiAnimationHelper.SettleScale(_panelRoot, new System.Windows.Media.ScaleTransform(), kind: AnimationKind.WindowOpen);
     }
 
     internal void DetachPanelFromWindow()
@@ -196,39 +182,25 @@ internal sealed class AiFloatingChatWindow : Window, IGlobalWindowTreatmentExemp
     {
         if (_shuttingDown) return;
         e.Cancel = true;
-        HideWithTransition();
+        HideChat();
     }
 
     private void MinimizeChat()
     {
-        if (_shuttingDown || _minimizing || WindowState == WindowState.Minimized) return;
-        _hidingChat = false;
-        _minimizing = true;
-        UiAnimationHelper.BeforeMinimize(_panelRoot, _windowMove, () =>
-        {
-            _minimizing = false;
-            if (!_shuttingDown) WindowState = WindowState.Minimized;
-            UiAnimationHelper.Reset(_panelRoot, _windowMove);
-        });
+        if (!_shuttingDown) WindowState = WindowState.Minimized;
     }
 
-    private void HideWithTransition()
+    private void HideChat()
     {
-        if (_shuttingDown || _hidingChat || !IsVisible) return;
-        _hidingChat = true;
-        _minimizing = false;
-        UiAnimationHelper.FadeOutMove(_panelRoot, _windowMove, 5, () =>
-        {
-            _hidingChat = false;
-            Hide();
-            UiAnimationHelper.Reset(_panelRoot, _windowMove);
-        });
+        if (!_shuttingDown && IsVisible) Hide();
     }
 
-    internal void OpenAiSettings()
+    internal void OpenAiSettings() => OpenAiSettings(EventArgs.Empty);
+
+    private void OpenAiSettings(EventArgs entryPoint)
     {
-        var settings = new AiAssistantSettingsPanel(_launcher.AiAssistantConfig);
-        var dialog = new Window { Owner = IsVisible ? this : _launcher, Title = "AI 助手设置", Width = Math.Min(900, SystemParameters.WorkArea.Width - 60),
+        var settings = new AiAssistantSettingsPanel(_launcher.AiAssistantConfig, entryPoint);
+        var dialog = new Window { Owner = IsVisible ? this : _launcher, Title = XCL2.App.Services.Loc.T("Str_Legacy_f27587cdcf797585", "AI 助手设置"), Width = Math.Min(900, SystemParameters.WorkArea.Width - 60),
             Height = Math.Min(760, SystemParameters.WorkArea.Height - 60), Content = settings,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
         var closeApproved = false;
@@ -251,7 +223,7 @@ internal sealed class AiFloatingChatWindow : Window, IGlobalWindowTreatmentExemp
                 if (dialog.IsVisible) settings.RequestDismiss();
             }));
         };
-        settings.UnsavedChangesPrompt = () => OwnedMessageDialog.Show(dialog, "AI 助手设置尚未保存，是否保存本次修改？", "保存 AI 助手设置",
+        settings.UnsavedChangesPrompt = () => OwnedMessageDialog.Show(dialog, XCL2.App.Services.Loc.T("Str_Legacy_b2f3309ea2a61d26", "AI 助手设置尚未保存，是否保存本次修改？"), XCL2.App.Services.Loc.T("Str_Legacy_3d4eaa1bb6bd0699", "保存 AI 助手设置"),
             MessageBoxButton.YesNoCancel, MessageBoxImage.Question) switch
         {
             MessageBoxResult.Yes => XclMessageResult.Yes,
@@ -259,20 +231,7 @@ internal sealed class AiFloatingChatWindow : Window, IGlobalWindowTreatmentExemp
             _ => XclMessageResult.Cancel
         };
         settings.SettingsWarningPrompt = (message, title) => OwnedMessageDialog.Show(dialog, message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
-        settings.Saved += (_, config) =>
-        {
-            _launcher.AiAssistantConfig = config;
-            _launcher.AiAssistantService.UpdateConfig(config);
-            _launcher.PersistAiAssistantConfig();
-            _launcher.RefreshAiPanelsAfterFloatingSettings();
-            // Refresh credentials/catalog while retaining the floating conversation's live selection.
-            var local = _launcher.CreateFloatingAiConfig();
-            local.WorkMode = Panel.FloatingConfig.WorkMode;
-            local.RoutingMode = Panel.FloatingConfig.RoutingMode;
-            local.SelectedModel = Panel.FloatingConfig.SelectedModel;
-            local.LastSessionId = Panel.FloatingConfig.LastSessionId;
-            Panel.ApplyConfig(local);
-        };
+        settings.Saved += (_, config) => _launcher.SaveAiAssistantConfig(config);
         dialog.ShowDialog();
     }
 

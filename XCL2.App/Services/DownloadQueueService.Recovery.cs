@@ -42,6 +42,7 @@ public sealed partial class DownloadQueueService
                     return _recover(request, item, ct);
                 })
                 {
+                    PreservePartsOnPause = request.Kind == "java",
                     RecoveryId = record.Id, RecoveryRequest = request, OriginPage = "下载中心（上次任务恢复）",
                     TargetFolderPath = request.Folder, TargetVersionId = request.VersionId,
                     Status = DownloadQueueItemStatus.Paused, StatusText = "上次下载未完成，点击继续",

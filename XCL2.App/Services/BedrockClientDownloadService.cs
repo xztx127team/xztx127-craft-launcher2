@@ -508,6 +508,7 @@ public class BedrockClientDownloadService
                 var parsed = ParseGdkMeta(json);
                 if (parsed.Count > 0) return parsed;
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch
             {
                 // 试下一个镜像
@@ -590,8 +591,8 @@ public class BedrockClientDownloadService
   </s:Body>
 </s:Envelope>", versionUuid);
 
-            var content = new StringContent(soapBody, Encoding.UTF8, "application/soap+xml");
-            var resp = await http.PostAsync(
+            using var content = new StringContent(soapBody, Encoding.UTF8, "application/soap+xml");
+            using var resp = await http.PostAsync(
                 "https://fe3.delivery.mp.microsoft.com/ClientWebService/client.asmx",
                 content, ct);
 
@@ -608,6 +609,7 @@ public class BedrockClientDownloadService
 
             return anyUrls.FirstOrDefault();
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             ErrorPresenter.LogFallback("通过 FE3 API 获取基岩版下载链接失败", ex);
@@ -661,41 +663,50 @@ public class BedrockClientDownloadService
     private async Task<string> DownloadFromUrlAsync(IEnumerable<string> urls, string versionName, string targetDir,
         IProgress<ProgressInfo>? progress, CancellationToken ct)
     {
-        Directory.CreateDirectory(targetDir);
-
+        ct.ThrowIfCancellationRequested();
         var urlList = urls.ToList();
         var firstUrl = urlList.FirstOrDefault();
         var ext = string.IsNullOrEmpty(firstUrl) ? ".appx" : Path.GetExtension(new Uri(firstUrl).AbsolutePath);
         if (string.IsNullOrEmpty(ext)) ext = ".appx";
         var fileName = $"Minecraft-{versionName}{ext}";
+        if (ArchiveImportSafety.ValidateRelative(fileName).Length != 1)
+            throw new InvalidDataException("安装包名称不能包含目录。");
 
         // 安装包缓存放在目标目录 version_save 下：同一版本再次安装时直接复用，
-        // 不重新下载（首次下载完成后校验完整性，损坏就删除重下）。
+        // 不重新下载；新包必须先通过校验才能替换缓存。
         var versionSaveDir = Path.Combine(targetDir, "version_save");
-        Directory.CreateDirectory(versionSaveDir);
         var filePath = Path.Combine(versionSaveDir, fileName);
-
-        if (!IsValidPackage(filePath))
+        var initial = await Task.Run(() =>
+        {
+            ArchiveImportSafety.CheckLinks(filePath);
+            var valid = IsValidPackage(filePath, out var reason);
+            return (Valid: valid, Reason: reason);
+        }, ct);
+        var packageReady = initial.Valid;
+        if (!packageReady)
         {
             // 全局缓存索引：其他目录里已缓存过同一版本的安装包，直接复用，不再重复下载
             var cachedEntry = GamePackageCacheIndex.Find(versionName, "client");
-            if (cachedEntry != null && IsValidPackage(cachedEntry.FilePath))
+            if (cachedEntry != null)
             {
                 try
                 {
-                    File.Copy(cachedEntry.FilePath, filePath, overwrite: true);
+                    await DownloadCacheCopy.CopyAsync(cachedEntry.FilePath, filePath, ValidateDownloadedPackage, ct);
+                    packageReady = true;
+                    DownloadTransferPolicy.TrackCompleted(filePath);
                     progress?.Report(new ProgressInfo($"使用全局缓存的安装包 {versionName}（{cachedEntry.FilePath}）", 1, 1, ""));
                 }
-                catch
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex)
                 {
-                    try { File.Delete(filePath); } catch { }
+                    LauncherLogService.AppendLine("[Bedrock下载] 缓存复制失败，继续尝试下载：" + ex.Message);
                 }
             }
         }
 
-        if (!IsValidPackage(filePath, out var initialReason))
+        if (!packageReady)
         {
-            LauncherLogService.AppendLine($"[Bedrock下载] 目标文件当前不可复用：{initialReason}，开始按镜像列表下载（共 {urlList.Count} 个候选源）");
+            LauncherLogService.AppendLine($"[Bedrock下载] 目标文件当前不可复用：{initial.Reason}，开始按镜像列表下载（共 {urlList.Count} 个候选源）");
             Exception? lastError = null;
             foreach (var url in urlList)
             {
@@ -704,20 +715,12 @@ public class BedrockClientDownloadService
                     progress?.Report(new ProgressInfo($"正在下载基岩版客户端 {versionName}", 0, 1, url));
                     LauncherLogService.AppendLine($"[Bedrock下载] 尝试源：{url}");
 
-                    try { File.Delete(filePath); } catch { }
-
                     await DownloadToFileAsync(url, filePath, versionName, progress, ct);
 
-                    // 下载完先验证是不是完好的安装包（zip 或 MSIXVC/XVD）：网上下到一半/被劫持
-                    // 成 HTML 都会在这里暴露，直接删掉换下一个源，全失败再报错，避免后面"解压失败"。
-                    if (IsValidPackage(filePath, out var checkReason))
-                    {
-                        LauncherLogService.AppendLine($"[Bedrock下载] 校验通过（{checkReason}），使用此源：{url}");
-                        break;
-                    }
-                    LauncherLogService.AppendLine($"[Bedrock下载]   -> {url} 被判定无效，原因：{checkReason}");
-                    try { File.Delete(filePath); } catch { }
-                    lastError = new InvalidOperationException($"从 {url} 下载的文件不完整或无效：{checkReason}");
+                    // The transport only returns after validation and atomic commit.
+                    packageReady = true;
+                    LauncherLogService.AppendLine($"[Bedrock下载] 校验通过，使用此源：{url}");
+                    break;
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
@@ -727,17 +730,29 @@ public class BedrockClientDownloadService
                 }
             }
 
-            if (!IsValidPackage(filePath, out var finalReason))
+            if (!packageReady)
             {
-                try { File.Delete(filePath); } catch { }
-                LauncherLogService.AppendLine($"[Bedrock下载] 所有源均失败，最终原因：{finalReason}");
+                LauncherLogService.AppendLine($"[Bedrock下载] 所有源均失败：{lastError?.Message}");
                 throw new InvalidOperationException(
                     $"基岩版客户端 {versionName} 所有下载源均失败，请检查网络后重试。" +
                     (lastError != null ? $"\n详细信息：{lastError.Message}" : ""));
             }
 
             // 登记到全局缓存索引：以后在别的目录安装同一版本直接复用
-            GamePackageCacheIndex.Register(versionName, "client", filePath, GamePackageCacheIndex.ComputeMd5(filePath));
+            try
+            {
+                await Task.Run(async () =>
+                {
+                    await using var input = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                        81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                    var digest = await System.Security.Cryptography.MD5.HashDataAsync(input, ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    GamePackageCacheIndex.Register(versionName, "client", filePath, Convert.ToHexString(digest).ToLowerInvariant());
+                }, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { LauncherLogService.AppendLine("[Bedrock下载] 安装包已保存，缓存索引更新失败：" + ex.Message); }
         }
         else
         {
@@ -756,9 +771,16 @@ public class BedrockClientDownloadService
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) XCL2-Launcher/1.0");
 
         // 保留当前请求的UA与微软CDN候选，使用统一传输的分片、空闲超时、总限速及原子提交。
-        // 签名URL/认证请求不会被转发到公共镜像；外层继续验证ZIP/MSIXVC包完整性。
+        // 签名URL/认证请求不会被转发到公共镜像；包结构在临时文件提交前验证。
         await DownloadEndpoints.DownloadFileWithFallbackAsync(http, url, preferMirror: false, filePath,
-            $"基岩版客户端 {versionName} 下载失败", progress, ct).ConfigureAwait(false);
+            $"基岩版客户端 {versionName} 下载失败", progress, ct,
+            validateFile: ValidateDownloadedPackage).ConfigureAwait(false);
+    }
+
+    private static void ValidateDownloadedPackage(string path)
+    {
+        if (!IsValidPackage(path, out var reason))
+            throw new InvalidDataException("安装包不完整或无效：" + reason);
     }
 
     /// <summary>校验文件是否为完好的安装包：MSIXVC（GDK）走魔数+头解析校验，
@@ -912,7 +934,7 @@ public class BedrockClientDownloadService
         var psi = new ProcessStartInfo(exe)
         {
             WorkingDirectory = Path.GetDirectoryName(exe)!,
-            UseShellExecute = true,
+            UseShellExecute = false,
         };
         ct.ThrowIfCancellationRequested();
         return Process.Start(psi);

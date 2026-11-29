@@ -68,7 +68,10 @@ public partial class AiAssistantPanel
         }
         else if ((e.Key is Key.Down or Key.Up) && ModelCombo.Items.Count > 0)
         {
-            ModelCombo.SelectedIndex = Math.Clamp(ModelCombo.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, ModelCombo.Items.Count - 1);
+            // Arrows preview the result. Enter or a click commits it; Escape keeps the previous model.
+            _suppressModelSelection = true;
+            try { ModelCombo.SelectedIndex = Math.Clamp(ModelCombo.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, ModelCombo.Items.Count - 1); }
+            finally { _suppressModelSelection = false; }
             (ModelCombo.ItemContainerGenerator.ContainerFromIndex(ModelCombo.SelectedIndex) as FrameworkElement)?.BringIntoView();
             e.Handled = true;
         }
@@ -84,7 +87,7 @@ public partial class AiAssistantPanel
 
     private void ModelCombo_MouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (!ModelCombo.IsEnabled || ModelCombo.Items.Count == 0) return;
+        if (!ModelCombo.IsEnabled || ModelCombo.Items.Count == 0 || (!ModelCombo.IsDropDownOpen && !ModelCombo.IsKeyboardFocusWithin)) return;
         ModelCombo.SelectedIndex = Math.Clamp(ModelCombo.SelectedIndex + (e.Delta < 0 ? 1 : -1), 0, ModelCombo.Items.Count - 1);
         e.Handled = true;
     }
@@ -94,8 +97,8 @@ public partial class AiAssistantPanel
         if (Application.Current.MainWindow is MainWindow launcher)
             await launcher.RevokeAiTermsAsync(confirmationOwner: Window.GetWindow(this));
         else if (Window.GetWindow(this) is { } owner)
-            OwnedMessageDialog.Show(owner, "暂时无法找到启动器主窗口，请重新打开 AI 助手后再试。", "关闭 AI 助手", MessageBoxButton.OK, MessageBoxImage.Information);
+            OwnedMessageDialog.Show(owner, XCL2.App.Services.Loc.T("Str_Legacy_f4e517c4e3e1ccf9", "暂时无法找到启动器主窗口，请重新打开 AI 助手后再试。"), XCL2.App.Services.Loc.T("Str_Legacy_804c2725e01b7b5e", "关闭 AI 助手"), MessageBoxButton.OK, MessageBoxImage.Information);
         else
-            MessageBox.Show("暂时无法找到启动器主窗口，请重新打开 AI 助手后再试。", "关闭 AI 助手", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(XCL2.App.Services.Loc.T("Str_Legacy_f4e517c4e3e1ccf9", "暂时无法找到启动器主窗口，请重新打开 AI 助手后再试。"), XCL2.App.Services.Loc.T("Str_Legacy_804c2725e01b7b5e", "关闭 AI 助手"), MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }

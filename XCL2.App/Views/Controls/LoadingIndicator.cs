@@ -30,7 +30,7 @@ public sealed class LoadingIndicator : FrameworkElement
         Focusable = false;
         IsHitTestVisible = false;
         SnapsToDevicePixels = false;
-        AutomationProperties.SetName(this, "正在加载");
+        AutomationProperties.SetName(this, XCL2.App.Services.Loc.T("Str_Ui_LoadingTitle", "正在加载"));
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         IsVisibleChanged += OnVisibilityChanged;

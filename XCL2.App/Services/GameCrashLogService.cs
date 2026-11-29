@@ -12,25 +12,31 @@ public static class GameCrashLogService
 
     public static string? Capture(GameProcessInfo info, GameExitAssessment assessment)
     {
-        if (assessment.Kind != GameExitKind.Crash || info.UserRequestedClose) return null;
+        if (assessment.Kind != GameExitKind.Crash) return null;
         try
         {
             var directory = GetSnapshotDirectory(info.GameDir);
             Directory.CreateDirectory(directory);
-            var path = Path.Combine(directory, $"exit-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{info.Pid}-{Guid.NewGuid():N}.log");
+            var path = Path.Combine(directory, $"exit-{DateTime.Now:yyyyMMdd-HHmmss-fff}-{info.Pid}-{info.SessionId}-{Guid.NewGuid():N}.log");
             var text = new StringBuilder();
-            text.AppendLine("XCL2 非人为异常退出日志快照");
+            text.AppendLine("XCL2 游戏异常日志快照");
             text.AppendLine($"游戏版本：{info.VersionId}");
             text.AppendLine($"启动时间：{info.StartedAt:O}");
-            text.AppendLine($"退出时间：{DateTime.Now:O}");
-            text.AppendLine($"退出码：{assessment.ExitCode}");
-            text.AppendLine("用户主动关闭：否");
+            text.AppendLine($"检测时间：{DateTime.Now:O}");
+            text.AppendLine(info.HasExited ? $"退出码：{assessment.ExitCode}" : "进程状态：仍在运行，已检测到游戏内崩溃报告");
+            text.AppendLine("用户主动关闭：" + (info.UserRequestedClose ? "是（关闭前已有游戏内崩溃报告）" : "否"));
             text.AppendLine("---------- 本次退出的控制台和游戏日志证据 ----------");
             text.AppendLine(string.IsNullOrWhiteSpace(assessment.Evidence)
                 ? info.GetOutputSnapshot() : assessment.Evidence);
+            foreach (var report in CrashAiLogService.GetCurrentIncidentFiles(info, DateTime.Now))
+            {
+                try { text.AppendLine("---------- " + Path.GetFileName(report) + " ----------").AppendLine(DiagnosticLogReader.Read(report, includeHead: true)); }
+                catch { /* Keep other available evidence. */ }
+            }
+            text.AppendLine("---------- 启动器日志 ----------").AppendLine(LauncherLogService.GetBufferedTail());
             // 写完才使用可扫描的 .log 后缀，避免页面看到半份报告。
             var temporary = path + ".tmp";
-            File.WriteAllText(temporary, text.ToString(), new UTF8Encoding(false));
+            File.WriteAllText(temporary, DiagnosticRedactionService.Sanitize(text.ToString()), new UTF8Encoding(false));
             File.Move(temporary, path);
             return path;
         }

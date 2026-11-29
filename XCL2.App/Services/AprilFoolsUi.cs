@@ -236,8 +236,8 @@ public static class AprilFoolsUi
         if (!AprilFoolsService.TryGetLaunchOrDownloadInterception(out var effect)) return false;
         switch (effect)
         {
-            case AprilFoolsService.Effect.RickRoll1: OpenUrl(RickRoll1Url); break;
-            case AprilFoolsService.Effect.RickRoll2: OpenUrl(RickRoll2Url); break;
+            case AprilFoolsService.Effect.RickRoll1: _ = OpenUrlAsync(RickRoll1Url); break;
+            case AprilFoolsService.Effect.RickRoll2: _ = OpenUrlAsync(RickRoll2Url); break;
             case AprilFoolsService.Effect.FakeWin32Error:
                 MessageBoxDialog.ShowInfo("这是已开启的愚人节模拟报错彩蛋，并非真实故障。\n\n模拟错误：launcher.dll 第 41 行出现意料之外的橡皮鸭。按 F1 可恢复。", "愚人节模拟报错");
                 break;
@@ -248,9 +248,13 @@ public static class AprilFoolsUi
         }
         return true;
     }
-    private static void OpenUrl(string url)
+    private static async Task OpenUrlAsync(string url)
     {
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        try
+        {
+            var destination = await EasterEggVideoLink.ResolveAsync(url);
+            XCL2.App.Services.ExternalLinkService.OpenInBrowser(destination);
+        }
         catch (Exception ex) { LauncherLogService.AppendLine("[AprilFools] 无法打开已允许的视频：" + ex.GetType().Name); }
     }
 

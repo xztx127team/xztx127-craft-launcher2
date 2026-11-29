@@ -1,20 +1,29 @@
+using System.Collections.Frozen;
+using System.IO;
 using System.Diagnostics;
+using System.Globalization;
+using System.Windows.Markup;
 using System.Windows;
 
 namespace XCL2.App.Services;
 
-public static class LocalizationService
+public static partial class LocalizationService
 {
     /// <summary>一种受支持的启动器界面语言：Code 是 BCP-47 风格的语言代码（同时也是
     /// Lang.&lt;Code&gt;.xaml 文件名的一部分），NativeName 是"用该语言自己书写"的显示名
     /// （语言选择弹窗按该展示，不做二次翻译——参照 Windows/主流系统的通行做法，
     /// 用户找自己母语时认的是母语拼写本身，不是当前界面语言翻译过的名字）。</summary>
-    public sealed record LanguageOption(string Code, string NativeName);
+    public sealed record LanguageOption(string Code, string NativeName, bool IsOnlineBeta = false, string? TranslationCode = null, bool Downloadable = false)
+    {
+        public string CultureTag => GetCultureTag(Code);
+        public string OnlineTranslationCode => TranslationCode ?? Code.Split('-')[0];
+    }
 
     /// <summary>
     /// 受支持的语言列表，顺序即语言选择弹窗里的显示顺序。
-    /// 新增一种语言时：① 在这里加一行，② 在 Resources/Lang/ 下新建 Lang.&lt;code&gt;.xaml
-    /// 且 key 集合要跟 Lang.zh-Hans.xaml 完全一致（否则下面的调试期校验会报警告）。
+    /// 内置离线语言的资源位于 Resources/Lang/；Downloadable 项使用配置目录内的独立语言包。
+    /// IsOnlineBeta=true 的额外语言不捆绑语言包，首次选择需要明确同意联网；
+    /// 离线语言绝不会走在线翻译服务。
     /// </summary>
     public static readonly LanguageOption[] SupportedLanguages =
     {
@@ -56,37 +65,238 @@ public static class LocalizationService
         new("fi-FI", "Suomi"),
         new("hi-IN", "हिन्दी"),
         new("id-ID", "Bahasa Indonesia"),
+        new("ms-MY", "Bahasa Melayu"),
+        new("fil-PH", "Filipino"),
         new("ru-RU", "Русский"),
 
         new("uk-UA", "Українська"),
         new("vi-VN", "Tiếng Việt"),
         new("th-TH", "ไทย"),
         new("ar-SA", "العربية"),
+        new("bg-BG", "Български"),
+        new("ca-ES", "Català"),
+        new("el-GR", "Ελληνικά"),
+        new("et-EE", "Eesti"),
+        new("he-IL", "עברית"),
+        new("hr-HR", "Hrvatski"),
+        new("lt-LT", "Lietuvių"),
+        new("lv-LV", "Latviešu"),
+        new("sk-SK", "Slovenčina"),
+        new("sl-SI", "Slovenščina"),
+        new("sr-Cyrl-RS", "Српски (ћирилица)"),
+        new("bn-BD", "বাংলা"),
+        new("fa-IR", "فارسی"),
+        new("ta-IN", "தமிழ்"),
+        new("sq-AL", "Shqip"),
+        new("sw-KE", "Kiswahili"),
+        new("af-ZA", "Afrikaans"),
+        new("ast-ES", "Asturianu", Downloadable: true),
+        new("be-BY", "Беларуская", Downloadable: true),
+        new("eo", "Esperanto", Downloadable: true),
+        new("eu-ES", "Euskara", Downloadable: true),
+        new("gl-ES", "Galego", Downloadable: true),
+        new("gu-IN", "ગુજરાતી", Downloadable: true),
+        new("hy-AM", "Հայերեն", Downloadable: true),
+        new("is-IS", "Íslenska", Downloadable: true),
+        new("ka-GE", "ქართული", Downloadable: true),
+        new("mk-MK", "Македонски", Downloadable: true),
+        new("mr-IN", "मराठी", Downloadable: true),
+        new("nn-NO", "Norsk nynorsk", Downloadable: true),
+        new("oc-FR", "Occitan", Downloadable: true),
+        new("ur-PK", "اردو", Downloadable: true),
+        new("pa-IN", "ਪੰਜਾਬੀ", Downloadable: true),
+        new("ne-NP", "नेपाली", Downloadable: true),
+        new("kn-IN", "ಕನ್ನಡ", Downloadable: true),
+        new("ml-IN", "മലയാളം", Downloadable: true),
+        new("te-IN", "తెలుగు", Downloadable: true),
+        new("or-IN", "ଓଡ଼ିଆ", Downloadable: true),
+        new("as-IN", "অসমীয়া", Downloadable: true),
+        new("sd-Arab-PK", "سنڌي", Downloadable: true),
+        new("si-LK", "සිංහල", Downloadable: true),
+        new("my-MM", "မြန်မာဘာသာ", Downloadable: true),
+        new("km-KH", "ភាសាខ្មែរ", Downloadable: true),
+        new("lo-LA", "ພາສາລາວ", Downloadable: true),
+        new("az-Latn-AZ", "Azərbaycanca", Downloadable: true),
+        new("kk-KZ", "Қазақша", Downloadable: true),
+        new("uz-Latn-UZ", "Oʻzbekcha", Downloadable: true),
+        new("mn-MN", "Монгол", Downloadable: true),
+        new("cy-GB", "Cymraeg", Downloadable: true),
+        new("ga-IE", "Gaeilge", Downloadable: true),
+        new("mt-MT", "Malti", Downloadable: true),
+        new("am-ET", "አማርኛ", Downloadable: true),
+        // 16 additional UI locales: translated common controls/navigation with English fallback for unreviewed strings.
+        new("bs-BA", "Bosanski", Downloadable: true),
+        new("lb-LU", "Lëtzebuergesch", Downloadable: true),
+        new("fy-NL", "Frysk", Downloadable: true),
+        new("ha-NG", "Hausa", Downloadable: true),
+        new("yo-NG", "Yorùbá", Downloadable: true),
+        new("ig-NG", "Igbo", Downloadable: true),
+        new("zu-ZA", "isiZulu", Downloadable: true),
+        new("xh-ZA", "isiXhosa", Downloadable: true),
+        new("so-SO", "Soomaali", Downloadable: true),
+        new("mi-NZ", "Te reo Māori", Downloadable: true),
+        new("haw-US", "ʻŌlelo Hawaiʻi", Downloadable: true),
+        new("jv-ID", "Basa Jawa", Downloadable: true),
+        new("su-ID", "Basa Sunda", Downloadable: true),
+        new("ceb-PH", "Binisaya / Cebuano", Downloadable: true),
+        new("ku-Latn-TR", "Kurdî (Kurmancî)", Downloadable: true),
+        new("tg-Cyrl-TJ", "Тоҷикӣ", Downloadable: true),
+        // First 50 opt-in online beta locales: no bundled translated catalogues.
+        // They use an English offline fallback and cache only public UI string templates.
+        new("ak-GH", "Akan", IsOnlineBeta: true, TranslationCode: "ak"),
+        new("ay-BO", "Aymar aru", IsOnlineBeta: true, TranslationCode: "ay"),
+        new("bm-ML", "Bamanankan", IsOnlineBeta: true, TranslationCode: "bm"),
+        new("br-FR", "Brezhoneg", IsOnlineBeta: true, TranslationCode: "br"),
+        new("co-FR", "Corsu", IsOnlineBeta: true, TranslationCode: "co"),
+        new("dv-MV", "ދިވެހި", IsOnlineBeta: true, TranslationCode: "dv"),
+        new("doi-IN", "डोगरी", IsOnlineBeta: true, TranslationCode: "doi"),
+        new("ee-GH", "Eʋegbe", IsOnlineBeta: true, TranslationCode: "ee"),
+        new("gn-PY", "Avañe'ẽ", IsOnlineBeta: true, TranslationCode: "gn"),
+        new("ht-HT", "Kreyòl ayisyen", IsOnlineBeta: true, TranslationCode: "ht"),
+        new("hmn-Latn", "Hmoob", IsOnlineBeta: true, TranslationCode: "hmn"),
+        new("ilo-PH", "Ilokano", IsOnlineBeta: true, TranslationCode: "ilo"),
+        new("kr-NG", "Kanuri", IsOnlineBeta: true, TranslationCode: "kr"),
+        new("ky-KG", "Кыргызча", IsOnlineBeta: true, TranslationCode: "ky"),
+        new("la", "Latina", IsOnlineBeta: true, TranslationCode: "la"),
+        new("lg-UG", "Luganda", IsOnlineBeta: true, TranslationCode: "lg"),
+        new("ln-CD", "Lingála", IsOnlineBeta: true, TranslationCode: "ln"),
+        new("lus-IN", "Mizo ṭawng", IsOnlineBeta: true, TranslationCode: "lus"),
+        new("mai-IN", "मैथिली", IsOnlineBeta: true, TranslationCode: "mai"),
+        new("mg-MG", "Malagasy", IsOnlineBeta: true, TranslationCode: "mg"),
+        new("mni-Mtei-IN", "ꯃꯤꯇꯩꯂꯣꯟ", IsOnlineBeta: true, TranslationCode: "mni-Mtei"),
+        new("nso-ZA", "Sepedi", IsOnlineBeta: true, TranslationCode: "nso"),
+        new("ny-MW", "Chichewa", IsOnlineBeta: true, TranslationCode: "ny"),
+        new("om-ET", "Afaan Oromoo", IsOnlineBeta: true, TranslationCode: "om"),
+        new("ps-AF", "پښتو", IsOnlineBeta: true, TranslationCode: "ps"),
+        new("qu-PE", "Runasimi", IsOnlineBeta: true, TranslationCode: "qu"),
+        new("rn-BI", "Ikirundi", IsOnlineBeta: true, TranslationCode: "rn"),
+        new("rw-RW", "Ikinyarwanda", IsOnlineBeta: true, TranslationCode: "rw"),
+        new("sa-IN", "संस्कृतम्", IsOnlineBeta: true, TranslationCode: "sa"),
+        new("sm-WS", "Gagana Samoa", IsOnlineBeta: true, TranslationCode: "sm"),
+        new("sn-ZW", "chiShona", IsOnlineBeta: true, TranslationCode: "sn"),
+        new("st-ZA", "Sesotho", IsOnlineBeta: true, TranslationCode: "st"),
+        new("ti-ET", "ትግርኛ", IsOnlineBeta: true, TranslationCode: "ti"),
+        new("tk-TM", "Türkmençe", IsOnlineBeta: true, TranslationCode: "tk"),
+        new("ts-ZA", "itsonga", IsOnlineBeta: true, TranslationCode: "ts"),
+        new("tt-RU", "Татарча", IsOnlineBeta: true, TranslationCode: "tt"),
+        new("ug-CN", "ئۇيغۇرچە", IsOnlineBeta: true, TranslationCode: "ug"),
+        new("wo-SN", "Wolof", IsOnlineBeta: true, TranslationCode: "wo"),
+        new("yi", "ייִדיש", IsOnlineBeta: true, TranslationCode: "yi"),
+        new("yua-MX", "Maaya t'aan", IsOnlineBeta: true, TranslationCode: "yua"),
+        new("ba-RU", "Башҡортса", IsOnlineBeta: true, TranslationCode: "ba"),
+        new("bho-IN", "भोजपुरी", IsOnlineBeta: true, TranslationCode: "bho"),
+        new("fo-FO", "Føroyskt", IsOnlineBeta: true, TranslationCode: "fo"),
+        new("pap-CW", "Papiamentu", IsOnlineBeta: true, TranslationCode: "pap"),
+        new("gd-GB", "Gàidhlig", IsOnlineBeta: true, TranslationCode: "gd"),
+        new("kl-GL", "Kalaallisut", IsOnlineBeta: true, TranslationCode: "kl"),
+        new("sat-Olck-IN", "ᱥᱟᱱᱛᱟᱲᱤ", IsOnlineBeta: true, TranslationCode: "sat"),
+        new("se-NO", "Davvisámegiella", IsOnlineBeta: true, TranslationCode: "se"),
+        new("tiv-NG", "Tiv", IsOnlineBeta: true, TranslationCode: "tiv"),
+        new("tpi-PG", "Tok Pisin", IsOnlineBeta: true, TranslationCode: "tpi"),
+        // 50 further opt-in locales. Codes: https://docs.cloud.google.com/translate/docs/languages
+        // The free endpoint is verified by the three-second selection probe.
+        new("ab-GE", "Аҧсшәа", IsOnlineBeta: true, TranslationCode: "ab"),
+        new("ace-ID", "Bahsa Acèh", IsOnlineBeta: true, TranslationCode: "ace"),
+        new("ach-UG", "Acholi", IsOnlineBeta: true, TranslationCode: "ach"),
+        new("alz-UG", "Alur", IsOnlineBeta: true, TranslationCode: "alz"),
+        new("awa-IN", "अवधी", IsOnlineBeta: true, TranslationCode: "awa"),
+        new("ban-ID", "Basa Bali", IsOnlineBeta: true, TranslationCode: "ban"),
+        new("btx-ID", "Cakap Karo", IsOnlineBeta: true, TranslationCode: "btx"),
+        new("bts-ID", "Sahap Simalungun", IsOnlineBeta: true, TranslationCode: "bts"),
+        new("bbc-ID", "Hata Batak Toba", IsOnlineBeta: true, TranslationCode: "bbc"),
+        new("bem-ZM", "Ichibemba", IsOnlineBeta: true, TranslationCode: "bem"),
+        new("bew-ID", "Bahasa Betawi", IsOnlineBeta: true, TranslationCode: "bew"),
+        new("bik-PH", "Bikol", IsOnlineBeta: true, TranslationCode: "bik"),
+        new("bua-RU", "Буряад хэлэн", IsOnlineBeta: true, TranslationCode: "bua"),
+        new("cv-RU", "Чӑвашла", IsOnlineBeta: true, TranslationCode: "cv"),
+        new("crh-UA", "Qırımtatarca", IsOnlineBeta: true, TranslationCode: "crh"),
+        new("din-SS", "Thuɔŋjäŋ", IsOnlineBeta: true, TranslationCode: "din"),
+        new("dov-ZW", "Dombe", IsOnlineBeta: true, TranslationCode: "dov"),
+        new("dz-BT", "རྫོང་ཁ", IsOnlineBeta: true, TranslationCode: "dz"),
+        new("fj-FJ", "Vosa Vakaviti", IsOnlineBeta: true, TranslationCode: "fj"),
+        new("ff-SN", "Fulfulde", IsOnlineBeta: true, TranslationCode: "ff"),
+        new("gaa-GH", "Gã", IsOnlineBeta: true, TranslationCode: "gaa"),
+        new("cnh-MM", "Lai ṭong", IsOnlineBeta: true, TranslationCode: "cnh"),
+        new("hil-PH", "Hiligaynon", IsOnlineBeta: true, TranslationCode: "hil"),
+        new("hrx-BR", "Hunsrik", IsOnlineBeta: true, TranslationCode: "hrx"),
+        new("pam-PH", "Kapampangan", IsOnlineBeta: true, TranslationCode: "pam"),
+        new("cgg-UG", "Rukiga", IsOnlineBeta: true, TranslationCode: "cgg"),
+        new("ktu-CD", "Kituba", IsOnlineBeta: true, TranslationCode: "ktu"),
+        new("gom-IN", "कोंकणी", IsOnlineBeta: true, TranslationCode: "gom"),
+        new("kri-SL", "Krio", IsOnlineBeta: true, TranslationCode: "kri"),
+        new("ckb-IQ", "کوردیی ناوەندی", IsOnlineBeta: true, TranslationCode: "ckb"),
+        new("ltg-LV", "Latgalīšu", IsOnlineBeta: true, TranslationCode: "ltg"),
+        new("lij-IT", "Ligure", IsOnlineBeta: true, TranslationCode: "lij"),
+        new("li-NL", "Limburgs", IsOnlineBeta: true, TranslationCode: "li"),
+        new("lmo-IT", "Lombard", IsOnlineBeta: true, TranslationCode: "lmo"),
+        new("luo-KE", "Dholuo", IsOnlineBeta: true, TranslationCode: "luo"),
+        new("mak-ID", "Basa Mangkasara", IsOnlineBeta: true, TranslationCode: "mak"),
+        new("chm-RU", "Олык марий", IsOnlineBeta: true, TranslationCode: "chm"),
+        new("min-ID", "Baso Minangkabau", IsOnlineBeta: true, TranslationCode: "min"),
+        new("nr-ZA", "isiNdebele", IsOnlineBeta: true, TranslationCode: "nr"),
+        new("new-NP", "नेपाल भाषा", IsOnlineBeta: true, TranslationCode: "new"),
+        new("nus-SS", "Thok Naath", IsOnlineBeta: true, TranslationCode: "nus"),
+        new("pag-PH", "Pangasinan", IsOnlineBeta: true, TranslationCode: "pag"),
+        new("rom", "Romani čhib", IsOnlineBeta: true, TranslationCode: "rom"),
+        new("sg-CF", "Sängö", IsOnlineBeta: true, TranslationCode: "sg"),
+        new("crs-SC", "Kreol Seselwa", IsOnlineBeta: true, TranslationCode: "crs"),
+        new("shn-MM", "လိၵ်ႈတႆး", IsOnlineBeta: true, TranslationCode: "shn"),
+        new("scn-IT", "Sicilianu", IsOnlineBeta: true, TranslationCode: "scn"),
+        new("szl-PL", "Ślōnskŏ gŏdka", IsOnlineBeta: true, TranslationCode: "szl"),
+        new("ss-SZ", "SiSwati", IsOnlineBeta: true, TranslationCode: "ss"),
+        new("tet-TL", "Tetun", IsOnlineBeta: true, TranslationCode: "tet"),
     };
 
     public const string DefaultLanguageCode = "zh-Hans";
 
-    /// <summary>
-    /// 只有该语言代码的界面，「实验性功能」入口才会显示（见 HomePage/MainWindow 里
-    /// 对 Str_Nav_Experimental 相关按钮显隐的判断）。原话："那个实验性功能仅对简体中文
-    /// 开放，其他语言不翻译"——不是禁止其它语言用户使用该功能，只是这批功能本身还没有
-    /// 多语言界面，贸然展示给不懂中文的用户体验反而更差，所以先隐藏而不是显示未翻译的中文。
-    /// </summary>
-    public const string ExperimentalFeaturesLanguageGate = "zh-Hans";
+    private static string GetCultureTag(string code) => code is "zh-yy" or "zh-microsoft" or "zh-wy" ? "zh-Hans" : code;
 
     /// <summary>当前生效的语言代码。默认简体中文；ApplyForCurrentState 会同步更新该值。</summary>
     public static string CurrentLanguageCode { get; private set; } = DefaultLanguageCode;
+    internal static bool CurrentPackMissing { get; private set; }
 
     /// <summary>语言切换完成后触发（在窗口刷新之后）。code-behind 里如果自己缓存过某个
     /// 字符串资源的值（没有用 DynamicResource 绑定，而是手动 GetString 取了一次），
     /// 应该订阅该事件、在回调里重新取值刷新自己缓存的那份。</summary>
     public static event Action? LanguageChanged;
 
+    static LocalizationService()
+    {
+        // Windows created after the initial language application must inherit the same typography and direction.
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((sender, _) =>
+            {
+                if (sender is Window window) ApplyWindowLocale(window, CultureInfo.CurrentUICulture);
+            }));
+    }
+
+    private static void ApplyWindowLocale(Window window, CultureInfo culture)
+    {
+        window.Language = XmlLanguage.GetLanguage(culture.Name);
+        if (window is Views.MainWindow || !WindowTreatmentPolicy.IsExempt(window))
+            window.FlowDirection = culture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+    }
+
     /// <summary>兜底语言：任何语言缺 key 时都用英文补（见 Apply 里的回退链）。\n    /// 选英文而不是中文，是为了让非中文用户在遇到未翻译条目时至少能读懂。</summary>
     private const string FallbackLanguageCode = "en-US";
 
-    private const string DictPathPrefix = "/Resources/Lang/Lang.";
-    private const string DictPathSuffix = ".xaml";
+    private static IReadOnlyDictionary<string, string> _activeStrings =
+        FrozenDictionary<string, string>.Empty;
+
+    private static ResourceDictionary LoadLanguageDictionary(string code)
+    {
+        // Materialize every string before attaching the dictionary. The runtime never
+        // publishes private catalogue metadata or a half-populated ResourceDictionary.
+        var dictionary = new ResourceDictionary();
+        foreach (var pair in LocalizationJsonCatalog.ReadBuiltIn(code))
+            dictionary[pair.Key] = pair.Value;
+        return dictionary;
+    }
+
+    /// <summary>Immutable lookup shared by UI and worker threads; it never touches WPF objects.</summary>
+    public static bool TryGetString(string key, out string value)
+        => Volatile.Read(ref _activeStrings).TryGetValue(key, out value!);
+
 
     /// <summary>
     /// 根据配置里持久化的语言代码应用界面语言。传入非法/不支持的代码时兜底为简体中文，
@@ -94,33 +304,49 @@ public static class LocalizationService
     /// </summary>
     public static void ApplyForCurrentState(string? persistedLanguageCode)
     {
-        var code = persistedLanguageCode;
-        if (code is null || Array.TrueForAll(SupportedLanguages, l => l.Code != code))
-        {
-            code = DefaultLanguageCode;
-        }
-
-        Apply(code);
+        var requested = persistedLanguageCode?.Trim();
+        var language = Array.Find(SupportedLanguages,
+            option => string.Equals(option.Code, requested, StringComparison.OrdinalIgnoreCase));
+        Apply(language?.Code ?? DefaultLanguageCode);
     }
 
     private static void Apply(string code)
     {
-        var dictUri = new Uri($"{DictPathPrefix}{code}{DictPathSuffix}", UriKind.Relative);
         ResourceDictionary newDict;
+        var optional = Array.Find(SupportedLanguages, language => language.Code == code)?.Downloadable == true;
+        var missing = false;
         try
         {
-            newDict = new ResourceDictionary { Source = dictUri };
+            if (optional)
+            {
+                newDict = new ResourceDictionary();
+                foreach (var (key, value) in DownloadedLanguagePacks.ReadLocal(code))
+                    newDict[key] = value;
+            }
+            else newDict = LoadLanguageDictionary(IsOnlineBeta(code) ? FallbackLanguageCode : code);
         }
-        catch
+        catch (Exception ex) when (optional)
         {
-            // 万一某个语言的 xaml 文件丢失/损坏，兜底回简体中文，而不是让整个启动器崩溃在
-            // 语言切换这一步——界面语言这种非核心功能不应该有能力让程序完全打不开。
-            if (code == DefaultLanguageCode) throw; // 连默认语言都加载不了，那是真正的部署问题，不应该静默吞掉
-            Apply(DefaultLanguageCode);
-            return;
+            // Preserve an existing user's saved selection when upgrading from a build
+            // where this pack was bundled. Start in English and recover it in background.
+            ErrorPresenter.LogFallback($"Load saved offline language pack ({code})", ex);
+            newDict = new ResourceDictionary();
+            missing = true;
+        }
+        catch (Exception ex)
+        {
+            ErrorPresenter.LogFallback($"Load built-in language ({code})", ex);
+            if (code != DefaultLanguageCode)
+            {
+                Apply(DefaultLanguageCode);
+                return;
+            }
+            // The default and English dictionaries both contain all of their text
+            // directly in native XAML. Try the independent fallback before failing.
+            newDict = LoadLanguageDictionary(FallbackLanguageCode);
         }
 
-        DebugValidateKeys(newDict, code);
+        if (!IsOnlineBeta(code)) DebugValidateKeys(newDict, code);
 
         if (code != DefaultLanguageCode)
         {
@@ -132,13 +358,10 @@ public static class LocalizationService
                 {
                     try
                     {
-                        var d = new ResourceDictionary
-                        {
-                            Source = new Uri($"{DictPathPrefix}{langCode}{DictPathSuffix}", UriKind.Relative)
-                        };
+                        var d = LoadLanguageDictionary(langCode);
                         foreach (var key in d.Keys) mergedDict[key] = d[key];
                     }
-                    catch { /* 某一层读不到就跳过，不影响其它层 */ }
+                    catch (Exception ex) { ErrorPresenter.LogFallback($"Load language fallback ({langCode})", ex); }
                 }
 
                 // 回退链自下而上：英文打底 → （仅中文变体额外铺简体中文）→ 目标语言覆盖。
@@ -147,9 +370,19 @@ public static class LocalizationService
                 // 看到英文至少能猜出该按钮干什么；看到中文完全无从下手。
                 // 繁体/粤语是例外——它们跟简体的重合度远高于英文，所以在英文之上
                 // 再铺一层简体，未翻条目显示简体中文比显示英文更贴近这批用户的习惯。
-                Overlay(FallbackLanguageCode);                                  // 1. 英文底
+                // Chinese also supplies any keys not yet present in the English baseline.
+                Overlay(DefaultLanguageCode);
+                Overlay(FallbackLanguageCode);                                  // 1. 英文优先
                 if (code is "zh-Hant" or "yue-Hant" or "zh-microsoft" or "zh-wy" or "zh-yy") Overlay(DefaultLanguageCode); // 2. 中文变体额外铺简体
-                foreach (var key in newDict.Keys) mergedDict[key] = newDict[key];  // 3. 目标语言
+                foreach (var key in newDict.Keys)
+                {
+                    var value = newDict[key];
+                    if (optional && mergedDict[key] is string original && value is string translated
+                        && (original.Contains('{') || original.Contains('}') || translated.Contains('{') || translated.Contains('}'))
+                        && !OnlineBetaUiTranslation.Validate(original, translated))
+                        continue;
+                    mergedDict[key] = value;
+                }
 
                 newDict = mergedDict;
             }
@@ -174,19 +407,51 @@ public static class LocalizationService
             }
         }
 
+        var snapshot = newDict.Keys.OfType<string>()
+            .Where(key => newDict[key] is string)
+            .ToFrozenDictionary(key => key, key => (string)newDict[key], StringComparer.Ordinal);
+        Volatile.Write(ref _activeStrings, snapshot);
+
         newDict[LangDictMarkerKey] = code; // 标记 + 顺便记录当前是哪个语言，供上面下次查找
 
         if (oldIndex >= 0) merged[oldIndex] = newDict;
         else merged.Add(newDict);
 
         CurrentLanguageCode = code;
+        CurrentPackMissing = missing;
+        var cultureCode = GetCultureTag(code);
+        try
+        {
+            var culture = CultureInfo.GetCultureInfo(cultureCode);
+            CultureInfo.CurrentUICulture = culture;
+            CultureInfo.DefaultThreadCurrentUICulture = culture;
+            foreach (Window window in Application.Current.Windows)
+                ApplyWindowLocale(window, culture);
+        }
+        catch (CultureNotFoundException)
+        {
+            var fallbackCulture = CultureInfo.GetCultureInfo(FallbackLanguageCode);
+            CultureInfo.CurrentUICulture = fallbackCulture;
+            CultureInfo.DefaultThreadCurrentUICulture = fallbackCulture;
+            foreach (Window window in Application.Current.Windows) ApplyWindowLocale(window, fallbackCulture);
+        }
+
 
         // 跟 ThemeService.RefreshOpenWindows 是完全同一份逻辑：DynamicResource 引用字符串
         // 的控件在样式 Seal 后同样需要"摘掉 Style 再装回去"才会重新查找资源，直接复用
         // ThemeService 已经写好、已经在生产环境验证过的这套刷新方法，不重复造轮子。
         ThemeService.RefreshOpenWindowsPublic();
 
-        LanguageChanged?.Invoke();
+        // One stale page must not prevent the status area and the remaining windows from refreshing.
+        if (LanguageChanged is { } changed)
+            foreach (Action handler in changed.GetInvocationList())
+                try { handler(); }
+                catch (Exception ex) { ErrorPresenter.LogFallback("Refresh localized interface", ex); }
+
+        // Never contact an online translator for a bundled offline locale. Switching away
+        // from a beta locale cancels any pending translations before starting another.
+        StartOrCancelBetaTranslation(code, newDict);
+        DownloadedLanguagePacks.SetActive(optional ? code : null, missing, () => Apply(code), Application.Current.Dispatcher);
     }
 
     private const string LangDictMarkerKey = "__XCL2_LangDictMarker__";
@@ -198,8 +463,7 @@ public static class LocalizationService
     /// </summary>
     public static string GetString(string key)
     {
-        if (Application.Current?.Resources[key] is string s) return s;
-        return key;
+        return TryGetString(key, out var value) ? value : key;
     }
 
     /// <summary>
@@ -217,10 +481,7 @@ public static class LocalizationService
         ResourceDictionary baseline;
         try
         {
-            baseline = new ResourceDictionary
-            {
-                Source = new Uri($"{DictPathPrefix}{DefaultLanguageCode}{DictPathSuffix}", UriKind.Relative)
-            };
+            baseline = LoadLanguageDictionary(DefaultLanguageCode);
         }
         catch
         {
@@ -235,7 +496,7 @@ public static class LocalizationService
 
         if (missing > 0)
         {
-            var total = baseline.Count - 1; // 减掉 LangDictMarkerKey
+            var total = baseline.Count;
             Debug.WriteLine(
                 $"[LocalizationService] 语言 '{code}' 覆盖 {total - missing}/{total} 条，" +
                 $"缺 {missing} 条（运行时会自动回退到 {FallbackLanguageCode}）。");

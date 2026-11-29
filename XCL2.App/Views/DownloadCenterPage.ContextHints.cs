@@ -95,6 +95,13 @@ public partial class DownloadCenterPage
         hint.Action.Visibility = action == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    private void SetVersionCatalogStatus(string? message)
+    {
+        VersionCatalogStatus.Text = message ?? "";
+        VersionCatalogStatus.Visibility = string.IsNullOrWhiteSpace(message)
+            ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void ResetVersionSearch()
     {
         VersionSearchBox.Clear();

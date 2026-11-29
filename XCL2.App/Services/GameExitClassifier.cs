@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.CompilerServices;
 using XCL2.App.Models;
 
 namespace XCL2.App.Services;
@@ -22,6 +23,37 @@ public sealed record GameExitAssessment(GameExitKind Kind, int ExitCode, string 
 /// </summary>
 public static class GameExitClassifier
 {
+    private sealed class InGameReport { internal string Evidence = ""; }
+    private static readonly ConditionalWeakTable<GameProcessInfo, InGameReport> InGameReports = new();
+    private static readonly string[] ReportMarkers =
+    {
+        "---- Minecraft Crash Report ----", "Crash report saved to", "This crash report has been saved to"
+    };
+
+    /// <summary>Keep a confirmed in-game report before the player dismisses the crash screen and exits normally.</summary>
+    public static bool ObserveInGameCrash(GameProcessInfo info)
+    {
+        var output = GameLogDiagnostics.WithoutChatLines(info.GetOutputSnapshot());
+        var latest = TryReadLatestLog(info.GameDir, info.StartedAt, info.ExitedAt ?? DateTime.Now, out _);
+        var evidence = output + "\n" + latest;
+        var artifact = ReadRecentCrashArtifact(info);
+        if (artifact == null && !ContainsAny(evidence, ReportMarkers)) return false;
+        var state = InGameReports.GetValue(info, _ => new InGameReport());
+        lock (state)
+        {
+            if (!string.IsNullOrEmpty(state.Evidence)) return false;
+            // Bound retained memory even when console buffers are configured to be very large.
+            state.Evidence = (evidence.Length > 524288 ? evidence[^524288..] : evidence) + "\n" + artifact;
+            return true;
+        }
+    }
+
+    public static string GetObservedInGameCrash(GameProcessInfo info)
+    {
+        if (!InGameReports.TryGetValue(info, out var state)) return "";
+        lock (state) return state.Evidence;
+    }
+
     /// <summary>硬证据：出现就基本可以确定是真的崩溃/JVM 致命错误，正常运行的日志里不会有。</summary>
     private static readonly string[] HardCrashMarkers =
     {
@@ -70,10 +102,13 @@ public static class GameExitClassifier
     /// 此时拿到的退出码只是占位值，不能把它当成"非 0 退出"去判崩溃。</param>
     public static GameExitAssessment Assess(GameProcessInfo info, int exitCode, bool exitCodeKnown = true)
     {
-        if (info.UserRequestedClose)
+        // A player closing an already displayed crash screen must not erase its report.
+        ObserveInGameCrash(info);
+        var observedReport = GetObservedInGameCrash(info);
+        if (info.UserRequestedClose && string.IsNullOrEmpty(observedReport))
             return new(GameExitKind.UserRequested, exitCode, "", false);
 
-        var output = info.GetOutputSnapshot();
+        var output = GameLogDiagnostics.WithoutChatLines(info.GetOutputSnapshot());
 
         // JVM 启动参数错误：只看进程自己的控制台输出——这类错误发生在游戏代码运行之前，
         // 磁盘上的 latest.log 只可能是上一局遗留的，拿它来判断会张冠李戴。
@@ -84,10 +119,10 @@ public static class GameExitClassifier
 
         // latest.log 只在"是这次运行写的"时才算证据：游戏没来得及写日志就退出时，
         // 磁盘上留着的是<b>上一局</b>的 latest.log（里面完全可能有旧的异常栈），拿它判这一局会误报崩溃。
-        var latest = TryReadLatestLog(info.GameDir, info.StartedAt, out var latestEndsMidLine);
-        var evidence = string.Join("\n", new[] { output, latest ?? "" }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        var latest = TryReadLatestLog(info.GameDir, info.StartedAt, info.ExitedAt ?? DateTime.Now, out var latestEndsMidLine);
+        var evidence = string.Join("\n", new[] { output, latest ?? "", observedReport }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
-        var hasCrashArtifact = HasRecentCrashArtifact(info.GameDir, info.StartedAt);
+        var hasCrashArtifact = !string.IsNullOrEmpty(observedReport);
         var hasHardCrashEvidence = hasCrashArtifact || ContainsAny(evidence, HardCrashMarkers);
 
         // 日志/控制台末尾是否有正常关闭的收尾记录（Stopping! / Saving worlds …）。
@@ -106,13 +141,13 @@ public static class GameExitClassifier
             return new(GameExitKind.Normal, exitCode, evidence, false);
 
         // 软证据：只看末尾，并且 OpenGL 诊断也只在没有正常收尾时才算。
-        var hasSoftCrashEvidence = ContainsAny(tail, SoftCrashMarkers)
-            || (!hasNormalShutdown && OpenGlTroubleshooter.IsOpenGlFailure(tail));
+        var hasTerminalGlFailure = !hasNormalShutdown && OpenGlTroubleshooter.IsOpenGlFailure(tail);
+        var hasSoftCrashEvidence = ContainsAny(tail, SoftCrashMarkers) || hasTerminalGlFailure;
         // 某些旧版/包装器即使因错误退出也返回0；分别检查控制台和磁盘日志，避免重复计数。
         var hasErrorBurst = !hasNormalShutdown &&
             (GameLogDiagnostics.HasTerminalErrorBurst(output) || GameLogDiagnostics.HasTerminalErrorBurst(latest ?? ""));
         var hasStrongCrashEvidence = hasHardCrashEvidence || hasSoftCrashEvidence || hasErrorBurst;
-        if (exitCodeKnown && exitCode == 0 && !hasHardCrashEvidence && !hasErrorBurst)
+        if (exitCodeKnown && exitCode == 0 && !hasHardCrashEvidence && !hasErrorBurst && !hasTerminalGlFailure)
             return new(GameExitKind.Normal, exitCode, evidence, false);
         if (hasErrorBurst && !hasHardCrashEvidence)
             return new(GameExitKind.Crash, exitCode, evidence, latestEndsMidLine, SuspectedLogFailure: true);
@@ -137,7 +172,7 @@ public static class GameExitClassifier
         => !string.IsNullOrEmpty(text) &&
            markers.Any(m => text.Contains(m, StringComparison.OrdinalIgnoreCase));
 
-    private static string? TryReadLatestLog(string gameDir, DateTime startedAt, out bool endsMidLine)
+    private static string? TryReadLatestLog(string gameDir, DateTime startedAt, DateTime observedAt, out bool endsMidLine)
     {
         endsMidLine = false;
         try
@@ -145,10 +180,11 @@ public static class GameExitClassifier
             var path = Path.Combine(gameDir, "logs", "latest.log");
             if (!File.Exists(path)) return null;
 
-            // 比这次启动更早（留出几秒时钟/文件系统误差）就是上一局遗留的日志，不属于这次运行。
-            if (File.GetLastWriteTime(path) < startedAt.AddSeconds(-10)) return null;
+            // 实际进程开始之前的日志不属于本次；立即重启也不能沿用上一局错误。
+            var modified = File.GetLastWriteTime(path);
+            if (modified < startedAt || modified > observedAt.AddSeconds(2)) return null;
 
-            var text = DiagnosticLogReader.Read(path);
+            var text = GameLogDiagnostics.WithoutChatLines(DiagnosticLogReader.Read(path));
             if (text.Length > 0)
                 endsMidLine = text[^1] != '\n' && text[^1] != '\r';
             return text;
@@ -159,21 +195,28 @@ public static class GameExitClassifier
         }
     }
 
-    private static bool HasRecentCrashArtifact(string gameDir, DateTime startedAt)
+    private static string? ReadRecentCrashArtifact(GameProcessInfo info)
     {
         try
         {
-            var threshold = startedAt.AddSeconds(-3);
-            var crashDir = Path.Combine(gameDir, "crash-reports");
-            if (Directory.Exists(crashDir) && Directory.EnumerateFiles(crashDir, "*.txt")
-                    .Any(f => File.GetLastWriteTime(f) >= threshold))
-                return true;
-
-            if (Directory.Exists(gameDir) && Directory.EnumerateFiles(gameDir, "hs_err_pid*.log")
-                    .Any(f => File.GetLastWriteTime(f) >= threshold))
-                return true;
+            var files = new List<string>();
+            var directory = Path.Combine(info.GameDir, "crash-reports");
+            if (Directory.Exists(directory)) files.AddRange(Directory.EnumerateFiles(directory, "*.txt"));
+            // A second game can share its working directory. JVM reports encode the owning PID.
+            if (Directory.Exists(info.GameDir) && info.Pid > 0)
+                files.AddRange(Directory.EnumerateFiles(info.GameDir, $"hs_err_pid{info.Pid}.log"));
+            var observedAt = (info.ExitedAt ?? DateTime.Now).AddSeconds(2);
+            foreach (var path in files.Where(f => File.GetLastWriteTime(f) >= info.StartedAt && File.GetLastWriteTime(f) <= observedAt)
+                         .OrderByDescending(File.GetLastWriteTime).Take(8))
+            {
+                var text = GameLogDiagnostics.WithoutChatLines(DiagnosticLogReader.Read(path, includeHead: true));
+                // Merely creating a .txt file is not proof of a crash (notes, sync tools, empty files).
+                if (text.Contains("---- Minecraft Crash Report ----", StringComparison.OrdinalIgnoreCase)
+                    || text.Contains("A fatal error has been detected by the Java Runtime Environment", StringComparison.OrdinalIgnoreCase))
+                    return text;
+            }
         }
-        catch { }
-        return false;
+        catch { /* Inaccessible reports do not establish a crash. */ }
+        return null;
     }
 }

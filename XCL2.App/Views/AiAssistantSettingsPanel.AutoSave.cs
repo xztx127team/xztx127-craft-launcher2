@@ -28,15 +28,29 @@ public partial class AiAssistantSettingsPanel
     {
         _autoSaveInitialized = true;
         _autoSaveTimer.Tick += (_, _) => { _autoSaveTimer.Stop(); TryAutoSave(); };
-        AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => ScheduleAutoSave()), true);
+        AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, e) =>
+        {
+            if (!IsNavigationInput(e.OriginalSource)) ScheduleAutoSave();
+        }), true);
         AddHandler(PasswordBox.PasswordChangedEvent, new RoutedEventHandler((_, _) => ScheduleAutoSave()), true);
-        AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((_, _) => ScheduleAutoSave()), true);
+        AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((_, e) =>
+        {
+            if (!IsNavigationInput(e.OriginalSource)) ScheduleAutoSave();
+        }), true);
         AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, e) =>
         {
+            if (IsNavigationInput(e.OriginalSource)) return;
             if (ReferenceEquals(e.OriginalSource, AutoSaveSettingsCheck)) PersistAutoSavePreference();
             ScheduleAutoSave();
         }), true);
         Unloaded += (_, _) => _autoSaveTimer.Stop();
+    }
+
+    private bool IsNavigationInput(object source)
+    {
+        for (var current = source as DependencyObject; current != null; current = SettingsParent(current))
+            if (current == SettingsNavigationHeader || current == ProviderSearchBox || current == ProviderPresetCombo) return true;
+        return false;
     }
 
     private void ScheduleAutoSave()
@@ -45,10 +59,10 @@ public partial class AiAssistantSettingsPanel
         _autoSaveTimer.Stop();
         if (AutoSaveSettingsCheck.IsChecked == true)
         {
-            AutoSaveStatusText.Text = "等待保存…";
+            AutoSaveStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_23fd309239193a5b", "等待保存…");
             _autoSaveTimer.Start();
         }
-        else AutoSaveStatusText.Text = "自动保存已关闭，请使用底部的保存按钮。";
+        else AutoSaveStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_74e629894d408511", "自动保存已关闭，请使用底部的保存按钮。");
     }
 
     private IDisposable SuspendAutoSave()
@@ -90,7 +104,7 @@ public partial class AiAssistantSettingsPanel
         catch
         {
             AutoSaveSettingsCheck.IsChecked = previous;
-            AutoSaveStatusText.Text = "保存自动保存选项失败，请重试。";
+            AutoSaveStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_1c4981a9aeb69290", "保存自动保存选项失败，请重试。");
         }
         finally { _autoSaving = false; }
     }
@@ -113,17 +127,17 @@ public partial class AiAssistantSettingsPanel
             || !double.TryParse(TemperatureBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var temperature)
             || !double.IsFinite(temperature) || temperature < 0 || temperature > 2)
         {
-            AutoSaveStatusText.Text = "草稿尚未完成，请完成数值、添加模型或密钥后再保存。";
+            AutoSaveStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_4c82e1561992681a", "草稿尚未完成，请完成数值、添加模型或密钥后再保存。");
             return;
         }
         _autoSaving = true;
         try
         {
-            if (string.Equals(_savedDraftFingerprint, CreateDraftFingerprint(), StringComparison.Ordinal))
+            if (!HasUnsavedSettings())
             { return; }
             TrySaveChanges(closeAfterSave: false);
         }
-        catch { AutoSaveStatusText.Text = "自动保存失败，草稿仍保留，请使用保存按钮重试。"; }
+        catch { AutoSaveStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_8f8aa0051028b26a", "自动保存失败，草稿仍保留，请使用保存按钮重试。"); }
         finally { _autoSaving = false; }
     }
 
@@ -145,7 +159,7 @@ public partial class AiAssistantSettingsPanel
         e.Handled = true;
         if (Application.Current.MainWindow is not MainWindow launcher)
         {
-            ShowSettingsWarning("暂时无法连接启动器主窗口，请重新打开 AI 设置后重试。", "关闭 AI 助手");
+            ShowSettingsWarning(XCL2.App.Services.Loc.T("Str_Legacy_4eff9c340a4a202b", "暂时无法连接启动器主窗口，请重新打开 AI 设置后重试。"), XCL2.App.Services.Loc.T("Str_Legacy_804c2725e01b7b5e", "关闭 AI 助手"));
             return;
         }
         using var pause = SuspendAutoSave();

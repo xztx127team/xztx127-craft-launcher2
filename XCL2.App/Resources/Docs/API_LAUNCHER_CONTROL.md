@@ -1,5 +1,7 @@
 # 启动器控制与界面定制 API
 
+当前执行策略：DLL/EXE 只在 AppContainer 沙盒中运行。`ui.components`、`process.install`、`launch.modify`、`downloads.intercept`、`providers.download`、`providers.loader`、`resources.install`、`files.instances.write`、`files.external.write`、`instances.write`、`mods.write`、`java.select` 保留名称供旧代码识别，但拒绝授权和调用。`launcher.launch` / `LaunchSelectedAsync` 始终返回 `SandboxCodeExecutionBlocked`；插件不能借宿主安装或启动沙盒外代码。`projects.write` 仅可修改受保护 broker 目录内的插件草稿，外部项目只读；`settings.write` 不能切换游戏隔离目录。涉及这些能力的旧签名仅供迁移识别，不代表可用能力。受支持范围、升级再授权与受保护 broker 存储见 `PLUGIN_ISOLATED_API.md`。
+
 通过 `PluginContext.Control` 调用。页面导航需要 `ui.navigation`，窗口操作需要 `ui.window`，启动和实例选择需要 `launcher.control`，配置读写分别需要 `settings.read` / `settings.write`。权限以当前授权为准；启动接受结果不等于游戏已成功运行。
 
 ```csharp
@@ -66,7 +68,7 @@ public sealed class PluginControlService
 | `Task<PluginAppearanceSnapshot> UpdateSettingsAsync(PluginSettingsPatch patch, CancellationToken ct = default)` | — | — |
 | `Task<bool> SelectAccountAsync(string accountId, CancellationToken ct = default)` | — | — |
 | `Task<bool> SelectInstanceAsync(string instanceId, CancellationToken ct = default)` | — | — |
-| `Task<PluginLaunchAcceptance> LaunchSelectedAsync(CancellationToken ct = default)` | — | Accepted 只表示已进入宿主启动流程；成功与否订阅 PluginGameStarted/PluginGameExited。 |
+| `Task<PluginLaunchAcceptance> LaunchSelectedAsync(CancellationToken ct = default)` | — | 严格沙盒中始终拒绝：SandboxCodeExecutionBlocked；保留签名仅为 API 兼容。 |
 | `Task<bool> CancelLaunchAsync(CancellationToken ct = default)` | — | — |
 
 

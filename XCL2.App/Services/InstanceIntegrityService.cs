@@ -8,19 +8,21 @@ public class InstanceIntegrityService
 {
     public class IntegrityCheckResult
     {
-        /// <summary>version json 本身缺失/解析失败——这种情况下面所有其它检查都无意义，直接判定不完整。</summary>
+        /// <summary>A version descriptor is actually absent; malformed/ambiguous entry metadata is a separate blocking error.</summary>
         public bool VersionJsonMissing { get; set; }
-        /// <summary>client jar 缺失或 0 字节。按统一继承解析器找到实际 client 所属层，支持多层继承与 jar 重定向。</summary>
         public bool ClientJarMissing { get; set; }
-        /// <summary>复用 LauncherService.CheckMissingLibraries 的结果，原样透传，不重复实现一遍。</summary>
+        /// <summary>Confirmed missing or unusable files; unavailable inspection evidence never belongs in these lists.</summary>
         public List<string> MissingLibraries { get; set; } = new();
-        /// <summary>assets 缺失的描述文本；Simple 模式下最多是一条"数量对不上"的汇总，Strict 模式下可能是很多条。</summary>
         public List<string> MissingAssets { get; set; } = new();
-
-        public bool HasProblems => VersionJsonMissing || ClientJarMissing
-            || MissingLibraries.Count > 0 || MissingAssets.Count > 0;
-
-        /// <summary>解析出来的 VersionDetail，供调用方后续"继续启动并补全"时直接复用，不用重新读一次 json。</summary>
+        public string? ResolvedAssetsRoot { get; set; }
+        public List<string> InspectionWarnings { get; set; } = new();
+        // Existing report readers can keep using this name. These are warnings, not repairable dependency counts.
+        public List<string> InspectionErrors { get => InspectionWarnings; set => InspectionWarnings = value ?? new(); }
+        public List<string> BlockingErrors { get; set; } = new();
+        public List<string> CheckedPaths { get; set; } = new();
+        public bool HasMissingFiles => VersionJsonMissing || ClientJarMissing || MissingLibraries.Count > 0 || MissingAssets.Count > 0;
+        public bool HasBlockingErrors => BlockingErrors.Count > 0;
+        public bool HasProblems => HasMissingFiles || HasBlockingErrors;
         public VersionDetail? Detail { get; set; }
         public VersionDetail? EffectiveDetail { get; set; }
         public VersionDetail? ClientDetail { get; set; }
@@ -28,135 +30,188 @@ public class InstanceIntegrityService
     }
 
     private readonly LauncherService _launcherService;
-
-    public InstanceIntegrityService(LauncherService launcherService)
-    {
-        _launcherService = launcherService;
-    }
+    public InstanceIntegrityService(LauncherService launcherService) => _launcherService = launcherService;
 
     public IntegrityCheckResult Check(string minecraftDir, string versionId, IntegrityCheckMode mode, CancellationToken ct = default)
         => Check(minecraftDir, versionId, mode, ct, null);
 
-    public IntegrityCheckResult Check(string minecraftDir, string versionId, IntegrityCheckMode mode, CancellationToken ct,
-        string? architecture)
+    public IntegrityCheckResult Check(string minecraftDir, string versionId, IntegrityCheckMode mode, CancellationToken ct, string? architecture)
     {
         ct.ThrowIfCancellationRequested();
         var result = new IntegrityCheckResult();
         VersionInheritanceResolver.Resolution inheritance;
-        try
+        try { inheritance = VersionInheritanceResolver.Load(minecraftDir, versionId, FolderService.ResolveVersionJson, architecture); }
+        catch (FileNotFoundException ex) { result.VersionJsonMissing = true; result.CheckedPaths.Add(ex.Message); return result; }
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            inheritance = VersionInheritanceResolver.Load(minecraftDir, versionId, FolderService.ResolveVersionJson, architecture);
-        }
-        catch
-        {
-            result.VersionJsonMissing = true;
+            result.BlockingErrors.Add("无法确定有效的游戏启动描述：" + ex.Message);
             return result;
         }
         var detail = inheritance.Layers[^1].Detail;
         if (string.IsNullOrEmpty(detail.Id)) detail.Id = versionId;
-        result.Detail = detail; // Keep the selected layer for callers which inspect inheritsFrom.
+        result.Detail = detail;
         result.EffectiveDetail = inheritance.Effective;
         if (string.IsNullOrWhiteSpace(inheritance.Effective.MainClass))
         {
-            result.VersionJsonMissing = true;
+            result.BlockingErrors.Add("版本描述没有有效的 mainClass 启动入口；这不是缺少依赖文件，请检查实例配置。");
             return result;
         }
         var client = inheritance.ClientLayer;
         result.ClientDetail = client.Detail;
         result.ClientVersionId = client.VersionId;
         var jarBaseName = string.IsNullOrEmpty(client.Detail.Id) ? client.VersionId : client.Detail.Id;
-        var jar = LauncherService.ResolveVersionFile(client.Directory, jarBaseName, "jar");
-        try { result.ClientJarMissing = jar == null || new FileInfo(jar).Length == 0; }
-        catch (IOException) { result.ClientJarMissing = true; }
-        catch (UnauthorizedAccessException) { result.ClientJarMissing = true; }
-        ct.ThrowIfCancellationRequested();
-
-        // libraries + natives：直接复用已有实现，不重复一遍同样的解析逻辑。
+        string? jar = null;
         try
         {
-            result.MissingLibraries = _launcherService.CheckMissingLibraries(minecraftDir, versionId, architecture);
+            jar = LauncherService.ResolveVersionFile(client.Directory, jarBaseName, "jar");
+            if (jar == null)
+            {
+                if (Directory.Exists(client.Directory) && Directory.EnumerateFiles(client.Directory, "*.jar").Any())
+                    result.BlockingErrors.Add("实例中存在多个候选 JAR，但无法确定客户端入口；请指定客户端文件或直接执行 JAR。");
+                else result.ClientJarMissing = true;
+            }
+            else
+            {
+                ArchiveImportSafety.CheckLinks(jar);
+                result.ClientJarMissing = !RequiredFileProbe.IsUsable(jar,
+                    client.Detail.Downloads?.GetValueOrDefault("client")?.Size ?? 0,
+                    inspectArchive: mode == IntegrityCheckMode.Strict);
+            }
         }
-        catch
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException or NotSupportedException or PathTooLongException)
+        { result.BlockingErrors.Add("客户端路径无效：" + ex.Message); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { result.InspectionWarnings.Add("客户端文件未能检查，不代表文件缺失：" + ex.Message); }
+        ct.ThrowIfCancellationRequested();
+        try
         {
-            // 复用的方法内部已经有自己的兜底(读取失败就返回空列表)，这里理论上不会抛，多包一层只是防御。
+            result.MissingLibraries = _launcherService.CheckMissingLibraries(minecraftDir, versionId, architecture,
+                result.CheckedPaths, ct, result.InspectionWarnings, strict: mode == IntegrityCheckMode.Strict);
         }
-
-        // assets：原来完全没有人检查过，这里是新增的部分。
-        CheckAssets(minecraftDir, inheritance.Effective, mode, result.MissingAssets, ct);
-
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException or NotSupportedException or PathTooLongException)
+        { result.BlockingErrors.Add("依赖路径或启动声明无效：" + ex.Message); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { result.InspectionWarnings.Add("依赖检查未完成，不代表依赖缺失：" + ex.Message); }
+        try
+        {
+            var paths = new VersionDependencyPaths(minecraftDir, inheritance, architecture, ct);
+            if (mode == IntegrityCheckMode.Strict && !result.ClientJarMissing && result.MissingLibraries.Count == 0)
+                CheckMainClass(inheritance.Effective, jar, paths, architecture, result, ct);
+            var indexId = inheritance.Effective.AssetIndex?.Id ?? inheritance.Effective.Assets;
+            if (!string.IsNullOrWhiteSpace(indexId))
+            {
+                var assetsRoot = paths.ResolveAssets(indexId, strict: mode == IntegrityCheckMode.Strict);
+                result.ResolvedAssetsRoot = assetsRoot;
+                result.CheckedPaths.AddRange(paths.AssetRoots.Select(path => "资源候选: " + path));
+                result.CheckedPaths.Add("选定资源根目录: " + assetsRoot);
+                CheckAssets(assetsRoot, inheritance.Effective, mode, result, ct, paths.AssetSearchIncomplete);
+            }
+            else if (inheritance.Effective.AssetIndex != null)
+                result.InspectionWarnings.Add("资源索引没有有效名称，无法根据元数据核对资源文件。");
+            result.CheckedPaths.AddRange(inheritance.Layers.Select(layer => "版本继承层: " + layer.Directory));
+            result.CheckedPaths.Add("实际客户端: " + (jar ?? client.Directory));
+            result.InspectionWarnings.AddRange(paths.SearchErrors);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException or NotSupportedException or PathTooLongException)
+        { result.BlockingErrors.Add("资源路径声明无效：" + ex.Message); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { result.InspectionWarnings.Add("资源检查未完成，不代表资源缺失：" + ex.Message); }
+        result.InspectionWarnings = result.InspectionWarnings.Distinct(StringComparer.Ordinal).ToList();
         return result;
     }
 
-    private static void CheckAssets(string minecraftDir, VersionDetail detail, IntegrityCheckMode mode, List<string> missingAssets, CancellationToken ct)
+    private static void CheckMainClass(VersionDetail detail, string? clientJar, VersionDependencyPaths paths,
+        string? architecture, IntegrityCheckResult result, CancellationToken ct)
+    {
+        var entryName = detail.MainClass!.Replace('.', '/') + ".class";
+        var archives = new List<string>();
+        if (clientJar != null) archives.Add(clientJar);
+        foreach (var library in detail.Libraries.Where(l => l.IsApplicableToCurrentOs(architecture)))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (library.Downloads?.Artifact == null && library.Natives is { Count: > 0 }) continue;
+            var resolved = paths.ResolveLibrary(library, strict: false);
+            if (resolved.IsUnverified) return; // Incomplete evidence must not become a false absence.
+            if (resolved.IsValid && resolved.Path.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)) archives.Add(resolved.Path);
+        }
+        foreach (var path in archives.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                using var archive = System.IO.Compression.ZipFile.OpenRead(path);
+                if (archive.GetEntry(entryName) != null) return;
+                // A multi-release JAR may contain only versioned entry points.
+                if (archive.Entries.Any(e => e.FullName.StartsWith("META-INF/versions/", StringComparison.Ordinal) &&
+                    e.FullName.EndsWith("/" + entryName, StringComparison.Ordinal))) return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                result.InspectionWarnings.Add("启动入口检查未完成：" + Path.GetFileName(path) + "；" + ex.Message);
+                return;
+            }
+        }
+        if (archives.Count > 0)
+            result.MissingLibraries.Add("必要 JAR 中未找到声明的启动入口 " + detail.MainClass + "；可能缺少加载器生成的文件，可以补全或跳过本次检查。");
+    }
+
+    private static void CheckAssets(string assetsRoot, VersionDetail detail, IntegrityCheckMode mode,
+        IntegrityCheckResult result, CancellationToken ct, bool searchIncomplete)
     {
         ct.ThrowIfCancellationRequested();
-        if (detail.AssetIndex == null) return; // 极少数远古版本没有独立资源索引，没有可查的东西
-
-        var indexPath = Path.Combine(minecraftDir, "assets", "indexes", $"{detail.AssetIndex.Id}.json");
-        if (!File.Exists(indexPath))
+        var indexId = detail.AssetIndex?.Id ?? detail.Assets;
+        if (string.IsNullOrWhiteSpace(indexId)) return;
+        var indexPath = ResourceDownloadPath.ResolveChild(Path.Combine(assetsRoot, "indexes"), indexId + ".json");
+        void MissingIndex()
         {
-            missingAssets.Add($"资源索引文件缺失: assets/indexes/{detail.AssetIndex.Id}.json");
-            return;
+            if (detail.AssetIndex == null || searchIncomplete)
+                result.InspectionWarnings.Add("未找到可核对的资源索引；旧式资源布局或未能读取的搜索目录不能据此判定资源缺失：" + indexPath);
+            else result.MissingAssets.Add("资源索引文件缺失: " + indexPath);
         }
-
         AssetIndexFile index;
         try
         {
-            index = JsonSerializer.Deserialize<AssetIndexFile>(File.ReadAllText(indexPath)) ?? new AssetIndexFile();
+            var attributes = File.GetAttributes(indexPath);
+            if ((attributes & FileAttributes.Directory) != 0) { result.MissingAssets.Add("资源索引位置被目录占用: " + indexPath); return; }
+            var length = new FileInfo(indexPath).Length;
+            if (length == 0) { result.MissingAssets.Add("资源索引文件为空: " + indexPath); return; }
+            if (length > 16 * 1024 * 1024) { result.InspectionWarnings.Add("资源索引超过检查大小上限，尚未验证: " + indexPath); return; }
+            if (detail.AssetIndex?.Size > 0 && length != detail.AssetIndex.Size)
+                result.MissingAssets.Add("资源索引大小不符: " + indexPath);
+            if (!string.IsNullOrWhiteSpace(detail.AssetIndex?.Sha1) && !VersionDependencyPaths.IsHash(detail.AssetIndex.Sha1))
+                result.InspectionWarnings.Add("资源索引 SHA-1 元数据无效，未将其当成文件损坏: " + indexPath);
+            using var document = JsonDocument.Parse(File.ReadAllText(indexPath));
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("objects", out var objects) || objects.ValueKind != JsonValueKind.Object)
+            { result.InspectionWarnings.Add("资源索引没有可核对的 objects 清单: " + indexPath); return; }
+            index = document.RootElement.Deserialize<AssetIndexFile>() ?? new();
+            if (index.Objects == null || index.Objects.Count > 200000)
+            { result.InspectionWarnings.Add("资源对象清单未声明或超过检查上限: " + indexPath); return; }
         }
-        catch (Exception ex)
+        catch (FileNotFoundException) { MissingIndex(); return; }
+        catch (DirectoryNotFoundException) { MissingIndex(); return; }
+        catch (JsonException ex) { result.MissingAssets.Add("资源索引内容无法解析: " + indexPath + "（" + ex.Message + "）"); return; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { result.InspectionWarnings.Add("资源索引未能读取，不代表文件缺失: " + indexPath + "（" + ex.Message + "）"); return; }
+
+        var objectsDir = Path.Combine(assetsRoot, "objects");
+        foreach (var (name, obj) in index.Objects)
         {
-            missingAssets.Add($"资源索引文件已损坏，无法解析: {indexPath}（{ex.Message}）");
-            return;
-        }
-
-        var objectsDir = Path.Combine(minecraftDir, "assets", "objects");
-
-        if (mode == IntegrityCheckMode.Strict)
-        {
-            // 严格模式：逐个核对每一个 object 是否存在、大小是否匹配。数量可能有几千个，
-            // 调用方（UI 线程）应当在后台线程里跑该方法，避免卡界面。
-            foreach (var (name, obj) in index.Objects)
+            ct.ThrowIfCancellationRequested();
+            if (obj == null || !VersionDependencyPaths.IsHash(obj.Hash))
+            { result.InspectionWarnings.Add("资源条目没有有效散列，无法确定文件路径: " + name); continue; }
+            var path = ArchiveImportSafety.Resolve(objectsDir, obj.Hash[..2] + "/" + obj.Hash);
+            try
             {
-                ct.ThrowIfCancellationRequested();
-                if (string.IsNullOrEmpty(obj.Hash) || obj.Hash.Length < 2) continue;
-                var path = Path.Combine(objectsDir, obj.Hash[..2], obj.Hash);
-                if (!File.Exists(path))
-                {
-                    missingAssets.Add($"资源文件缺失: {name} ({obj.Hash})");
-                }
-                else if (new FileInfo(path).Length != obj.Size)
-                {
-                    missingAssets.Add($"资源文件大小不匹配(可能是半成品): {name} ({obj.Hash})");
-                }
+                if ((File.GetAttributes(path) & FileAttributes.Directory) != 0)
+                { result.MissingAssets.Add("资源文件位置被目录占用: " + name); continue; }
+                if (obj.Size > 0 && new FileInfo(path).Length != obj.Size)
+                    result.MissingAssets.Add("资源文件大小不符: " + name + " (" + obj.Hash + ")");
+                // Size omitted by another launcher is unknown, not a declaration that every resource is empty.
             }
-        }
-        else
-        {
-            // 简单模式：只按"实际已存在的 object 文件数量"和"索引里应该有的数量"做粗略比对，
-            // 不逐个核对哈希/大小——几千个小文件的存在性检查本身也有一定 IO 开销，
-            // 用总数对不上来快速判断"大概率没下完"，而不追求发现"个别文件损坏但数量凑巧还对"
-            // 这种边缘情况（这种情况留给用户手动"重新安装"或以后切到 Strict 模式再查）。
-            var expected = index.Objects.Count;
-            if (expected == 0) return;
-
-            var existing = 0;
-            if (Directory.Exists(objectsDir))
-            {
-                foreach (var (_, obj) in index.Objects)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    if (string.IsNullOrEmpty(obj.Hash) || obj.Hash.Length < 2) continue;
-                    if (File.Exists(Path.Combine(objectsDir, obj.Hash[..2], obj.Hash))) existing++;
-                }
-            }
-
-            if (existing < expected)
-            {
-                missingAssets.Add($"资源文件数量不足：索引要求 {expected} 个，实际找到 {existing} 个，" +
-                    $"缺少 {expected - existing} 个（简单模式仅按数量粗查，不保证已存在的文件本身没有损坏）。");
-            }
+            catch (FileNotFoundException) { result.MissingAssets.Add("资源文件缺失: " + name + " (" + obj.Hash + ")"); }
+            catch (DirectoryNotFoundException) { result.MissingAssets.Add("资源文件缺失: " + name + " (" + obj.Hash + ")"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { result.InspectionWarnings.Add("资源文件未能检查: " + name + "（" + ex.Message + "）"); }
         }
     }
-
 }

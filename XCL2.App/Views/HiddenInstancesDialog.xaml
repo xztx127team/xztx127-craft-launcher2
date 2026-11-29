@@ -10,8 +10,8 @@
          只是把黑名单条目摘掉，重新扫描时列表项本身仍然是 FolderService.ScanVersions 直接
          读到的真实文件夹名（大小写完全正确），这里的显示只是"提醒你大概是哪个"。 -->
     <StackPanel Margin="20">
-        <TextBlock Text="已隐藏的实例" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6"/>
-        <TextBlock Text="勾选要恢复显示的实例，磁盘上的文件全程没有被移动过。" FontSize="11"
+        <TextBlock Text="{DynamicResource Str_Legacy_40ead411f3390d91}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6"/>
+        <TextBlock Text="{DynamicResource Str_Legacy_d5d4900af8f5d7e4}" FontSize="11"
                    Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
         <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
             <ItemsControl x:Name="HiddenListControl">
@@ -24,7 +24,7 @@
         </ScrollViewer>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button x:Name="CancelBtn" Content="{DynamicResource Str_Common_Cancel}" Width="80" Margin="0,0,8,0" Click="Cancel_Click"/>
-            <Button x:Name="OkBtn" Content="恢复选中项" Width="100" Style="{DynamicResource PrimaryButton}" Click="Ok_Click"/>
+            <Button x:Name="OkBtn" Content="{DynamicResource Str_Legacy_9afb29fba367f3c9}" Width="100" Style="{DynamicResource PrimaryButton}" Click="Ok_Click"/>
         </StackPanel>
     </StackPanel>
 </local:OverlayDialogControl>

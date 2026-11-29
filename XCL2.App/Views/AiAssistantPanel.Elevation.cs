@@ -76,14 +76,14 @@ public partial class AiAssistantPanel
         Panel.SetZIndex(card, 20);
         using var cancellation = ct.Register(() => Dispatcher.BeginInvoke(new Action(() => card.Cancel(ct))));
         using var notice = AiAttentionService.Track(() => AiInteractionWindow,
-            () => IsLoaded && IsVisible && IsCurrentRun(run), "AI 助手申请管理员权限",
-            $"{request.Shell}：{request.Command}\n完整重试可能重复原命令已完成的部分操作。允许后仍需确认系统 UAC。",
+            () => IsLoaded && IsVisible && IsCurrentRun(run), XCL2.App.Services.Loc.T("Str_Legacy_d89719a969f86b9c", "AI 助手申请管理员权限"),
+            XCL2.App.Services.Loc.F("Str_Legacy_e4f7e1dfa2865a7b", "{0}：{1}\n完整重试可能重复原命令已完成的部分操作。允许后仍需确认系统 UAC。", (request.Shell), (request.Command)),
             () => ActivateAiInteraction(run), card.Resolve);
         try
         {
-            run.RouteStatus = "等待管理员权限审批…";
+            run.RouteStatus = XCL2.App.Services.Loc.T("Str_Legacy_ff0b506da7cf8742", "等待管理员权限审批…");
             RefreshSessionQuestionVisibility();
-            if (IsCurrentRun(run)) { RouteStatusText.Text = run.RouteStatus; ScrollToBottom(); }
+            if (IsCurrentRun(run)) { RouteStatusText.Text = run.RouteStatus; FollowLatest(); }
             return await card.Completion;
         }
         finally
@@ -93,7 +93,7 @@ public partial class AiAssistantPanel
             RefreshSessionQuestionVisibility();
             if (!run.Completed)
             {
-                run.RouteStatus = ct.IsCancellationRequested ? "正在停止生成…" : "正在处理命令…";
+                run.RouteStatus = ct.IsCancellationRequested ? XCL2.App.Services.Loc.T("Str_Legacy_742ff8ce66e9e08c", "正在停止生成…") : XCL2.App.Services.Loc.T("Str_Legacy_982c0013abaf0a3d", "正在处理命令…");
                 if (IsCurrentRun(run)) RouteStatusText.Text = run.RouteStatus;
             }
         }

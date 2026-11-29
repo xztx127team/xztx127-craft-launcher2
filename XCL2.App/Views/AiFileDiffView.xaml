@@ -4,7 +4,7 @@
              xmlns:models="clr-namespace:XCL2.App.Models">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="DiffBoolToVis"/>
-        <Style x:Key="DiffText" TargetType="TextBox">
+        <Style x:Key="DiffText" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="IsReadOnly" Value="True"/>
             <Setter Property="IsTabStop" Value="False"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -17,13 +17,13 @@
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Kind}" Value="{x:Static models:AiDiffLineKind.Added}">
-                    <Setter Property="Foreground" Value="#2FAD63"/>
+                    <Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Kind}" Value="{x:Static models:AiDiffLineKind.Deleted}">
-                    <Setter Property="Foreground" Value="#E05656"/>
+                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Kind}" Value="{x:Static models:AiDiffLineKind.Modified}">
-                    <Setter Property="Foreground" Value="#C89C16"/>
+                    <Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}"/>
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -33,11 +33,11 @@
         <StackPanel>
             <TextBlock Text="{Binding FileDiffHeader}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"/>
             <StackPanel Orientation="Horizontal" Margin="0,6,0,7">
-                <TextBlock Text="~ 修改" Foreground="#C89C16" FontSize="10" Margin="0,0,12,0"/>
-                <TextBlock Text="− 删除" Foreground="#E05656" FontSize="10" Margin="0,0,12,0"/>
-                <TextBlock Text="+ 新增" Foreground="#2FAD63" FontSize="10"/>
+                <TextBlock Foreground="{DynamicResource WarningTextBrush}" FontSize="10" Margin="0,0,12,0"><Run Text="~ "/><Run Text="{DynamicResource Str_AiPermission_Modify}"/></TextBlock>
+                <TextBlock Foreground="{DynamicResource DangerBrush}" FontSize="10" Margin="0,0,12,0"><Run Text="− "/><Run Text="{DynamicResource Str_Common_Delete}"/></TextBlock>
+                <TextBlock Text="{DynamicResource Str_Legacy_d9c179583eafe0ba}" Foreground="{DynamicResource SuccessTextBrush}" FontSize="10"/>
             </StackPanel>
-            <TextBlock Text="修改行：上方为修改前，下方为修改后 · 忽略 CRLF/LF 换行差异"
+            <TextBlock Text="{DynamicResource Str_Legacy_c0686e1026fab96f}"
                        TextWrapping="Wrap" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,7"/>
             <ScrollViewer MaxHeight="330" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl ItemsSource="{Binding FileDiff.Lines}">
@@ -60,13 +60,13 @@
                                             <Setter Property="Text" Value=" "/>
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding Kind}" Value="{x:Static models:AiDiffLineKind.Modified}">
-                                                    <Setter Property="Text" Value="~"/><Setter Property="Foreground" Value="#C89C16"/>
+                                                    <Setter Property="Text" Value="~"/><Setter Property="Foreground" Value="{DynamicResource WarningTextBrush}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding Kind}" Value="{x:Static models:AiDiffLineKind.Added}">
-                                                    <Setter Property="Text" Value="+"/><Setter Property="Foreground" Value="#2FAD63"/>
+                                                    <Setter Property="Text" Value="+"/><Setter Property="Foreground" Value="{DynamicResource SuccessTextBrush}"/>
                                                 </DataTrigger>
                                                 <DataTrigger Binding="{Binding Kind}" Value="{x:Static models:AiDiffLineKind.Deleted}">
-                                                    <Setter Property="Text" Value="−"/><Setter Property="Foreground" Value="#E05656"/>
+                                                    <Setter Property="Text" Value="−"/><Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>

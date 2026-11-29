@@ -69,7 +69,7 @@ public partial class AccountPickerDialog : OverlayDialogControl
     {
         if (AccountListBox.SelectedItem is not Account acc)
         {
-            MessageBoxDialog.ShowInfo("请先选中一个账户。", Loc.T("Str_Status_Tip", "提示"));
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_bbeb05243583c129", "请先选中一个账户。"), Loc.T("Str_Status_Tip", "提示"));
             return;
         }
         SelectedAccount = acc;
@@ -88,7 +88,7 @@ public partial class AccountPickerDialog : OverlayDialogControl
         var account = OfflineAuthService.CreateOfflineAccount(name);
         _configService.AddOrUpdateAccount(account);
         RefreshList(currentlySelectedId: account.Id);
-        AddAccountStatusText.Text = $"离线账户「{name}」已添加并选中，可直接点击「确定」使用。";
+        AddAccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_b460151a68b6399f", "离线账户「{0}」已添加并选中，可直接点击「确定」使用。", (name));
     }
 
     private async void AddMicrosoft_Click(object sender, RoutedEventArgs e)
@@ -102,7 +102,7 @@ public partial class AccountPickerDialog : OverlayDialogControl
         }
         catch (AuthStepException ex)
         {
-            AddAccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AddAccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
             return;
         }
 
@@ -131,7 +131,7 @@ public partial class AccountPickerDialog : OverlayDialogControl
             }
             _configService.AddOrUpdateAccount(account);
             RefreshList(currentlySelectedId: account.Id);
-            AddAccountStatusText.Text = $"微软账户「{account.Username}」登录成功并已选中，可直接点击「确定」使用。";
+            AddAccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_66cda26f6b08d076", "微软账户「{0}」登录成功并已选中，可直接点击「确定」使用。", (account.Username));
         }
         catch (OperationCanceledException)
         {
@@ -141,7 +141,7 @@ public partial class AccountPickerDialog : OverlayDialogControl
         catch (AuthStepException ex)
         {
             popup?.Dispatcher.Invoke(() => popup.Close());
-            AddAccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AddAccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
         }
         catch (Exception ex)
         {
@@ -167,27 +167,14 @@ public partial class AccountPickerDialog : OverlayDialogControl
     {
         if (!WebView2RuntimeDetector.IsAvailable())
         {
-            var choice = MessageBoxDialog.ShowConfirm(
-                "本机未检测到 WebView2 运行时，无法使用内嵌登录。\n\n" +
-                "点「是」前往下载 WebView2 运行时（安装后重启本程序即可使用内嵌登录）；\n" +
-                "点「否」改用「浏览器登录」（不需要 WebView2，效果相同）。",
-                "未检测到 WebView2 运行时");
-
-            if (choice)
+            if (MessageBoxDialog.ShowConfirm(
+                Loc.T("Str_WebView2_DownloadPrompt", "本机未检测到 WebView2 运行时。是否直接下载微软官方在线安装程序？下载后请手动安装并重启启动器；也可以取消并使用浏览器登录。"),
+                Loc.T("Str_WebView2_Missing", "未检测到 WebView2 运行时")))
             {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(WebView2RuntimeDetector.DownloadUrl) { UseShellExecute = true });
-                }
-                catch (Exception ex)
-                {
-                    ErrorPresenter.LogTechnicalDetail($"打开 WebView2 下载页失败: {ex}");
-                    AddAccountStatusText.Text = $"打开下载页失败，请手动访问：{WebView2RuntimeDetector.DownloadUrl}";
-                }
-            }
-            else
-            {
-                AddAccountStatusText.Text = Loc.T("Str_Cs_Embedded_Sign_In_Cancelled_You_Can_Use_B", "已取消内嵌登录，可以点击「浏览器登录」改用系统浏览器完成登录。");
+                var queued = WebView2RuntimeDownloadService.StartWithSavePicker();
+                AddAccountStatusText.Text = queued
+                    ? Loc.T("Str_WebView2_DownloadQueued", "WebView2 安装程序已加入下载管理。")
+                    : Loc.T("Str_WebView2_DownloadCanceled", "已取消下载，可使用浏览器登录。");
             }
             return;
         }
@@ -205,7 +192,7 @@ public partial class AccountPickerDialog : OverlayDialogControl
         }
         catch (AuthStepException ex)
         {
-            AddAccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AddAccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
             return;
         }
 
@@ -222,7 +209,7 @@ public partial class AccountPickerDialog : OverlayDialogControl
         }
         catch (AuthStepException ex)
         {
-            AddAccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AddAccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
             return;
         }
 
@@ -236,11 +223,11 @@ public partial class AccountPickerDialog : OverlayDialogControl
             }
             _configService.AddOrUpdateAccount(account);
             RefreshList(currentlySelectedId: account.Id);
-            AddAccountStatusText.Text = $"微软账户「{account.Username}」登录成功并已选中，可直接点击「确定」使用。";
+            AddAccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_66cda26f6b08d076", "微软账户「{0}」登录成功并已选中，可直接点击「确定」使用。", (account.Username));
         }
         catch (AuthStepException ex)
         {
-            AddAccountStatusText.Text = $"登录在「{ex.Step}」这一步失败：{ex.Message}";
+            AddAccountStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_1355a731f6bef737", "登录在「{0}」这一步失败：{1}", (ex.Step), (ex.Message));
         }
         catch (Exception ex)
         {

@@ -34,14 +34,14 @@ public class IncompleteInstallsDialog : OverlayDialogControl
 
         var title = new TextBlock
         {
-            Text = $"未完成的安装 ({versions.Count})",
+            Text = XCL2.App.Services.Loc.F("Str_Legacy_ca30da028785c780", "未完成的安装 ({0})", (versions.Count)),
             FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6)
         };
         root.Children.Add(title);
 
         var hint = new TextBlock
         {
-            Text = "这些实例的版本信息、游戏本体或依赖文件不完整。点击「安装」只会补全缺失的文件，不会启动游戏。",
+            Text = XCL2.App.Services.Loc.T("Str_Legacy_12f310d5691c535d", "这些实例的版本信息、游戏本体或依赖文件不完整。点击「安装」只会补全缺失的文件，不会启动游戏。"),
             FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12)
         };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
@@ -55,7 +55,7 @@ public class IncompleteInstallsDialog : OverlayDialogControl
             Margin = new Thickness(0, 0, 0, 14)
         });
 
-        _closeBtn = new Button { Content = "关闭", Width = 90, HorizontalAlignment = HorizontalAlignment.Right };
+        _closeBtn = new Button { Content = XCL2.App.Services.Loc.T("Str_Common_Close", "关闭"), Width = 90, HorizontalAlignment = HorizontalAlignment.Right };
         _closeBtn.Click += (_, _) => CloseWith(AnyInstalled);
         root.Children.Add(_closeBtn);
 
@@ -72,14 +72,14 @@ public class IncompleteInstallsDialog : OverlayDialogControl
         text.Children.Add(new TextBlock { Text = id, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = id });
         var status = new TextBlock
         {
-            Text = "实例文件不完整，需要修复", FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis
+            Text = XCL2.App.Services.Loc.T("Str_Legacy_b07350e02c5eb58f", "实例文件不完整，需要修复"), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis
         };
         status.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         text.Children.Add(status);
         Grid.SetColumn(text, 0);
         grid.Children.Add(text);
 
-        var btn = new Button { Content = "安装", MinWidth = 72, Padding = new Thickness(14, 6, 14, 6) };
+        var btn = new Button { Content = XCL2.App.Services.Loc.T("Str_Common_Install", "安装"), MinWidth = 72, Padding = new Thickness(14, 6, 14, 6) };
         Grid.SetColumn(btn, 1);
         grid.Children.Add(btn);
 
@@ -93,8 +93,8 @@ public class IncompleteInstallsDialog : OverlayDialogControl
     {
         _enqueueRepair(row.Id);
         AnyInstalled = true;
-        row.Status.Text = "已加入下载列表，可在右上角下载抽屉查看进度";
-        row.InstallBtn.Content = "已加入";
+        row.Status.Text = XCL2.App.Services.Loc.T("Str_Legacy_dcef094e71b4b650", "已加入下载列表，可在右上角下载抽屉查看进度");
+        row.InstallBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_4f56a863b11d3a7b", "已加入");
         row.InstallBtn.IsEnabled = false;
     }
 

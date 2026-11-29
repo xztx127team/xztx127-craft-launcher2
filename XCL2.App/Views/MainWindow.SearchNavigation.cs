@@ -45,10 +45,10 @@ public partial class MainWindow
         if (entry.PageKey != "main" && CurrentSearchPageKey != entry.PageKey)
         {
             var previousGeneration = _pageNavigationGeneration;
-            if (!RequestFeatureSearchPage(entry.PageKey)) return "该功能所在页面暂不可用";
+            if (!RequestFeatureSearchPage(entry.PageKey)) return XCL2.App.Services.Loc.T("Str_Legacy_c5cb99b6446485f2", "该功能所在页面暂不可用");
             ct.ThrowIfCancellationRequested();
             if (_pageNavigationGeneration == previousGeneration && CurrentSearchPageKey != entry.PageKey)
-                return "已取消跳转，当前页面保持不变";
+                return XCL2.App.Services.Loc.T("Str_Legacy_7790f9252f000a14", "已取消跳转，当前页面保持不变");
         }
 
         var expectedGeneration = _pageNavigationGeneration;
@@ -56,16 +56,16 @@ public partial class MainWindow
         while (_pageNavigationCancellation != null)
         {
             ct.ThrowIfCancellationRequested();
-            if (expectedGeneration != _pageNavigationGeneration || _isWindowClosed) return "页面已切换，已取消本次定位";
-            if (wait.Elapsed > TimeSpan.FromSeconds(20)) return "页面仍在加载，请稍后再次定位";
+            if (expectedGeneration != _pageNavigationGeneration || _isWindowClosed) return XCL2.App.Services.Loc.T("Str_Legacy_6cbc537c92b02f7a", "页面已切换，已取消本次定位");
+            if (wait.Elapsed > TimeSpan.FromSeconds(20)) return XCL2.App.Services.Loc.T("Str_Legacy_5a8f39a0a60ee2b5", "页面仍在加载，请稍后再次定位");
             await Task.Delay(25, ct);
         }
         ct.ThrowIfCancellationRequested();
-        if (_isWindowClosed || expectedGeneration != _pageNavigationGeneration) return "页面已切换，已取消本次定位";
-        if (entry.PageKey != "main" && CurrentSearchPageKey != entry.PageKey) return "未能打开目标页面，请重试";
+        if (_isWindowClosed || expectedGeneration != _pageNavigationGeneration) return XCL2.App.Services.Loc.T("Str_Legacy_6cbc537c92b02f7a", "页面已切换，已取消本次定位");
+        if (entry.PageKey != "main" && CurrentSearchPageKey != entry.PageKey) return XCL2.App.Services.Loc.T("Str_Legacy_5a3a26a32552da90", "未能打开目标页面，请重试");
 
         var page = entry.PageKey == "main" ? this : MainContent.Content as FrameworkElement;
-        if (page == null) return "该页面尚未准备好";
+        if (page == null) return XCL2.App.Services.Loc.T("Str_Legacy_79cf3752ca2e7f20", "该页面尚未准备好");
         bool IsCurrent() => !_isWindowClosed && expectedGeneration == _pageNavigationGeneration
             && (entry.PageKey == "main" || ReferenceEquals(MainContent.Content, page));
 
@@ -74,15 +74,15 @@ public partial class MainWindow
             var selected = page is ToolboxPage toolbox
                 ? toolbox.SelectToolboxFeature(tabIndex)
                 : SelectFeatureSearchTab(EnumerateFeatureSearchTree(page).OfType<TabControl>().FirstOrDefault(), tabIndex);
-            if (!selected) return "该分类被当前设置隐藏或已取消选择";
+            if (!selected) return XCL2.App.Services.Loc.T("Str_Legacy_60d0a7e91a947baf", "该分类被当前设置隐藏或已取消选择");
         }
         if (!string.IsNullOrWhiteSpace(entry.SectionKey) && page is DownloadCenterPage downloads
             && !downloads.SelectFeatureSearchSection(entry.SectionKey))
-            return "该分类当前不可用";
+            return XCL2.App.Services.Loc.T("Str_Legacy_e13edcee92a4851a", "该分类当前不可用");
 
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded, ct);
         ct.ThrowIfCancellationRequested();
-        if (!IsCurrent()) return "页面已切换，已取消本次定位";
+        if (!IsCurrent()) return XCL2.App.Services.Loc.T("Str_Legacy_6cbc537c92b02f7a", "页面已切换，已取消本次定位");
 
         var searchRoot = !string.IsNullOrWhiteSpace(entry.SectionKey)
             ? FindFeatureSearchNamedElement(page, entry.SectionKey) ?? page : page;
@@ -105,45 +105,45 @@ public partial class MainWindow
             }
             target ??= searchRoot;
         }
-        if (target == null) return $"已打开页面；「{entry.Title}」当前尚未显示";
+        if (target == null) return XCL2.App.Services.Loc.F("Str_Legacy_bc11b7f86b61b394", "已打开页面；「{0}」当前尚未显示", (entry.Title));
         // 百宝箱模板不绘制 Tab 标题；定位其实际内容，也适用于普通页的分类目录项。
         if (target is TabItem { Content: FrameworkElement tabContent }) target = tabContent;
 
         // 只展开正常可展开容器，不把用户隐藏/模式限制/缺少前置条件的控件强制设为 Visible。
         var ancestors = FeatureSearchAncestors(target).Reverse().ToArray();
         if (ancestors.OfType<FrameworkElement>().Any(element => element.Visibility != Visibility.Visible))
-            return $"「{entry.Title}」被当前设置隐藏或尚不可用";
+            return XCL2.App.Services.Loc.F("Str_Legacy_51dfa182fbc2116a", "「{0}」被当前设置隐藏或尚不可用", (entry.Title));
         foreach (var ancestor in ancestors)
         {
             ct.ThrowIfCancellationRequested();
-            if (!IsCurrent()) return "页面已切换，已取消本次定位";
+            if (!IsCurrent()) return XCL2.App.Services.Loc.T("Str_Legacy_6cbc537c92b02f7a", "页面已切换，已取消本次定位");
             if (ancestor is TabItem tab && !tab.IsSelected)
             {
                 var tabControl = FeatureSearchAncestors(tab).OfType<TabControl>().FirstOrDefault();
-                if (tabControl == null) return "该功能分类暂不可用";
+                if (tabControl == null) return XCL2.App.Services.Loc.T("Str_Legacy_b0d26ca9d83e73fd", "该功能分类暂不可用");
                 var index = tabControl.Items.IndexOf(tab);
                 var selected = page is ToolboxPage toolbox && ReferenceEquals(tabControl, page.FindName("ToolboxTabControl"))
                     ? toolbox.SelectToolboxFeature(index) : SelectFeatureSearchTab(tabControl, index);
-                if (!selected) return "已取消分类切换";
+                if (!selected) return XCL2.App.Services.Loc.T("Str_Legacy_0e361750c4249f27", "已取消分类切换");
             }
             if (ancestor is Expander expander && !expander.IsExpanded)
             {
-                if (!expander.IsEnabled) return "该功能所在分组当前不可展开";
+                if (!expander.IsEnabled) return XCL2.App.Services.Loc.T("Str_Legacy_1eed8ad96064a173", "该功能所在分组当前不可展开");
                 expander.SetCurrentValue(Expander.IsExpandedProperty, true);
             }
         }
 
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded, ct);
         ct.ThrowIfCancellationRequested();
-        if (!IsCurrent()) return "页面已切换，已取消本次定位";
-        if (!target.IsVisible) return $"「{entry.Title}」被当前设置隐藏或尚不可用";
+        if (!IsCurrent()) return XCL2.App.Services.Loc.T("Str_Legacy_6cbc537c92b02f7a", "页面已切换，已取消本次定位");
+        if (!target.IsVisible) return XCL2.App.Services.Loc.F("Str_Legacy_51dfa182fbc2116a", "「{0}」被当前设置隐藏或尚不可用", (entry.Title));
         target.BringIntoView();
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render, ct);
         ct.ThrowIfCancellationRequested();
-        if (!IsCurrent()) return "页面已切换，已取消本次定位";
-        if (!target.IsVisible) return $"「{entry.Title}」当前尚不可用";
+        if (!IsCurrent()) return XCL2.App.Services.Loc.T("Str_Legacy_6cbc537c92b02f7a", "页面已切换，已取消本次定位");
+        if (!target.IsVisible) return XCL2.App.Services.Loc.F("Str_Legacy_931f646df3374ea2", "「{0}」当前尚不可用", (entry.Title));
         _featureSearchHighlight = new FeatureSearchHighlight(target);
-        return target.IsEnabled ? $"已定位：{entry.Title}" : $"已定位：{entry.Title}（当前不可操作）";
+        return target.IsEnabled ? XCL2.App.Services.Loc.F("Str_Legacy_931c644fb07e3755", "已定位：{0}", (entry.Title)) : XCL2.App.Services.Loc.F("Str_Legacy_8fbae55771841d11", "已定位：{0}（当前不可操作）", (entry.Title));
     }
 
     private bool RequestFeatureSearchPage(string key)

@@ -76,9 +76,20 @@ public partial class MessageBoxDialog : OverlayDialogControl
     /// <summary>触屏模式关闭确认专用结果，见 ShowTouchModeCloseChoice。</summary>
     public XclTouchCloseChoiceResult TouchCloseResult { get; private set; } = XclTouchCloseChoiceResult.Cancel;
 
+    internal string DeliveryCategory { get; private set; }
+    internal bool InformationOnly { get; private set; }
+
     private MessageBoxDialog(string message, string title, XclMessageKind kind, XclMessageButtons buttons)
     {
+        DeliveryCategory = buttons == XclMessageButtons.OK ? "消息 · " + (kind switch
+        { XclMessageKind.Error => "错误", XclMessageKind.Warning => "警告", XclMessageKind.Success => "成功", _ => "提示" }) : "消息 · 询问";
         InitializeComponent();
+        if (Application.Current.MainWindow is Window owner)
+            OverlayViewportSizing.Observe(this, owner, size =>
+            {
+                Width = Math.Min(500, size.Width);
+                MessageScroll.MaxHeight = Math.Clamp(size.Height - 140, 64, 360);
+            });
 
         TitleText.Text = kind == XclMessageKind.Error ? DiagnosticRedactionService.Sanitize(title, 256) : title;
         MessageText.Text = kind == XclMessageKind.Error ? DiagnosticRedactionService.Sanitize(message, 16000) : message;
@@ -86,19 +97,19 @@ public partial class MessageBoxDialog : OverlayDialogControl
         {
             var report = ErrorReport.Create(message, message, title);
             TitleText.Text = report.Title;
-            MessageText.Text = report.Summary + "\n\n错误原因\n" + report.Cause + "\n\n处理方法\n" + report.Guidance;
-            ErrorCodeText.Text = "错误代码：" + report.Code + "\n报告编号：" + report.IncidentId;
+            MessageText.Text = XCL2.App.Services.Loc.F("Str_Legacy_d2ca3c8080782235", "{0}\n\n错误原因\n{1}\n\n处理方法\n{2}", (report.Summary), (report.Cause), (report.Guidance));
+            ErrorCodeText.Text = XCL2.App.Services.Loc.F("Str_Legacy_d917bdb07bde5621", "错误代码：{0}\n报告编号：{1}", (report.Code), (report.IncidentId));
             ErrorPresenter.TryLogTechnicalDetail(report.ToText());
             ErrorCodeText.Visibility = Visibility.Visible;
             var copy = new Button
             {
-                Content = "复制说明", Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 8, 0),
+                Content = XCL2.App.Services.Loc.T("Str_Legacy_9d0810cef0df4885", "复制说明"), Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 0, 8, 0),
                 Style = (Style)FindResource("SecondaryButton")
             };
             copy.Click += (_, _) =>
             {
-                try { Clipboard.SetText(report.ToText()); copy.Content = "已复制"; }
-                catch { copy.ToolTip = "剪贴板暂时不可用，请重试。"; }
+                try { Clipboard.SetText(report.ToText()); copy.Content = XCL2.App.Services.Loc.T("Str_Legacy_80478c82617acd5c", "已复制"); }
+                catch { copy.ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_cbc46fab47b7fb26", "剪贴板暂时不可用，请重试。"); }
             };
             ButtonPanel.Children.Add(copy);
         }
@@ -109,13 +120,13 @@ public partial class MessageBoxDialog : OverlayDialogControl
             XclMessageKind.Error => "✖",
             _ => "ℹ",
         };
-        IconText.Foreground = kind switch
+        IconText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, kind switch
         {
-            XclMessageKind.Success => (System.Windows.Media.Brush)FindResource("SuccessTextBrush"),
-            XclMessageKind.Warning => (System.Windows.Media.Brush)FindResource("WarningTextBrush"),
-            XclMessageKind.Error => (System.Windows.Media.Brush)FindResource("DangerBrush"),
-            _ => (System.Windows.Media.Brush)FindResource("AccentBrush"),
-        };
+            XclMessageKind.Success => "SuccessTextBrush",
+            XclMessageKind.Warning => "WarningTextBrush",
+            XclMessageKind.Error => "DangerBrush",
+            _ => "TextPrimaryBrush",
+        });
 
         BuildButtons(buttons);
     }
@@ -125,24 +136,24 @@ public partial class MessageBoxDialog : OverlayDialogControl
         switch (buttons)
         {
             case XclMessageButtons.OK:
-                ButtonPanel.Children.Add(MakeButton("确定", true, isPrimary: true, isDefault: true));
+                ButtonPanel.Children.Add(MakeButton(LocalizationService.GetString("Str_Common_Ok"), true, isPrimary: true, isDefault: true));
                 break;
             case XclMessageButtons.OKCancel:
-                ButtonPanel.Children.Add(MakeButton("取消", false, isPrimary: false, isDefault: false));
-                ButtonPanel.Children.Add(MakeButton("确定", true, isPrimary: true, isDefault: true));
+                ButtonPanel.Children.Add(MakeButton(LocalizationService.GetString("Str_Common_Cancel"), false, isPrimary: false, isDefault: false));
+                ButtonPanel.Children.Add(MakeButton(LocalizationService.GetString("Str_Common_Ok"), true, isPrimary: true, isDefault: true));
                 break;
             case XclMessageButtons.YesNo:
-                ButtonPanel.Children.Add(MakeButton("否", false, isPrimary: false, isDefault: false));
-                ButtonPanel.Children.Add(MakeButton("是", true, isPrimary: true, isDefault: true));
+                ButtonPanel.Children.Add(MakeButton(LocalizationService.GetString("Str_Common_No"), false, isPrimary: false, isDefault: false));
+                ButtonPanel.Children.Add(MakeButton(LocalizationService.GetString("Str_Common_Yes"), true, isPrimary: true, isDefault: true));
                 break;
             case XclMessageButtons.YesNoCancel:
                 // 三个按钮从左到右：取消/否/是——跟原生 MessageBox 在 Windows 上的
                 // 从左到右顺序（是/否/取消）刻意不同，这里沿用本项目其它 OKCancel/YesNo
                 // 场景"次要操作靠左、主操作靠右且带 PrimaryButton 高亮"的既有布局习惯，
                 // 保持该类内部风格统一，而不是逐字照搬系统对话框的布局。
-                ButtonPanel.Children.Add(MakeButton3("取消", XclMessageResult.Cancel, isPrimary: false, isDefault: false));
-                ButtonPanel.Children.Add(MakeButton3("否", XclMessageResult.No, isPrimary: false, isDefault: false));
-                ButtonPanel.Children.Add(MakeButton3("是", XclMessageResult.Yes, isPrimary: true, isDefault: true));
+                ButtonPanel.Children.Add(MakeButton3(LocalizationService.GetString("Str_Common_Cancel"), XclMessageResult.Cancel, isPrimary: false, isDefault: false));
+                ButtonPanel.Children.Add(MakeButton3(LocalizationService.GetString("Str_Common_No"), XclMessageResult.No, isPrimary: false, isDefault: false));
+                ButtonPanel.Children.Add(MakeButton3(LocalizationService.GetString("Str_Common_Yes"), XclMessageResult.Yes, isPrimary: true, isDefault: true));
                 break;
         }
     }
@@ -236,8 +247,9 @@ public partial class MessageBoxDialog : OverlayDialogControl
         if (NativeApprovalService.ShouldUseNative)
             return Task.FromResult<bool?>(NativeApprovalService.Confirm(message, title));
         var dlg = new MessageBoxDialog(message, title, XclMessageKind.Info, XclMessageButtons.OKCancel);
+        dlg.DeliveryCategory = "消息 · 询问";
         dlg.ButtonPanel.Children.Clear();
-        dlg.ButtonPanel.Children.Add(dlg.MakeButton("取消", false, isPrimary: false, isDefault: defaultToCancel));
+        dlg.ButtonPanel.Children.Add(dlg.MakeButton(LocalizationService.GetString("Str_Common_Cancel"), false, isPrimary: false, isDefault: defaultToCancel));
         dlg.ButtonPanel.Children.Add(dlg.MakeButton(confirmText, true, isPrimary: true, isDefault: !defaultToCancel));
         return OverlayDialogService.ShowModalAsync(dlg);
     }
@@ -265,14 +277,16 @@ public partial class MessageBoxDialog : OverlayDialogControl
     /// 不需要关心枚举名字面意思跟按钮文案是否匹配。用户按 Esc/点遮罩关闭（没有点任何按钮）
     /// 时归为 Cancel（即 option1 那一档），语义上视为"什么都没选、维持现状"。
     /// </summary>
-    public static XclMessageResult ShowThreeChoice(string message, string title, string option1, string option2, string option3)
+    public static XclMessageResult ShowThreeChoice(string message, string title, string option1, string option2, string option3,
+        bool forceVisible = false)
     {
         var dlg = new MessageBoxDialog(message, title, XclMessageKind.Info, XclMessageButtons.OK);
+        dlg.DeliveryCategory = "消息 · 询问";
         dlg.ButtonPanel.Children.Clear();
         dlg.ButtonPanel.Children.Add(dlg.MakeButton3(option1, XclMessageResult.Cancel, isPrimary: false, isDefault: false));
         dlg.ButtonPanel.Children.Add(dlg.MakeButton3(option2, XclMessageResult.No, isPrimary: false, isDefault: false));
         dlg.ButtonPanel.Children.Add(dlg.MakeButton3(option3, XclMessageResult.Yes, isPrimary: true, isDefault: true));
-        OverlayDialogService.ShowModal(dlg);
+        OverlayDialogService.ShowModal(dlg, forceVisible: forceVisible);
         return dlg.Result3;
     }
 
@@ -284,13 +298,14 @@ public partial class MessageBoxDialog : OverlayDialogControl
     /// 就真的进入了有问题的功能。返回 true 表示点了右侧（rightText）按钮。
     /// </summary>
     public static bool ShowCustomYesNo(string message, string title, string leftText, string rightText,
-        bool rightIsPrimary = true, XclMessageKind kind = XclMessageKind.Warning)
+        bool rightIsPrimary = true, XclMessageKind kind = XclMessageKind.Warning, bool forceVisible = false)
     {
         var dlg = new MessageBoxDialog(message, title, kind, XclMessageButtons.OK);
+        dlg.DeliveryCategory = "消息 · 询问";
         dlg.ButtonPanel.Children.Clear();
         dlg.ButtonPanel.Children.Add(dlg.MakeButton(leftText, false, isPrimary: !rightIsPrimary, isDefault: !rightIsPrimary));
         dlg.ButtonPanel.Children.Add(dlg.MakeButton(rightText, true, isPrimary: rightIsPrimary, isDefault: rightIsPrimary));
-        return OverlayDialogService.ShowModal(dlg) == true;
+        return OverlayDialogService.ShowModal(dlg, forceVisible: forceVisible) == true;
     }
 
     /// <summary>"返回并取消 / 我已理解并同意"两键确认弹窗：只有点「我已理解并同意」才返回 true，
@@ -298,9 +313,10 @@ public partial class MessageBoxDialog : OverlayDialogControl
     public static bool ShowAgreeOrBack(string message, string title)
     {
         var dlg = new MessageBoxDialog(message, title, XclMessageKind.Warning, XclMessageButtons.OK);
+        dlg.DeliveryCategory = "消息 · 询问";
         dlg.ButtonPanel.Children.Clear();
-        dlg.ButtonPanel.Children.Add(dlg.MakeButton("返回并取消", false, isPrimary: true, isDefault: true));
-        dlg.ButtonPanel.Children.Add(dlg.MakeButton("我已理解并同意", true, isPrimary: false, isDefault: false));
+        dlg.ButtonPanel.Children.Add(dlg.MakeButton(XCL2.App.Services.Loc.T("Str_Legacy_8ee00251e95cadc2", "返回并取消"), false, isPrimary: true, isDefault: true));
+        dlg.ButtonPanel.Children.Add(dlg.MakeButton(XCL2.App.Services.Loc.T("Str_Legacy_e1efff8cfc030219", "我已理解并同意"), true, isPrimary: false, isDefault: false));
         return OverlayDialogService.ShowModal(dlg) == true;
     }
 
@@ -309,14 +325,12 @@ public partial class MessageBoxDialog : OverlayDialogControl
     public static bool ShowDangerConfirm(string message, string title, string cancelText = "取消", string confirmText = "我已了解风险，继续")
     {
         var dlg = new MessageBoxDialog(message, title, XclMessageKind.Warning, XclMessageButtons.OK);
-        dlg.MessageText.Foreground = (System.Windows.Media.Brush)dlg.FindResource("DangerBrush");
+        dlg.MessageText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "DangerBrush");
+        dlg.DeliveryCategory = "消息 · 询问";
         dlg.ButtonPanel.Children.Clear();
         dlg.ButtonPanel.Children.Add(dlg.MakeButton(cancelText, false, isPrimary: false, isDefault: true));
         var confirm = dlg.MakeButton(confirmText, true, isPrimary: true, isDefault: false);
-        var danger = (System.Windows.Media.Brush)dlg.FindResource("DangerBrush");
-        confirm.Background = danger;
-        confirm.BorderBrush = danger;
-        confirm.Foreground = System.Windows.Media.Brushes.White;
+        confirm.SetResourceReference(StyleProperty, "DangerButton");
         dlg.ButtonPanel.Children.Add(confirm);
         return OverlayDialogService.ShowModal(dlg) == true;
     }
@@ -346,6 +360,7 @@ public partial class MessageBoxDialog : OverlayDialogControl
         string cancelText, string closeText, string minimizeText, string trayText)
     {
         var dlg = new MessageBoxDialog(message, title, XclMessageKind.Warning, XclMessageButtons.OK);
+        dlg.DeliveryCategory = "消息 · 询问";
         dlg.ButtonPanel.Children.Clear();
         dlg.ButtonPanel.Children.Add(dlg.MakeButton4(cancelText, XclFourChoiceResult.Cancel, isPrimary: false, isDefault: false));
         dlg.ButtonPanel.Children.Add(dlg.MakeButton4(trayText, XclFourChoiceResult.Tray, isPrimary: false, isDefault: false));
@@ -371,6 +386,7 @@ public partial class MessageBoxDialog : OverlayDialogControl
         string cancelText, string closeAllText, string trayText, string closeLauncherOnlyText)
     {
         var dlg = new MessageBoxDialog(message, title, XclMessageKind.Warning, XclMessageButtons.OK);
+        dlg.DeliveryCategory = "消息 · 询问";
         dlg.ButtonPanel.Children.Clear();
         dlg.ButtonPanel.Children.Add(dlg.MakeTouchCloseButton(cancelText, XclTouchCloseChoiceResult.Cancel, isPrimary: false, isDefault: false));
         dlg.ButtonPanel.Children.Add(dlg.MakeTouchCloseButton(closeLauncherOnlyText, XclTouchCloseChoiceResult.CloseLauncherAndOverlayOnly, isPrimary: false, isDefault: false));
@@ -406,7 +422,8 @@ public partial class MessageBoxDialog : OverlayDialogControl
         string cancelText = "取消", string confirm1Text = "确定", string confirm2Text = "确定", string confirm3Text = "确定")
     {
         var dlg = new MessageBoxDialog(message, title, XclMessageKind.Warning, XclMessageButtons.OK);
-        dlg.MessageText.Foreground = (System.Windows.Media.Brush)dlg.FindResource("DangerBrush");
+        dlg.MessageText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "DangerBrush");
+        dlg.DeliveryCategory = "消息 · 询问";
         dlg.ButtonPanel.Children.Clear();
         dlg.ButtonPanel.Children.Add(dlg.MakeDangerChoiceButton(cancelText, XclDangerFourChoiceResult.Cancel, isDanger: false));
         dlg.ButtonPanel.Children.Add(dlg.MakeDangerChoiceButton(confirm1Text, XclDangerFourChoiceResult.Confirm1, isDanger: false));
@@ -428,10 +445,7 @@ public partial class MessageBoxDialog : OverlayDialogControl
         };
         if (isDanger)
         {
-            var danger = (System.Windows.Media.Brush)FindResource("DangerBrush");
-            btn.Background = danger;
-            btn.BorderBrush = danger;
-            btn.Foreground = System.Windows.Media.Brushes.White;
+            btn.SetResourceReference(StyleProperty, "DangerButton");
         }
         btn.Click += (_, _) =>
         {
@@ -444,13 +458,13 @@ public partial class MessageBoxDialog : OverlayDialogControl
     /// <summary>最通用的入口，其它 ShowXxx 静态方法都是对该的语义化包装。</summary>
     public static bool? Show(string message, string title, XclMessageKind kind, XclMessageButtons buttons)
     {
-        var dlg = new MessageBoxDialog(message, title, kind, buttons);
+        var dlg = new MessageBoxDialog(message, title, kind, buttons) { InformationOnly = buttons == XclMessageButtons.OK };
         return OverlayDialogService.ShowModal(dlg);
     }
 
     public static Task ShowAsync(string message, string title, XclMessageKind kind, XclMessageButtons buttons)
     {
-        var dlg = new MessageBoxDialog(message, title, kind, buttons);
+        var dlg = new MessageBoxDialog(message, title, kind, buttons) { InformationOnly = buttons == XclMessageButtons.OK };
         return OverlayDialogService.ShowModalAsync(dlg);
     }
 

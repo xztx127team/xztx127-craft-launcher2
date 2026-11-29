@@ -1,5 +1,6 @@
 using System.IO;
 using System.Threading;
+using System.Reflection;
 using XCL2.App.Services;
 
 namespace XCL2.App.BedrockDecode;
@@ -73,9 +74,17 @@ public static class GdkPackageExtractor
 
     
     public static byte[] GetCikKeyBytes(BedrockClientDownloadService.BedrockClientChannel channel)
-        => channel == BedrockClientDownloadService.BedrockClientChannel.Preview
-            ? _DEFINE_REF2.pre
-            : _DEFINE_REF2.rel;
+    {
+        bool preview = channel == BedrockClientDownloadService.BedrockClientChannel.Preview;
+        string setting = preview ? "XCL2_PRE_KEY" : "XCL2_REL_KEY";
+        string attribute = preview ? "XclBedrockPre" : "XclBedrockRel";
+        var value = typeof(GdkPackageExtractor).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(item => item.Key == attribute)?.Value;
+        if (string.IsNullOrWhiteSpace(value))
+            value = Environment.GetEnvironmentVariable(setting);
+        if (value?.Length == 96 && value.All(Uri.IsHexDigit)) return Convert.FromHexString(value);
+        throw new InvalidOperationException($"此加密基岩版安装包需要发行密钥。可使用 Microsoft Store 安装，或为启动器配置 {setting} 后重新打开。");
+    }
 
     /// <summary>
     /// 解压 MSIXVC 包到目标目录。用软件 AES（useHardware: false）——
@@ -89,10 +98,11 @@ public static class GdkPackageExtractor
     {
         Directory.CreateDirectory(extractDir);
 
-        var cik = new CikKey(GetCikKeyBytes(channel));
-        using var decoder = new MsiXVDDecoder(cik, useHardware: false);
         using var stream = new MsiXVDStream(packagePath);
         stream.Parse();
+        using var decoder = stream.IsEncrypted
+            ? new MsiXVDDecoder(new CikKey(GetCikKeyBytes(channel)), useHardware: false)
+            : null;
 
         LauncherLogService.AppendLine(
             $"[Bedrock下载] 开始解压 MSIXVC 包：{packagePath} -> {extractDir}" +

@@ -23,10 +23,10 @@ internal static class OwnedMessageDialog
     {
         var (choices, dismiss) = buttons switch
         {
-            MessageBoxButton.OK => (new[] { new Choice("确定", MessageBoxResult.OK) }, MessageBoxResult.OK),
-            MessageBoxButton.OKCancel => (new[] { new Choice("确定", MessageBoxResult.OK), new Choice("取消", MessageBoxResult.Cancel) }, MessageBoxResult.Cancel),
-            MessageBoxButton.YesNo => (new[] { new Choice("是", MessageBoxResult.Yes), new Choice("否", MessageBoxResult.No) }, MessageBoxResult.None),
-            MessageBoxButton.YesNoCancel => (new[] { new Choice("是", MessageBoxResult.Yes), new Choice("否", MessageBoxResult.No), new Choice("取消", MessageBoxResult.Cancel) }, MessageBoxResult.Cancel),
+            MessageBoxButton.OK => (new[] { new Choice(XCL2.App.Services.Loc.T("Str_Legacy_a5134905fed96604", "确定"), MessageBoxResult.OK) }, MessageBoxResult.OK),
+            MessageBoxButton.OKCancel => (new[] { new Choice(XCL2.App.Services.Loc.T("Str_Legacy_a5134905fed96604", "确定"), MessageBoxResult.OK), new Choice(XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), MessageBoxResult.Cancel) }, MessageBoxResult.Cancel),
+            MessageBoxButton.YesNo => (new[] { new Choice(XCL2.App.Services.Loc.T("Str_Common_Yes", "是"), MessageBoxResult.Yes), new Choice(XCL2.App.Services.Loc.T("Str_Common_No", "否"), MessageBoxResult.No) }, MessageBoxResult.None),
+            MessageBoxButton.YesNoCancel => (new[] { new Choice(XCL2.App.Services.Loc.T("Str_Common_Yes", "是"), MessageBoxResult.Yes), new Choice(XCL2.App.Services.Loc.T("Str_Common_No", "否"), MessageBoxResult.No), new Choice(XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), MessageBoxResult.Cancel) }, MessageBoxResult.Cancel),
             _ => throw new ArgumentOutOfRangeException(nameof(buttons))
         };
         return ShowCore(owner, message, title, choices, choices[0].Result, dismiss, image);
@@ -54,8 +54,8 @@ internal static class OwnedMessageDialog
             ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, Topmost = owner.Topmost,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
-        window.SetResourceReference(Window.BackgroundProperty, "PanelBrush");
-        window.SetResourceReference(Window.ForegroundProperty, "TextPrimaryBrush");
+        window.SetResourceReference(Window.BackgroundProperty, "PopupSurfaceBrush");
+        window.SetResourceReference(Window.ForegroundProperty, "PopupTextPrimaryBrush");
         var body = new Grid { Margin = new Thickness(22) };
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -77,6 +77,7 @@ internal static class OwnedMessageDialog
         icon.SetResourceReference(TextBlock.ForegroundProperty, color);
         messageRow.Children.Add(icon);
         var messageText = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 13, LineHeight = 21 };
+        messageText.SetResourceReference(TextBlock.ForegroundProperty, "PopupTextPrimaryBrush");
         var scroll = new ScrollViewer
         {
             Content = messageText, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -85,7 +86,7 @@ internal static class OwnedMessageDialog
         Grid.SetColumn(scroll, 1);
         messageRow.Children.Add(scroll);
         body.Children.Add(messageRow);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 22, 0, 0) };
+        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 22, 0, 0) };
         Grid.SetRow(buttons, 1);
         body.Children.Add(buttons);
         window.Content = body;

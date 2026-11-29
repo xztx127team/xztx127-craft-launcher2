@@ -10,24 +10,30 @@ public sealed class PluginPermissionService
     public bool Has(string permission)
     {
         if (_context.IsStopped) return false;
-        if (_context.Metadata.IsLegacy)
-            return permission is PluginPermissionNames.UiBasic or PluginPermissionNames.UiComponents;
+        if (!IsAvailableForContext(permission)) return false;
+        if (_context.Remote != null)
+            return _context.Remote.Request<ImmutableArray<PluginPermissionGrant>>("permissions.snapshot")
+                .Any(grant => grant.Permission == permission && grant.Declared && grant.Granted && grant.Available);
         return IsAvailable(permission) && _context.Metadata.Permissions.Contains(permission, StringComparer.Ordinal) &&
             _context.GrantedPermissions.Contains(permission) && (!_context.BusinessDisabled || IsUi(permission));
     }
-    public ImmutableArray<PluginPermissionGrant> GetSnapshot() => PluginPermissionNames.All.Select(permission =>
+    public ImmutableArray<PluginPermissionGrant> GetSnapshot() => _context.Remote != null
+        ? _context.Remote.Request<ImmutableArray<PluginPermissionGrant>>("permissions.snapshot")
+        : PluginPermissionNames.All.Select(permission =>
         new PluginPermissionGrant(permission, _context.Metadata.Permissions.Contains(permission, StringComparer.Ordinal),
-            Has(permission), IsAvailable(permission))).ToImmutableArray();
+            Has(permission), IsAvailableForContext(permission))).ToImmutableArray();
 
     public void Demand(string permission)
     {
         _context.EnsureActive();
-        if (!IsAvailable(permission)) throw new PluginOperationException("CapabilityUnavailable", "当前宿主没有实现该能力：" + permission);
+        if (!IsAvailableForContext(permission)) throw new PluginOperationException("CapabilityUnavailable", "当前运行模式没有提供该能力：" + permission);
         if (Has(permission)) return;
         _context.Log("PermissionDenied: " + permission);
         throw new PluginPermissionException(permission);
     }
     private static bool IsUi(string permission) => permission.StartsWith("ui.", StringComparison.Ordinal);
+    private bool IsAvailableForContext(string permission) => IsAvailable(permission) &&
+        PluginExecutionPolicy.IsPermissionAvailable(permission, _context.ExecutionMode);
     internal static bool IsAvailable(string permission) => permission switch
     {
         PluginPermissionNames.ProjectsRead or PluginPermissionNames.ProjectsWrite or PluginPermissionNames.TasksManage => PluginApi.Version >= new Version(2, 3),

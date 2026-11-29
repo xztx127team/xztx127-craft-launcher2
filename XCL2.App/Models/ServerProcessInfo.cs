@@ -17,6 +17,7 @@ public class ServerProcessInfo
     public int ServerPort { get; }
     public IReadOnlyCollection<int> ListeningPorts { get; }
     public DateTime StartedAt { get; } = DateTime.Now;
+    public bool UserRequestedClose { get; private set; }
 
     public StringBuilder OutputBuffer { get; } = new();
     public event Action<string>? OutputReceived;
@@ -84,6 +85,7 @@ public class ServerProcessInfo
         if (HasExited) throw new InvalidOperationException("服务器已经停止运行，无法发送命令。");
         try
         {
+            if (command.Trim().Equals("stop", StringComparison.OrdinalIgnoreCase)) UserRequestedClose = true;
             await Process.StandardInput.WriteLineAsync(command);
             await Process.StandardInput.FlushAsync();
         }
@@ -119,6 +121,7 @@ public class ServerProcessInfo
     /// <summary>强制结束进程树（用于"服务端没有响应 stop 命令"的兜底场景）。</summary>
     public void ForceKill()
     {
+        UserRequestedClose = true;
         try
         {
             if (!HasExited) Process.Kill(entireProcessTree: true);

@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using XCL2.App.Models;
 
 namespace XCL2.App.Services;
 
@@ -31,6 +32,7 @@ public static class UiAnimationHelper
         public int ReferenceMilliseconds;
         public TimeSpan Duration;
         public double FromScale = 1;
+        public double FromOpacity;
         public double FromX;
         public double FromY;
     }
@@ -169,12 +171,27 @@ public static class UiAnimationHelper
         state.Finish = Finish;
         ActiveElements.RemoveAll(weak => !weak.TryGetTarget(out var target) || ReferenceEquals(target, element));
         ActiveElements.Add(new WeakReference<UIElement>(element));
-        var fade = Animation(animatedFrom, animatedTo, duration, !entering);
-        fade.Completed += (_, _) => Finish();
+        // Finish the fade before the movement settles: text becomes readable early,
+        // while the longer, soft deceleration gives the page a natural landing.
+        var fadeDuration = kind == AnimationKind.Page && entering
+            ? TimeSpan.FromTicks((long)(duration.Ticks * 0.75)) : duration;
+        var fade = Animation(animatedFrom, animatedTo, fadeDuration, !entering);
+        var hasMovement = move != null && (fromX != toX || fromY != toY);
+        if (!hasMovement || fadeDuration == duration) fade.Completed += (_, _) => Finish();
         if (move != null && (fromX != 0 || toX != 0))
-            move.BeginAnimation(TranslateTransform.XProperty, Animation(fromX * strength, toX * strength, duration, !entering));
+        {
+            var motion = Animation(fromX * strength, toX * strength, duration, !entering);
+            if (kind == AnimationKind.Page && entering) motion.EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseOut };
+            motion.Completed += (_, _) => Finish();
+            move.BeginAnimation(TranslateTransform.XProperty, motion);
+        }
         if (move != null && (fromY != 0 || toY != 0))
-            move.BeginAnimation(TranslateTransform.YProperty, Animation(fromY * strength, toY * strength, duration, !entering));
+        {
+            var motion = Animation(fromY * strength, toY * strength, duration, !entering);
+            if (kind == AnimationKind.Page && entering) motion.EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseOut };
+            motion.Completed += (_, _) => Finish();
+            move.BeginAnimation(TranslateTransform.YProperty, motion);
+        }
         if (scale != null && fromScale != 1)
         {
             var animatedScale = 1 - (1 - fromScale) * strength;
@@ -183,7 +200,7 @@ public static class UiAnimationHelper
         }
         element.BeginAnimation(UIElement.OpacityProperty, fade);
         // 渲染暂停时仍收尾；新过渡取消旧回调。完成后停止计时器并移除时钟。
-        state.Fallback = new DispatcherTimer(DispatcherPriority.Background, element.Dispatcher)
+        state.Fallback = new DispatcherTimer(DispatcherPriority.Normal, element.Dispatcher)
             { Interval = duration + TimeSpan.FromMilliseconds(100) };
         state.Fallback.Tick += (_, _) => Finish();
         state.Fallback.Start();
@@ -274,6 +291,44 @@ public static class UiAnimationHelper
     {
         Run(element, 1, .84, 85, AnimationKind.WindowFullscreen, scale: scale, onCompleted: applyChange);
     }
+    /// <summary>Short outgoing motion; never wait for any page data or network request.</summary>
+    public static async Task PageExitAsync(FrameworkElement element, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!element.IsLoaded || !element.IsVisible || !AnimationSettingsService.IsEnabled(AnimationKind.Page)) return;
+        var preview = PreviewFluentTheme.GetIsActive(element)
+            ? PreviewStylePolicy.Normalize(ConfigService.Active?.Config.PreviewStyle) : null;
+        if (preview?.PageTransition == PreviewPageTransition.None) { Reset(element); return; }
+        var move = GetEntranceTransforms(element).Move;
+        double x = 0, y = -4;
+        int milliseconds = 90;
+        if (preview != null)
+        {
+            milliseconds = (int)Math.Round(90 * 100d / preview.PageTransitionSpeedPercent);
+            double amount = preview.PageTransitionDistancePercent / 100d;
+            x = preview.PageTransition == PreviewPageTransition.Slide
+                ? (element.FlowDirection == FlowDirection.RightToLeft ? 8 : -8) * amount : 0;
+            y = preview.PageTransition switch
+            {
+                PreviewPageTransition.Fade or PreviewPageTransition.Slide => 0,
+                PreviewPageTransition.Rise => -7 * amount,
+                _ => -4 * amount
+            };
+        }
+        Run(element, element.Opacity, 0, milliseconds, AnimationKind.Page, move: move, toX: x, toY: y);
+        var state = Transitions.GetValue(element, _ => new Transition());
+        var generation = state.Generation;
+        try
+        {
+            if (state.Settled != null) await state.Settled.Task.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            if (state.Generation == generation) Reset(element);
+            throw;
+        }
+    }
+
     public static void PageEntrance(UIElement element, TranslateTransform move, ScaleTransform scale)
     {
         if (element is not FrameworkElement frameworkElement) return;
@@ -315,30 +370,46 @@ public static class UiAnimationHelper
     /// <summary>挂载或显示内容前设定起点；此时不启动时钟，不消耗首布局阶段的动画时间。</summary>
     public static void PrepareEntrance(FrameworkElement element, bool page = true, ScaleTransform? scale = null,
         int depth = 1, int direction = 1)
+        => PrepareEntranceCore(element, page, scale, depth, direction, draft: null);
+
+    internal static void ReplayPreviewEntrance(FrameworkElement sample, PreviewStylePreferences draft)
+    {
+        PrepareEntranceCore(sample, page: true, scale: null, depth: 1, direction: 1, draft: draft);
+        StartPreparedEntrance(sample);
+    }
+
+    private static void PrepareEntranceCore(FrameworkElement element, bool page, ScaleTransform? scale,
+        int depth, int direction, PreviewStylePreferences? draft)
     {
         Reset(element, scale: scale);
         var kind = page ? AnimationKind.Page : AnimationKind.Popup;
         var strength = AnimationSettingsService.Intensity(kind);
         if (strength <= 0 || (page && HasActivePageAncestor(element))) return;
+        var preview = draft ?? (page && PreviewFluentTheme.GetIsActive(element) ? ConfigService.Active?.Config.PreviewStyle : null);
+        var motion = preview == null ? PreviewStylePolicy.PageMotion(PreviewBrandStyle.Ordinary) : PreviewStylePolicy.PageMotion(preview);
+        if (page && motion.Milliseconds == 0) return;
         var state = Transitions.GetValue(element, _ => new Transition());
         state.Prepared = true;
         state.PageTransition = page;
         state.Popup = !page;
         state.Kind = kind;
         state.Strength = strength;
-        state.ReferenceMilliseconds = page ? 240 : 180;
+        state.ReferenceMilliseconds = page ? motion.Milliseconds : 180;
         state.Duration = AnimationSettingsService.Duration(state.ReferenceMilliseconds, kind);
         state.Move = page ? GetEntranceTransforms(element).Move : null;
-        // 主页面从下方进入；二三级内容根据前进/返回方向横向切换，层级越深位移略大。
-        state.FromX = page && depth > 1 ? (depth >= 3 ? 28 : 18) * (direction < 0 ? -1 : 1) : 0;
-        state.FromY = page && depth <= 1 ? 12 : 0;
-        // 只有宿主内 Overlay 可以缩放；原生 Popup 的 HWND 边界不能向外扩展。
+        var transition = preview?.PageTransition ?? PreviewPageTransition.FollowStyle;
+        bool slide = transition == PreviewPageTransition.Slide;
+        bool rise = transition == PreviewPageTransition.Rise;
+        int readingDirection = preview != null && element.FlowDirection == FlowDirection.RightToLeft ? -1 : 1;
+        state.FromX = page && (slide || depth > 1)
+            ? motion.HorizontalDistance * (depth >= 3 ? 1.25 : 1) * (direction < 0 ? -readingDirection : readingDirection) : 0;
+        state.FromY = page && (rise || depth <= 1) ? motion.VerticalDistance : 0;
         state.Scale = scale;
         state.FromScale = scale == null ? 1 : 0.985;
         state.Settled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        // 页面由加载层遮住准备帧；弹窗自身就是反馈，首帧保留低强度可见内容。
-        var fromOpacity = page ? 0 : PopupEntranceOpacity;
-        element.SetCurrentValue(UIElement.OpacityProperty, Math.Max(0.001, 1 - (1 - fromOpacity) * strength));
+        // 页面和弹窗准备帧均保留少量可见内容；交互解锁由宿主挂载流程负责。
+        state.FromOpacity = page ? motion.InitialOpacity : PopupEntranceOpacity;
+        element.SetCurrentValue(UIElement.OpacityProperty, Math.Max(0.001, 1 - (1 - state.FromOpacity) * strength));
         if (state.Move != null) { state.Move.X = state.FromX * strength; state.Move.Y = state.FromY * strength; }
         if (scale != null) scale.ScaleX = scale.ScaleY = 1 - (1 - state.FromScale) * strength;
         // 修改动画设置是正常收尾；关闭/覆盖则通过 Reset 取消，不能激活旧弹窗。
@@ -383,6 +454,8 @@ public static class UiAnimationHelper
         var fromScale = state.FromScale;
         var fromX = state.FromX;
         var fromY = state.FromY;
+        var fromOpacity = state.FromOpacity;
+        var referenceMilliseconds = state.ReferenceMilliseconds;
         // 合成通知有界等待失败时，只要元素已完成布局仍播放过渡。以前直接 Reset
         // 会在远程桌面/忙碌渲染下悄悄跳过动画；隐藏、未挂载或无尺寸则安全收尾。
         var hasLayout = element.IsMeasureValid && element.IsArrangeValid
@@ -400,9 +473,19 @@ public static class UiAnimationHelper
             return true;
         }
         onStarting?.Invoke();
-        Run(element, popup ? PopupEntranceOpacity : 0, 1, popup ? 180 : 240, popup ? AnimationKind.Popup : AnimationKind.Page,
+        // Host callbacks can synchronously navigate again. Never resurrect that old entrance.
+        if (state.Generation != generation || cancellationToken.IsCancellationRequested) return false;
+        Run(element, fromOpacity, 1, referenceMilliseconds,
+            popup ? AnimationKind.Popup : AnimationKind.Page,
             move: move, fromY: fromY, scale: scale, fromScale: fromScale, fromX: fromX);
-        return state.Settled == null || await state.Settled.Task;
+        var runningGeneration = state.Generation;
+        try { return state.Settled == null || await state.Settled.Task.WaitAsync(cancellationToken); }
+        catch (OperationCanceledException)
+        {
+            // Cancellation must not leave a cached page translucent or stop a newer navigation.
+            if (state.Generation == runningGeneration) Reset(element);
+            return false;
+        }
     }
     public static void Entrance(FrameworkElement element, bool page = true)
     {

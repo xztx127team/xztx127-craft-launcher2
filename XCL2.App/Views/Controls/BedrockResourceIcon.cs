@@ -138,7 +138,7 @@ public sealed class BedrockResourceIcon : Grid
     {
         var text = (FallbackText ?? "").Trim();
         _monogram.Text = text.Length == 0 ? "BE" : StringInfo.GetNextTextElement(text).ToUpperInvariant();
-        AutomationProperties.SetName(this, text.Length == 0 ? "基岩版资源封面" : text + "的资源封面");
+        AutomationProperties.SetName(this, text.Length == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_c5458888d7ccaf47", "基岩版资源封面") : XCL2.App.Services.Loc.F("Str_Legacy_697af29bc805d188", "{0}的资源封面", (text)));
     }
 
     private void CancelLoad()
@@ -204,7 +204,7 @@ public sealed class BedrockResourceIcon : Grid
                 fetchToken).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             if (response.Content.Headers.ContentLength is > MaximumImageBytes)
-                throw new InvalidDataException("资源封面过大。");
+                throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_be8c4ab87e4f2c83", "资源封面过大。"));
 
             await using var input = await response.Content.ReadAsStreamAsync(fetchToken).ConfigureAwait(false);
             using var bytes = new MemoryStream();
@@ -212,7 +212,7 @@ public sealed class BedrockResourceIcon : Grid
             int read;
             while ((read = await input.ReadAsync(buffer.AsMemory(), fetchToken).ConfigureAwait(false)) > 0)
             {
-                if (bytes.Length + read > MaximumImageBytes) throw new InvalidDataException("资源封面过大。");
+                if (bytes.Length + read > MaximumImageBytes) throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_be8c4ab87e4f2c83", "资源封面过大。"));
                 bytes.Write(buffer, 0, read);
             }
             cancellationToken.ThrowIfCancellationRequested();
@@ -234,12 +234,12 @@ public sealed class BedrockResourceIcon : Grid
     {
         using var stream = new MemoryStream(data, writable: false);
         var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-        if (decoder.Frames.Count == 0) throw new InvalidDataException("资源封面无有效图像。");
+        if (decoder.Frames.Count == 0) throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_eed45cc94d672b18", "资源封面无有效图像。"));
         var frame = decoder.Frames[0];
         var width = frame.PixelWidth;
         var height = frame.PixelHeight;
         if (width <= 0 || height <= 0 || width > 32768 || height > 32768 || (long)width * height > 40000000)
-            throw new InvalidDataException("资源封面尺寸不受支持。");
+            throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_fec3780641d313fe", "资源封面尺寸不受支持。"));
         stream.Position = 0;
         var bitmap = new BitmapImage();
         bitmap.BeginInit();
@@ -249,7 +249,7 @@ public sealed class BedrockResourceIcon : Grid
         bitmap.StreamSource = stream;
         bitmap.EndInit();
         if (bitmap.PixelWidth <= 0 || bitmap.PixelHeight <= 0)
-            throw new InvalidDataException("资源封面无有效像素。");
+            throw new InvalidDataException(XCL2.App.Services.Loc.T("Str_Legacy_471857b3cdb4fb8c", "资源封面无有效像素。"));
         bitmap.Freeze();
         return bitmap;
     }
@@ -284,7 +284,8 @@ public sealed class BedrockResourceIcon : Grid
         {
             Timeout = TimeSpan.FromSeconds(18)
         };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("XCL2/2.2.26");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("XCL2/" +
+            (typeof(BedrockResourceIcon).Assembly.GetName().Version?.ToString(3) ?? "0.0.0"));
         http.DefaultRequestHeaders.Referrer = new Uri("https://www.mcmod.cn/");
         return http;
     }

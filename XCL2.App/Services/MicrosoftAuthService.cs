@@ -93,7 +93,7 @@ public class MicrosoftAuthService
         UserCodeReady?.Invoke(device.VerificationUri, device.UserCode);
         try
         {
-            Process.Start(new ProcessStartInfo(device.VerificationUri) { UseShellExecute = true });
+            XCL2.App.Services.ExternalLinkService.OpenInBrowser(device.VerificationUri);
         }
         catch { /* 用户可手动打开浏览器输入代码 */ }
 

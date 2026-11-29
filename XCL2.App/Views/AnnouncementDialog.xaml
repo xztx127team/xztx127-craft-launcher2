@@ -5,13 +5,13 @@
         Width="520">
     
     <DockPanel Margin="0" MaxHeight="560">
-        <TextBlock DockPanel.Dock="Top" Text="公告" FontSize="18" FontWeight="Bold" Margin="20,20,20,4"/>
-        <TextBlock DockPanel.Dock="Top" Text="请仔细阅读以下内容，点击「我知道了」后本次不再提示"
+        <TextBlock DockPanel.Dock="Top" Text="{DynamicResource Str_Legacy_eda44f444161ab72}" FontSize="18" FontWeight="Bold" Margin="20,20,20,4"/>
+        <TextBlock DockPanel.Dock="Top" Text="{DynamicResource Str_Legacy_4082760aa63d0740}"
                    FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="20,0,20,12"/>
 
-        <Button DockPanel.Dock="Bottom" x:Name="ConfirmBtn" Content="我知道了"
+        <Button DockPanel.Dock="Bottom" x:Name="ConfirmBtn" Content="{DynamicResource Str_Ui_Got_It}"
                 HorizontalAlignment="Right" Margin="0,0,20,20" Padding="20,8"
-                Background="{DynamicResource AccentBrush}" Foreground="White"
+                Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentTextBrush}"
                 Click="Confirm_Click"/>
 
         <ScrollViewer MaxHeight="440" VerticalScrollBarVisibility="Auto" Margin="20,0,20,0">
@@ -33,7 +33,7 @@
                                 <Button Content="{Binding ActionLabel}" Tag="{Binding ActionKey}"
                                         Click="AnnouncementAction_Click"
                                         HorizontalAlignment="Left" Margin="0,10,0,0" Padding="14,6"
-                                        FontSize="11.5" Background="{DynamicResource AccentBrush}" Foreground="White">
+                                        FontSize="11.5" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentTextBrush}">
                                     <!-- ActionLabel 为空(绝大多数公告)时整个按钮 Collapsed，不占地方；
                                          用 DataTrigger 比再写一个 IValueConverter 类更轻。 -->
                                     <Button.Style>

@@ -14,6 +14,7 @@ namespace XCL2.App.Services;
 /// </summary>
 public static class RegistrySyncedFields
 {
+    private const string UserPreferences = "UserPreferencesV1";
     private const string AgreementsAccepted = "AgreementsAccepted";
     private const string AcceptedAgreementVersion = "AcceptedAgreementVersion";
     private const string RestrictedMode = "RestrictedMode";
@@ -35,6 +36,7 @@ public static class RegistrySyncedFields
     /// 里还留着的上一份设置。</summary>
     public static void LoadFromRegistry(Models.AppConfig config)
     {
+        if (!config.RegistryFeatureEnabled) return;
         config.AgreementsAccepted = RegistryConfigService.GetBool(AgreementsAccepted, config.AgreementsAccepted);
         config.AcceptedAgreementVersion = RegistryConfigService.GetInt(AcceptedAgreementVersion, config.AcceptedAgreementVersion);
         config.RestrictedMode = RegistryConfigService.GetBool(RestrictedMode, config.RestrictedMode);
@@ -50,12 +52,17 @@ public static class RegistrySyncedFields
         config.CustomBackgroundFrostPercent = RegistryConfigService.GetInt(CustomBackgroundFrostPercent, config.CustomBackgroundFrostPercent);
         config.EnableWindowTransparency = RegistryConfigService.GetBool(EnableWindowTransparency, config.EnableWindowTransparency);
         config.WindowOpacityPercent = RegistryConfigService.GetInt(WindowOpacityPercent, config.WindowOpacityPercent);
+
+        var currentUser = TouchUseTerms.CurrentUserId;
+        if (currentUser != null && RegistryConfigService.GetCurrentUserString(UserPreferences) is string snapshot)
+            RegistryUserPreferences.Restore(config, snapshot, currentUser);
     }
 
     /// <summary>把 <paramref name="config"/> 对应字段写入注册表。写入分支（HKLM/HKCU）
     /// 由 config.UseMachineWideRegistry 决定，具体降级规则见 RegistryConfigService。</summary>
     public static void SaveToRegistry(Models.AppConfig config)
     {
+        if (!config.RegistryFeatureEnabled) return;
         var machine = config.UseMachineWideRegistry;
         RegistryConfigService.SetBool(AgreementsAccepted, config.AgreementsAccepted, machine);
         RegistryConfigService.SetInt(AcceptedAgreementVersion, config.AcceptedAgreementVersion, machine);
@@ -74,5 +81,9 @@ public static class RegistrySyncedFields
         RegistryConfigService.SetInt(CustomBackgroundFrostPercent, config.CustomBackgroundFrostPercent, machine);
         RegistryConfigService.SetBool(EnableWindowTransparency, config.EnableWindowTransparency, machine);
         RegistryConfigService.SetInt(WindowOpacityPercent, config.WindowOpacityPercent, machine);
+
+        // Even an elevated launcher writes a user's geometry, consent and preferences only to HKCU.
+        if (TouchUseTerms.CurrentUserId is string currentUser)
+            RegistryConfigService.SetString(UserPreferences, RegistryUserPreferences.Capture(config, currentUser), useLocalMachine: false);
     }
 }

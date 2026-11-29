@@ -225,7 +225,7 @@ public static class AiAttachmentService
         return count;
     }
 
-    private static bool IsUnsafeComponent(string component)
+    internal static bool IsUnsafeComponent(string component)
     {
         if (component.Length == 0 || component is "." or ".." || component.EndsWith('.') || component.EndsWith(' ')
             || component.Any(c => c < 32 || "<>:\"|?*".Contains(c))) return true;

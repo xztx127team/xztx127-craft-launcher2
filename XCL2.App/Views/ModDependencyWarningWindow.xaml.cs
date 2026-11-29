@@ -52,7 +52,7 @@ public partial class ModDependencyWarningWindow : OverlayDialogControl
         catch (Exception ex)
         {
             ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Open_The_Log_Folder_You_Can_Fin", "打不开日志文件夹，可以手动在游戏目录里找 xcl2/logs。"),
-                ex.ToString(), "打开日志失败");
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_2494b6eca7efb64a", "打开日志失败"));
         }
     }
 
@@ -64,8 +64,8 @@ public partial class ModDependencyWarningWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
-            ErrorPresenter.ShowFriendlyError($"打不开浏览器，可以手动前往 {ErrorPresenter.GitHubRepoUrl} 提交反馈。",
-                ex.ToString(), "打开反馈页面失败");
+            ErrorPresenter.ShowFriendlyError(XCL2.App.Services.Loc.F("Str_Legacy_2a3af69d14f2da51", "打不开浏览器，可以手动前往 {0} 提交反馈。", (ErrorPresenter.GitHubRepoUrl)),
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_fe176f34843f9d46", "打开反馈页面失败"));
         }
     }
 
@@ -80,7 +80,7 @@ public partial class ModDependencyWarningWindow : OverlayDialogControl
         if (sender is not Button { Tag: MissingDependencyDisplay item }) return;
 
         var loaderLabel = _loader + (_mcVersion != null ? $" {_mcVersion}" : "");
-        var progressWin = new ProgressDialog($"正在下载 {item.DisplayName} ...");
+        var progressWin = new ProgressDialog(XCL2.App.Services.Loc.F("Str_Legacy_5b020b39a0a6f3aa", "正在下载 {0} ...", (item.DisplayName)));
         progressWin.Show();
         try
         {
@@ -94,7 +94,7 @@ public partial class ModDependencyWarningWindow : OverlayDialogControl
             {
                 progressWin.Close();
                 MessageBoxDialog.ShowWarning(
-                    $"没能在 Modrinth 上找到适配 {loaderLabel} 的「{item.DisplayName}」，请到 Modrinth 手动搜索（模组 ID：{item.Info.DependencyModId}）。", "提示");
+                    XCL2.App.Services.Loc.F("Str_Legacy_525deebfba21163f", "没能在 Modrinth 上找到适配 {0} 的「{1}」，请到 Modrinth 手动搜索（模组 ID：{2}）。", (loaderLabel), (item.DisplayName), (item.Info.DependencyModId)), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
                 return;
             }
 
@@ -109,7 +109,7 @@ public partial class ModDependencyWarningWindow : OverlayDialogControl
             {
                 progressWin.Close();
                 MessageBoxDialog.ShowWarning(
-                    $"Modrinth 上没有 {item.DisplayName} 适配 {loaderLabel} 的版本，请换个游戏版本，或手动搜索其它来源。", "提示");
+                    XCL2.App.Services.Loc.F("Str_Legacy_829b1f5db6cb05d0", "Modrinth 上没有 {0} 适配 {1} 的版本，请换个游戏版本，或手动搜索其它来源。", (item.DisplayName), (loaderLabel)), XCL2.App.Services.Loc.T("Str_Status_Tip", "提示"));
                 return;
             }
 
@@ -122,14 +122,14 @@ public partial class ModDependencyWarningWindow : OverlayDialogControl
             ModsChanged?.Invoke(this, EventArgs.Empty);
             _items = _items.Where(i => !ReferenceEquals(i, item)).ToList();
             MissingList.ItemsSource = _items;
-            MessageBoxDialog.ShowInfo($"{item.DisplayName}（{version.VersionNumber}，{string.Join("/", version.Loaders)}）已下载安装完成。", "完成");
+            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.F("Str_Legacy_d0730dc5aad24f0f", "{0}（{1}，{2}）已下载安装完成。", (item.DisplayName), (version.VersionNumber), (string.Join("/", version.Loaders))), XCL2.App.Services.Loc.T("Str_Common_Finish", "完成"));
             if (_items.Count == 0) CloseWith(true);
         }
         catch (Exception ex)
         {
             progressWin.Close();
-            ErrorPresenter.ShowFriendlyError($"下载 {item.DisplayName} 失败，可能是网络问题，请检查网络后重试。",
-                ex.ToString(), "下载前置模组失败");
+            ErrorPresenter.ShowDownloadFailure(XCL2.App.Services.Loc.F("Str_Legacy_267f36205c31eb21", "下载 {0} 失败，可能是网络问题，请检查网络后重试。", (item.DisplayName)),
+                ex.ToString(), XCL2.App.Services.Loc.T("Str_Legacy_03c7de19356c3a7b", "下载前置模组失败"));
         }
     }
 
@@ -141,7 +141,7 @@ public partial class ModDependencyWarningWindow : OverlayDialogControl
         if (targets.Count == 0) return;
 
         var names = string.Join("、", targets.Select(t => t.DisplayName));
-        var confirm = MessageBoxDialog.ShowConfirm($"确定要删除以下 {targets.Count} 个 Mod 吗？此操作无法撤销。\n\n{names}", "确认删除");
+        var confirm = MessageBoxDialog.ShowConfirm(XCL2.App.Services.Loc.F("Str_Legacy_6781cc75e10accf5", "确定要删除以下 {0} 个 Mod 吗？此操作无法撤销。\n\n{1}", (targets.Count), (names)), XCL2.App.Services.Loc.T("Str_Cs_Confirm_Deletion", "确认删除"));
         if (!confirm) return;   // ShowConfirm 返回 bool（true=用户点了"是"），不再是 MessageBoxResult
 
         var failed = new List<string>();
@@ -152,7 +152,7 @@ public partial class ModDependencyWarningWindow : OverlayDialogControl
         }
 
         if (failed.Count > 0)
-            MessageBoxDialog.ShowWarning($"以下 Mod 删除失败：{string.Join("、", failed)}", "部分失败");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_faec70e29a5e0a65", "以下 Mod 删除失败：{0}", (string.Join("、", failed))), XCL2.App.Services.Loc.T("Str_Legacy_a73785289935f986", "部分失败"));
 
         ModsChanged?.Invoke(this, EventArgs.Empty);
 
@@ -173,7 +173,7 @@ public class MissingDependencyDisplay
 
     public string VersionHint => Info.VersionRange == "*" || string.IsNullOrWhiteSpace(Info.VersionRange)
         ? ""
-        : $"版本要求：{Info.VersionRange}";
+        : XCL2.App.Services.Loc.F("Str_Legacy_435bd5dfb58908be", "版本要求：{0}", (Info.VersionRange));
 
     public MissingDependencyDisplay(MissingDependency info) => Info = info;
 }

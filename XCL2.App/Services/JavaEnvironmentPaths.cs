@@ -34,7 +34,54 @@ internal static class JavaEnvironmentPaths
         path = Environment.ExpandEnvironmentVariables(path).Trim();
         // Empty PATH entries mean the current directory to Windows. Do not execute
         // an arbitrary javaw.exe found there as a consequence of a doubled semicolon.
-        return path.Length == 0 || path.Contains('"') || !Path.IsPathFullyQualified(path) ? null : path;
+        if (path.Length == 0 || path.Any(char.IsControl) || path.Contains('"') || !Path.IsPathFullyQualified(path)) return null;
+        try { return Path.GetFullPath(path); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { return null; }
+    }
+
+    internal static string? ResolveCommandLinePath(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var path = value.Trim();
+        if (path.Length > 1 && path[0] == '"' && path[^1] == '"') path = path[1..^1];
+        if (path.Length == 0 || path.Contains('"') || path.Any(char.IsControl)) return null;
+        try { return ResolveExecutable(Path.GetFullPath(Environment.ExpandEnvironmentVariables(path))); }
+        catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException) { return null; }
+    }
+
+    internal static string? ResolveExecutable(string? value, bool preferConsole = false)
+    {
+        var path = NormalizeDirectory(value);
+        if (path == null) return null;
+        if (Directory.Exists(path))
+            return FindInDirectory(Path.Combine(path, "bin"), preferConsole) ?? FindInDirectory(path, preferConsole);
+        var name = Path.GetFileName(path);
+        if (name.Equals("javaw.exe", StringComparison.OrdinalIgnoreCase) || name.Equals("java.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!preferConsole && File.Exists(path)) return path;
+            return FindInDirectory(Path.GetDirectoryName(path)!, preferConsole);
+        }
+        // Explicit custom launchers may have been registered under a different .exe name.
+        return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(path) ? path : null;
+    }
+
+    internal static string RuntimeKey(string path)
+    {
+        var executable = ResolveExecutable(path) ?? path;
+        // GUI and console launchers in the same bin represent one installation.
+        if (string.Equals(Path.GetFileName(executable), "java.exe", StringComparison.OrdinalIgnoreCase) &&
+            Path.GetDirectoryName(executable) is { Length: > 0 } directory)
+            return FindInDirectory(directory) ?? executable;
+        return executable;
+    }
+
+    internal static string? FindInDirectory(string directory, bool preferConsole = false)
+    {
+        var console = Path.Combine(directory, "java.exe");
+        var gui = Path.Combine(directory, "javaw.exe");
+        var first = preferConsole ? console : gui;
+        var second = preferConsole ? gui : console;
+        return File.Exists(first) ? first : File.Exists(second) ? second : null;
     }
 
     internal static IEnumerable<string> FindExecutables(string? pathValue)
@@ -44,8 +91,8 @@ internal static class JavaEnvironmentPaths
         {
             var directory = NormalizeDirectory(entry);
             if (directory == null) continue;
-            var executable = Path.Combine(directory, "javaw.exe");
-            if (seen.Add(executable) && File.Exists(executable)) yield return executable;
+            var executable = FindInDirectory(directory);
+            if (executable != null && seen.Add(executable)) yield return executable;
         }
     }
 }

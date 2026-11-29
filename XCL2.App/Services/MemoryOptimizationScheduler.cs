@@ -41,6 +41,11 @@ public sealed class MemoryOptimizationScheduler : IDisposable
     private async void Tick(object? sender, EventArgs e)
     {
         if (_disposed || _running || _interval == 0 || Stopwatch.GetElapsedTime(_lastRun) < TimeSpan.FromMinutes(_interval)) return;
+        // Periodic working-set trimming only helps under real pressure while the UI
+        // is idle; trimming an active launcher repeatedly merely causes page faults.
+        var launcherInUse = Application.Current?.Windows.Cast<Window>().Any(window => window.IsActive) == true;
+        if (!WorkingSetOptimizationService.ShouldRunScheduled(launcherInUse,
+            DownloadQueueService.Instance.HasActive, MemoryOptimizerService.ReadPhysicalMemory())) return;
         _running = true;
         try
         {

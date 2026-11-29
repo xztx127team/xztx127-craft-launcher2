@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.IO;
 using System.Windows;
+using System.Text.Json;
 
 namespace XCL2.App.Services.Plugins;
 
@@ -15,16 +16,30 @@ public sealed partial class PluginUiService
 {
     public IDisposable RegisterNavigationPage(PluginNavigationPageDefinition definition)
     {
+        RequireInProcessUi(nameof(RegisterNavigationPage));
         ArgumentNullException.ThrowIfNull(definition); ArgumentNullException.ThrowIfNull(definition.CreateContent);
         return RegisterContribution("navigation", PluginPermissionNames.UiNavigation, definition.Id, definition);
     }
     public IDisposable RegisterInstanceAction(PluginInstanceActionDefinition definition)
     {
+        if (_context.Remote is { } remote)
+        {
+            ArgumentNullException.ThrowIfNull(definition); ArgumentNullException.ThrowIfNull(definition.ExecuteAsync);
+            var callbackId = remote.RegisterCallback(async (payload, token) =>
+            {
+                await definition.ExecuteAsync(payload.Deserialize<PluginInstanceDetails>(PluginRemoteClient.Json)!, token).ConfigureAwait(false);
+                return true;
+            });
+            return _context.Track(remote.RegisterRemote("ui.registerInstanceAction", new { definition.Id, definition.Title, definition.Order, callbackId }, callbackId));
+        }
+
         ArgumentNullException.ThrowIfNull(definition); ArgumentNullException.ThrowIfNull(definition.ExecuteAsync);
         return RegisterContribution("instance-action", PluginPermissionNames.UiInstanceActions, definition.Id, definition);
     }
     public IDisposable RegisterSetting(PluginOptionDefinition definition)
     {
+        if (_context.Remote is { } remote) return RegisterRemoteOption(remote, "ui.registerSetting", definition);
+
         ArgumentNullException.ThrowIfNull(definition);
         if (!Enum.IsDefined(definition.Kind) || !double.IsFinite(definition.Minimum) || !double.IsFinite(definition.Maximum) || definition.Minimum > definition.Maximum)
             throw new ArgumentException("设置类型或范围无效。");
@@ -35,6 +50,8 @@ public sealed partial class PluginUiService
     }
     public IDisposable RegisterBackground(PluginBackgroundDefinition definition)
     {
+        if (_context.Remote is { } remote) return _context.Track(remote.RegisterRemote("ui.registerBackground", definition));
+
         ArgumentNullException.ThrowIfNull(definition);
         _ = PluginUiContributionRegistry.ResolveImage(_context, definition.RelativeImagePath);
         return RegisterContribution("background", PluginPermissionNames.UiBackground, definition.Id, definition);
@@ -49,6 +66,8 @@ public sealed partial class PluginUiService
     }
     public async Task<PluginBackgroundAsset?> ImportBackgroundImageAsync(CancellationToken ct = default)
     {
+        if (_context.Remote is { } remote) return await remote.RequestAsync<PluginBackgroundAsset?>("ui.importBackgroundImage", null, ct).ConfigureAwait(false);
+
         using var scope = new PluginOperationScope(_context, ct,
             PluginPermissionNames.UiBackground, PluginPermissionNames.ExternalFilesRead);
         var chosen = await _context.Host.OnUiAsync(() =>
@@ -65,16 +84,16 @@ public sealed partial class PluginUiService
         if (!PluginUiContributionRegistry.ImageExtensions.Contains(extension) || new FileInfo(chosen).Length > 32 * 1024 * 1024)
             throw new PluginOperationException("InvalidImage", "图片类型不支持或大小超过 32 MiB。");
         var relative = Path.Combine("backgrounds", Guid.NewGuid().ToString("N") + extension);
-        var destination = Path.Combine(_context.DataDirectory, relative);
+        var destination = Path.Combine(_context.BrokerDirectory, relative);
         scope.Check();
-        PluginManagedPaths.RequireNoLinks(_context.DataDirectory, destination);
+        PluginManagedPaths.RequireNoLinks(_context.BrokerDirectory, destination);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         try
         {
             await Task.Run(() =>
             {
                 scope.Check();
-                PluginManagedPaths.RequireNoLinks(_context.DataDirectory, destination);
+                PluginManagedPaths.RequireNoLinks(_context.BrokerDirectory, destination);
                 File.Copy(chosen, destination);
                 scope.Check();
             }, scope.Token).ConfigureAwait(false);
@@ -121,12 +140,23 @@ internal static class PluginUiContributionRegistry
     {
         context.Permissions.Demand(PluginPermissionNames.UiBackground);
         if (Path.IsPathRooted(relative) || relative.Contains(':')) throw new PluginOperationException("InvalidPath", "背景路径必须在插件数据目录中。");
+        // Imported images remain in broker storage; plugin-authored images are
+        // opened once and copied to a protected immutable snapshot before WPF sees them.
+        var imported = Path.GetFullPath(Path.Combine(context.BrokerDirectory, relative));
+        if (relative.Replace('\\', '/').StartsWith("backgrounds/", StringComparison.Ordinal) &&
+            PluginSandboxWorkspace.IsWithin(Path.Combine(context.BrokerDirectory, "backgrounds"), imported) && File.Exists(imported))
+        {
+            PluginManagedPaths.RequireNoLinks(context.BrokerDirectory, imported);
+            if (!ImageExtensions.Contains(Path.GetExtension(imported).ToLowerInvariant()) || new FileInfo(imported).Length > 32 * 1024 * 1024)
+                throw new PluginOperationException("InvalidImage", "背景类型或大小无效。");
+            return imported;
+        }
         var root = Path.GetFullPath(context.DataDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var full = Path.GetFullPath(Path.Combine(root, relative));
         if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !ImageExtensions.Contains(Path.GetExtension(full).ToLowerInvariant()))
             throw new PluginOperationException("InvalidImage", "背景必须是插件数据目录内的图片。");
         PluginManagedPaths.RequireNoLinks(root, full);
         if (!File.Exists(full) || new FileInfo(full).Length > 32 * 1024 * 1024) throw new PluginOperationException("InvalidImage", "背景不存在或超过 32 MiB。");
-        return full;
+        return PluginSandboxWorkspace.SnapshotDataImage(root, full, context.BrokerDirectory);
     }
 }

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using XCL2.App.Models;
 
@@ -10,7 +11,7 @@ public static class InstanceConfigService
     public const string GraphicsApiOpenGl = "opengl";
     public const string GraphicsApiVulkan = "vulkan";
 
-    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
 
     /// <summary>实例的 xcl/ 子目录路径。</summary>
     public static string GetXclDir(string versionDir) => Path.Combine(versionDir, "xcl");
@@ -21,66 +22,163 @@ public static class InstanceConfigService
     /// <summary>该实例导出的启动脚本路径：&lt;versionDir&gt;/xcl/launch.bat。</summary>
     public static string GetLaunchScriptPath(string versionDir) => Path.Combine(GetXclDir(versionDir), "launch.bat");
 
-    /// <summary>
-    /// 读取一个实例的单独设置。文件不存在（首次打开该实例）时，创建 xcl/ 目录并写入一份
-    /// 默认配置后返回；文件存在但读取/反序列化失败（内容损坏）时，记录日志并同样返回一份
-    /// 默认配置，但**不会**覆盖磁盘上损坏的文件——保留原始内容以便用户或以后的工具排查，
-    /// 只在内存里用默认值兜底，避免因为一个实例的设置文件损坏导致整个启动器崩溃。
-    /// </summary>
-    public static InstanceSettings LoadOrCreateDefault(string versionDir)
+    internal const int MaximumBytes = 1024 * 1024;
+    private sealed record Copy(string Json, InstanceSettings Settings);
+
+    internal static void CheckSettingsPaths(string versionDir)
     {
         var path = GetSettingsPath(versionDir);
-        if (!File.Exists(path))
-        {
-            var fresh = new InstanceSettings();
-            try
-            {
-                Directory.CreateDirectory(GetXclDir(versionDir));
-                File.WriteAllText(path, JsonSerializer.Serialize(fresh, JsonOpts));
-            }
-            catch (Exception ex)
-            {
-                ErrorPresenter.LogFallback($"创建实例默认设置失败：{path}", ex);
-            }
-            return fresh;
-        }
-
-        try
-        {
-            var json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<InstanceSettings>(json) ?? new InstanceSettings();
-        }
-        catch (Exception ex)
-        {
-            ErrorPresenter.LogFallback($"读取实例设置失败，本次运行使用默认值（不覆盖磁盘原文件）：{path}", ex);
-            return new InstanceSettings();
-        }
+        InstanceDirectoryPathSafety.CheckOrdinaryPath(path);
+        InstanceDirectoryPathSafety.CheckOrdinaryPath(path + ".bak");
     }
 
-    public static InstanceSettings? TryLoad(string versionDir)
+    private static void CheckLockPath(string path)
     {
-        var path = GetSettingsPath(versionDir);
+        InstanceDirectoryPathSafety.CheckOrdinaryPath(path);
+        if (!OperatingSystem.IsWindows()) InstanceDirectoryPathSafety.CheckOrdinaryPath(path + ".lock");
+    }
+
+    internal static InstanceSettings ParseImported(string json)
+    {
+        if (Encoding.UTF8.GetByteCount(json) > MaximumBytes) throw new InvalidDataException("实例设置超过 1 MiB。");
+        return JsonSerializer.Deserialize<InstanceSettings>(json, JsonOpts) ?? throw new InvalidDataException("实例设置不能为空。");
+    }
+
+    private static Copy? ReadValid(string path)
+    {
         if (!File.Exists(path)) return null;
+        using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (file.Length > MaximumBytes) return null;
         try
         {
-            return JsonSerializer.Deserialize<InstanceSettings>(File.ReadAllText(path));
+            using var reader = new StreamReader(file, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);
+            string json = reader.ReadToEnd();
+            return JsonSerializer.Deserialize<InstanceSettings>(json, JsonOpts) is { } settings ? new(json, settings) : null;
         }
-        catch
+        catch (Exception ex) when (ex is JsonException or DecoderFallbackException) { return null; }
+    }
+
+    private static Copy? ReadPrimaryForLoad(string path, out bool repairable)
+    {
+        try { repairable = true; return ReadValid(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            repairable = false;
+            ErrorPresenter.LogFallback($"主设置暂时无法读取，尝试有效备份：{path}", ex);
             return null;
         }
     }
 
-    /// <summary>用户手动修改了某个实例设置时调用：写回 xcl/settings.json。
-    /// 这是"每次读取为主，除非用户手动修改设置"里"手动修改"这条分支唯一的写入入口。</summary>
-    public static void Save(string versionDir, InstanceSettings settings)
+    /// <summary>Tries the primary and then its validated backup, without writing either file.</summary>
+    public static InstanceSettings? TryLoad(string versionDir)
     {
-        Directory.CreateDirectory(GetXclDir(versionDir));
-        File.WriteAllText(GetSettingsPath(versionDir), JsonSerializer.Serialize(settings, JsonOpts));
+        var path = GetSettingsPath(versionDir);
+        try
+        {
+            CheckLockPath(path);
+            if (!File.Exists(path))
+            {
+                InstanceDirectoryPathSafety.CheckOrdinaryPath(path + ".bak");
+                if (!File.Exists(path + ".bak")) return null;
+            }
+            return ConfigMergeStore.UnderLock(path, () =>
+            {
+                InstanceDirectoryPathSafety.CheckOrdinaryPath(path);
+                if (ReadPrimaryForLoad(path, out _) is { } primary) return primary.Settings;
+                InstanceDirectoryPathSafety.CheckOrdinaryPath(path + ".bak");
+                return ReadValid(path + ".bak")?.Settings;
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        { ErrorPresenter.LogFallback($"读取实例设置失败：{path}", ex); return null; }
     }
+
+    /// <summary>Restores a missing or corrupt primary from a valid backup; two damaged copies are left intact.</summary>
+    public static InstanceSettings LoadOrCreateDefault(string versionDir)
+    {
+        var path = GetSettingsPath(versionDir);
+        try
+        {
+            CheckLockPath(path);
+            return ConfigMergeStore.UnderLock(path, () =>
+            {
+                InstanceDirectoryPathSafety.CheckOrdinaryPath(path);
+                var primary = ReadPrimaryForLoad(path, out bool repairable);
+                if (primary != null)
+                {
+                    try
+                    {
+                        InstanceDirectoryPathSafety.CheckOrdinaryPath(path + ".bak");
+                        WriteValidated(path, primary.Json, primary, ReadValid(path + ".bak"));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                    { ErrorPresenter.LogFallback($"更新实例设置备份失败：{path}", ex); }
+                    return primary.Settings;
+                }
+                InstanceDirectoryPathSafety.CheckOrdinaryPath(path + ".bak");
+                var backup = ReadValid(path + ".bak");
+                if (backup != null)
+                {
+                    try { if (repairable) WriteValidated(path, backup.Json, null, backup); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                    { ErrorPresenter.LogFallback($"修复实例设置主文件失败：{path}", ex); }
+                    return backup.Settings;
+                }
+                var fresh = new InstanceSettings();
+                if (repairable && !File.Exists(path) && !File.Exists(path + ".bak")) WriteValidated(path, JsonSerializer.Serialize(fresh, JsonOpts), null, null);
+                else ErrorPresenter.LogFallback($"两个实例设置副本均无效，保留文件并在内存使用默认值：{path}");
+                return fresh;
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        { ErrorPresenter.LogFallback($"读取或创建实例设置失败：{path}", ex); return new(); }
+    }
+
+    public static void Save(string versionDir, InstanceSettings settings) => Save(versionDir, settings, null);
+
+    internal static void Save(string versionDir, InstanceSettings settings, Action<InstanceSettings, InstanceSettings?>? preserveLocal)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        string path = GetSettingsPath(versionDir);
+        CheckLockPath(path);
+        ConfigMergeStore.UnderLock(path, () =>
+        {
+            CheckSettingsPaths(versionDir);
+            var primary = ReadValid(path);
+            var backup = ReadValid(path + ".bak");
+            preserveLocal?.Invoke(settings, (primary ?? backup)?.Settings);
+            string json = JsonSerializer.Serialize(settings, JsonOpts);
+            if (Encoding.UTF8.GetByteCount(json) > MaximumBytes) throw new InvalidDataException("实例设置超过 1 MiB。");
+            WriteValidated(path, json, primary, backup);
+            return true;
+        });
+    }
+
+    private static void WriteValidated(string path, string json, Copy? primary, Copy? backup)
+    {
+        // A known-good backup must exist before the primary is replaced.
+        string backupPath = path + ".bak";
+        if (backup == null && (primary == null || primary.Json == json)) ConfigMergeStore.WriteAtomically(backupPath, primary?.Json ?? json);
+        if (primary?.Json == json) return;
+        if (primary == null && File.Exists(path))
+        {
+            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                ConfigMergeStore.WriteAtomically(temporary, json);
+                File.Replace(temporary, path, path + ".corrupt-" + Guid.NewGuid().ToString("N"));
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            return;
+        }
+        // Only retain the exact backup which was validated under the instance lock.
+        ConfigMergeStore.WriteWithBackup(path, json, primary?.Json, backup?.Json,
+            candidate => string.Equals(candidate, backup?.Json ?? json, StringComparison.Ordinal));
+    }
+
 }
 
-public class InstanceSettings
+public partial class InstanceSettings
 {
     public bool OptimizeMemoryBeforeLaunch { get; set; }
 
@@ -112,6 +210,14 @@ public class InstanceSettings
     /// 这是 Minecraft 自身的视频/图形选项，不是启动器窗口的渲染模式。
     /// </summary>
     public string? GraphicsApiPreference { get; set; }
+
+    /// <summary>每个实例单独优先使用 OpenGL；旧版原本使用 OpenGL 时不注入未知游戏参数。</summary>
+    public bool OpenGlCompatibilityMode { get; set; }
+    /// <summary>可选 LWJGL 3 原生库绝对路径；留空使用系统驱动，不复制进 Java / Windows 目录。</summary>
+    public string? OpenGlLibraryPath { get; set; }
+    public string? VulkanLibraryPath { get; set; }
+    /// <summary>默认检查堆参数、32 位上限及互斥 GC；保留 JVM 自适应策略。</summary>
+    public bool EnableSafeJvmArguments { get; set; } = true;
 
     /// <summary>开启后自动加入的服务器地址；null/空=不自动进服务器。</summary>
     public string? AutoJoinServerAddress { get; set; }

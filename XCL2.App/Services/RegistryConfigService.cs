@@ -59,6 +59,9 @@ public static class RegistryConfigService
     public static bool GetBool(string name, bool defaultValue) =>
         GetInt(name, defaultValue ? 1 : 0) != 0;
 
+    internal static string? GetCurrentUserString(string name) =>
+        TryGetValue(Registry.CurrentUser, name, out var value) ? value as string : null;
+
     private static bool TryGetValue(RegistryKey root, string name, out object? value)
     {
         value = null;

@@ -30,6 +30,15 @@ public partial class App : Application
 
     static App()
     {
+        // Render selected glyphs as text, not underneath an opaque legacy selection adorner.
+        AppContext.SetSwitch("Switch.System.Windows.Controls.Text.UseAdornerForTextboxSelectionRendering", false);
+        WebView2RuntimeDetector.ConfigureLocalLoader();
+        // Isolated plugin processes must not invoke launcher crash recovery, which
+        // reads launcher state. The parent observes their exit and records failure.
+        var processArguments = Environment.GetCommandLineArgs();
+        if (processArguments.Contains(Services.Plugins.PluginWorker.Argument, StringComparer.Ordinal) ||
+            processArguments.Contains(Services.Plugins.PluginUserProcessHost.Argument, StringComparer.Ordinal))
+            return;
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
         {
             var ex = args.ExceptionObject as Exception;
@@ -53,6 +62,7 @@ public partial class App : Application
     private static void WriteEarliestCrashLog(Exception? ex, bool isTerminating, string? contextTag = null)
     {
         var tag = contextTag ?? $"AppDomain 未处理异常，IsTerminating={isTerminating}";
+        LauncherCrashRecoveryService.Capture(ex, tag);
         var text = $"[{DateTime.Now}] [{tag}] {ex?.ToString() ?? "(无异常对象，可能是非 CLR 异常/原生崩溃)"}\n\n";
 
         // 主日志：跟 RunStartupSequence 里后续正常运行阶段用的是同一个文件，方便统一排查。
@@ -88,7 +98,7 @@ public partial class App : Application
             MessageBox.Show(
                 "XCL2 在启动过程中发生了未处理的异常，程序即将退出：\n\n" + detail +
                 "\n\n详细堆栈已尝试写入 xcl2\\logs\\crash.log（或程序所在目录下的 xcl2_crash.log），" +
-                "可以把该文件发给开发者排查。",
+                "可在下次启动后，从异常提醒或设置中的本设备上传记录预览并上传到 LogShare.CN。",
                 "XCL2 启动崩溃", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         catch {  }
@@ -116,14 +126,9 @@ public partial class App : Application
             var exePath = Process.GetCurrentProcess().MainModule?.FileName;
             if (string.IsNullOrEmpty(exePath)) return false;
 
-            var psi = new ProcessStartInfo
-            {
-                FileName = exePath,
-                UseShellExecute = false,
-                WorkingDirectory = AppContext.BaseDirectory,
-            };
-            foreach (var arg in Environment.GetCommandLineArgs().Skip(1))
-                psi.ArgumentList.Add(arg);
+            var psi = LauncherRestartCommand.CreateInvocation(exePath,
+                System.Reflection.Assembly.GetEntryAssembly()?.Location, AppContext.BaseDirectory,
+                Environment.GetCommandLineArgs().Skip(1));
 
             psi.EnvironmentVariables[WriteXorExecuteEnvVar] = "0";
             psi.EnvironmentVariables[Win7RelaunchMarkerEnvVar] = "1";
@@ -141,7 +146,27 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        // 基岩版 MSIXVC 解压隔离子进程模式：必须放在整个 OnStartup 最开头、比 Win7 修复
+        // Check the marker anywhere: malformed worker arguments must fail closed,
+        // never fall through to account/config loading or a normal launcher window.
+        if (e.Args.Contains(Services.Plugins.PluginWorker.Argument, StringComparer.Ordinal) ||
+            e.Args.Contains(Services.Plugins.PluginUserProcessHost.Argument, StringComparer.Ordinal))
+        {
+            var exitCode = 1;
+            try
+            {
+                exitCode = e.Args.Contains(Services.Plugins.PluginWorker.Argument, StringComparer.Ordinal)
+                    ? Services.Plugins.PluginWorker.Run(e.Args)
+                    : Services.Plugins.PluginUserProcessHost.Run(e.Args);
+            }
+            catch (Exception failure)
+            {
+                try { Console.Error.WriteLine("PluginProcessFailed: " + failure.GetType().Name); } catch { }
+            }
+            Environment.Exit(exitCode);
+            return;
+        }
+
+        // 基岩版 MSIXVC 解压隔离子进程模式：必须放在普通启动流程最开头、比 Win7 修复
         // 检测还要早——该分支根本不是要启动 UI，是自身 exe 被
         // BedrockDecode.BedrockExtractWorkerProcess.RunAsync 当作命令行工具重新拉起的
         // 一次性子进程，只需要跑完解压逻辑、把结果打到 stdout、然后整个进程退出。
@@ -211,18 +236,13 @@ public partial class App : Application
             var exe = Environment.ProcessPath;
             if (!string.IsNullOrWhiteSpace(exe))
             {
-                var psi = new ProcessStartInfo(exe)
-                {
-                    UseShellExecute = true,
-                    WorkingDirectory = AppContext.BaseDirectory
-                };
+                var psi = LauncherRestartCommand.Create(exe,
+                    System.Reflection.Assembly.GetEntryAssembly()?.Location, AppContext.BaseDirectory,
+                    guestSession: true, Environment.ProcessId);
                 // 原样传递本次会话参数（包含带空格的值），使 -l --debug 等组合不丢失。
-                // 接力标记放在最后；接力进程不会再次执行 -l 重启。
+                // 接力标记必须位于 -- 游戏参数分隔符之前，避免被当作游戏参数后再次重启。
                 foreach (var argument in e.Args) psi.ArgumentList.Add(argument);
-                psi.ArgumentList.Add("--guest-session");
-                psi.ArgumentList.Add("--wait-pid");
-                psi.ArgumentList.Add(Environment.ProcessId.ToString());
-                Process.Start(psi);
+                using var restarted = Process.Start(psi) ?? throw new InvalidOperationException(Loc.T("Str_Launch_GuestProcessFailed", "无法创建访客模式启动器进程。"));
             }
             Shutdown();
             return;
@@ -237,7 +257,6 @@ public partial class App : Application
         }
 
         base.OnStartup(e);
-        TokenGateService.InitializeSession();
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
@@ -316,7 +335,8 @@ public partial class App : Application
         splash.SetStatus("正在读取启动器配置…");
         var earlyConfig = new ConfigService();
         earlyConfig.Load();
-        WindowsCompatibilityService.Configure(earlyConfig.Config.WindowsCompatibilityMode);
+        WindowsCompatibilityService.Configure(earlyConfig.Config.WindowsCompatibilityMode, earlyConfig.Config.WindowsCompatibilityTarget);
+        LegacyWindowsUiCompatibility.Initialize();
         var startupCompatibility = WindowsCompatibilityService.Current;
         if (startupCompatibility.IsAutomatic && startupCompatibility.IsEnabled)
             splash.SetStatus("正在打开兼容模式…");
@@ -327,6 +347,7 @@ public partial class App : Application
         ThemeService.ApplyWindowTransparency(earlyConfig.Config.EnableWindowTransparency, earlyConfig.Config.WindowOpacityPercent);
         ThemeService.ApplyGlobalWindowTransparency(earlyConfig.Config.EnableGlobalWindowTransparency, earlyConfig.Config.GlobalWindowOpacityPercent);
         ThemeService.ApplyTextOpacity(earlyConfig.Config.TextOpacityPercent);
+        SurfaceAppearance.Load(earlyConfig.Config);
         ThemeService.SetPopupAppearanceConfig(earlyConfig.Config.PopupUseCustomAppearance, earlyConfig.Config.PopupOpacityPercent, earlyConfig.Config.PopupFrostPercent, earlyConfig.Config.PopupTextOpacityPercent);
         ThemeService.SetDrawerAppearanceConfig(earlyConfig.Config.DrawerUseCustomAppearance, earlyConfig.Config.DrawerOpacityPercent, earlyConfig.Config.DrawerFrostPercent, earlyConfig.Config.DrawerTextOpacityPercent);
         ScrollWheelBehavior.SetSensitivityPercent(earlyConfig.Config.MouseWheelSensitivityPercent);
@@ -351,6 +372,11 @@ public partial class App : Application
         Directory.CreateDirectory(Path.Combine(DataDir, "scripts")); 
 
         LauncherLogService.BeginSession(earlyConfig);
+        // A second launch that only activates the running instance must not rotate keys.
+        // This is reached only after the single-instance guard accepted this process.
+        try { TokenGateService.InitializeSession(); }
+        catch (Exception ex) { ErrorPresenter.LogFallback("临时密钥周期初始化失败，实验功能保持锁定；可在密钥管理中重试。", ex); }
+        Exit += (_, _) => TokenGateService.Shutdown();
         RegisterUiInteractionLogging();
 
         // 轻微背景反馈不缩放文字，也不改变文字透明度；统一尊重动画设置。
@@ -387,8 +413,23 @@ public partial class App : Application
                     ThemeService.ApplyGlobalOpacityToWindow(w);
             }));
 
+        bool showingDispatcherError = false;
+        string? previousDispatcherError = null;
+        long previousDispatcherErrorAt = 0;
         DispatcherUnhandledException += (s, args) =>
         {
+            args.Handled = true;
+            var signature = args.Exception.GetType().FullName + "|" + args.Exception.Message;
+            long now = Environment.TickCount64;
+            if (showingDispatcherError || (WindowsCompatibilityService.Current.IsEnabled &&
+                signature == previousDispatcherError && now - previousDispatcherErrorAt < 30000)) return;
+            previousDispatcherError = signature;
+            previousDispatcherErrorAt = now;
+            showingDispatcherError = true;
+            try
+            {
+            LauncherCrashRecoveryService.Capture(args.Exception, "UI 线程未处理异常");
+            LauncherCrashRecoveryService.NotifyPending();
             try
             {
                 File.AppendAllText(Path.Combine(DataDir, "logs", "crash.log"),
@@ -400,7 +441,8 @@ public partial class App : Application
             // 只能用系统原生 MessageBox，不能走内嵌 Overlay。
             MessageBox.Show("发生未处理的异常：\n" + GetFullExceptionMessage(args.Exception), "XCL2 错误",
                 MessageBoxButton.OK, MessageBoxImage.Error);
-            args.Handled = true;
+            }
+            finally { showingDispatcherError = false; }
         };
 
         // 等价于原来 Program.cs 里的 app.Run(new Views.MainWindow())：显式创建并显示
@@ -422,6 +464,7 @@ public partial class App : Application
         closeSplashAfterFirstFrame = (_, _) =>
         {
             mainWindow.FirstFrameRendered -= closeSplashAfterFirstFrame;
+            LauncherCrashRecoveryService.NotifyPending();
             try { splash.Close(); } catch { /* splash 已关闭时忽略 */ }
             // ToastHost 已注册并完成首帧；旧系统也使用启动器自己的通知栏。
             if (startupCompatibility.IsAutomatic && startupCompatibility.IsEnabled)
@@ -432,6 +475,7 @@ public partial class App : Application
         };
         mainWindow.FirstFrameRendered += closeSplashAfterFirstFrame;
         splash.SetStatus("正在渲染主界面…");
+        UpdateCheckService.RegisterStartupProbe(mainWindow);
         mainWindow.Show();
 
         // 接线 SingleInstanceService 的两个钩子：

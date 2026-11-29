@@ -60,8 +60,8 @@ public partial class HiddenItemsWindow : OverlayDialogControl
         var features = _featureGroups.Sum(g => g.Items.Count(i => i.IsChecked));
         var settings = _settingGroups.Sum(g => g.Items.Count(i => i.IsChecked) + (g.GroupSelfChecked ? 1 : 0));
         SummaryText.Text = features == 0 && settings == 0
-            ? "当前没有隐藏任何东西。"
-            : $"已勾选：功能 {features} 项、设置 {settings} 项。点“确定”回到设置页，再点“保存设置”才会真正生效。";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_602333af40d1e3ea", "当前没有隐藏任何东西。")
+            : XCL2.App.Services.Loc.F("Str_Legacy_19d21bd2846849c9", "已勾选：功能 {0} 项、设置 {1} 项。点“确定”回到设置页，再点“保存设置”才会真正生效。", (features), (settings));
     }
 
     private void ClearAll_Click(object sender, RoutedEventArgs e)

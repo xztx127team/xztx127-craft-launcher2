@@ -52,9 +52,7 @@
                 <!-- 步骤 0：选择来源（新下载 / 使用现有实例 / 傻瓜式启动 / 导入整合包） -->
                 <StackPanel x:Name="Step0Panel" Visibility="Visible">
                     <TextBlock Text="{DynamicResource Str_Ui_Before_You_Start_How_Does_This_Work}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16">
-                        选一种最适合你的方式，选完就会跳到对应的准备步骤。
-                    </TextBlock>
+                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" Text="{DynamicResource Str_Legacy_128405e64d0c2048}"/>
 
                     <RadioButton x:Name="SourceModeDownload" GroupName="SourceMode" IsChecked="True"
                                  Checked="SourceMode_Changed" Margin="0,0,0,10">
@@ -75,7 +73,7 @@
 
                     <StackPanel x:Name="SourceFoldersLoadingPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="28,0,0,10">
                         <controls:LoadingIndicator Width="24" Height="24" Margin="0,0,8,0"/>
-                        <TextBlock Text="正在加载" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="{DynamicResource Str_Ui_LoadingTitle}" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
 
                     <!-- “傻瓜式启动”子面板：只能从已经导入过的文件夹(cfg.Folders)里选，跟下面
@@ -93,7 +91,7 @@
                             <ComboBox x:Name="SimpleVersionCombo" Style="{StaticResource FilterComboBox}" Height="34" Margin="0,0,0,8"/>
                             <StackPanel x:Name="SimpleVersionsLoadingPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,8">
                                 <controls:LoadingIndicator Width="24" Height="24" Margin="0,0,8,0"/>
-                                <TextBlock Text="正在加载" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{DynamicResource Str_Ui_LoadingTitle}" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             </StackPanel>
                             <TextBlock x:Name="SimpleModeStatusText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -137,7 +135,7 @@
                             <ComboBox x:Name="ExistingVersionCombo" Style="{StaticResource FilterComboBox}" Height="34" Margin="0,0,0,8"/>
                             <StackPanel x:Name="ExistingVersionsLoadingPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,8">
                                 <controls:LoadingIndicator Width="24" Height="24" Margin="0,0,8,0"/>
-                                <TextBlock Text="正在加载" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{DynamicResource Str_Ui_LoadingTitle}" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             </StackPanel>
                             <TextBlock x:Name="ExistingInstanceStatusText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -147,10 +145,7 @@
                     <Border x:Name="ModpackImportPanel" Visibility="Collapsed" Background="{DynamicResource SideBrush}"
                             CornerRadius="8" Padding="14" Margin="0,4,0,0">
                         <StackPanel>
-                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10">
-                                支持 .xclpack（本启动器的整合包格式）、Modrinth 的 .mrpack，以及普通 .zip 整合包。
-                                导入完成后会直接跳到「账户」步骤，账户选好即可启动。
-                            </TextBlock>
+                            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" Text="{DynamicResource Str_Legacy_ef61b3a13eec5966}"/>
                             <Button x:Name="ImportModpackBtn" Content="{DynamicResource Str_Ui_Choose_A_Modpack_File}" HorizontalAlignment="Left"
                                     Padding="12,8" Click="ImportModpackShortcut_Click"/>
                             <TextBlock x:Name="ModpackImportStatusText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
@@ -162,9 +157,7 @@
                 <!-- 步骤 1：账户 -->
                 <StackPanel x:Name="Step1Panel" Visibility="Collapsed">
                     <TextBlock Text="{DynamicResource Str_Ui_Step_1_Account}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16">
-                        没有正版账户也没关系，可以先用离线账户体验（仅能进单机/离线服务器）；也可以直接在这里登录微软正版账户。
-                    </TextBlock>
+                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" Text="{DynamicResource Str_Legacy_2500e56b8b2d6ca8}"/>
                     <TextBlock x:Name="AccountStatusText" Text="" Margin="0,0,0,12" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap"/>
 
                     <!-- 内联账户选择框：已有账户时可以直接从下拉框里选一个，不需要重新创建/登录 -->
@@ -204,10 +197,7 @@
                     <StackPanel x:Name="MicrosoftAccountPanel" Visibility="Collapsed">
                         <Button x:Name="MicrosoftLoginBtn" Content="{DynamicResource Str_Ui_Sign_In_With_Microsoft}" HorizontalAlignment="Left"
                                 Style="{StaticResource PrimaryButton}" Padding="14,8" Margin="0,0,0,8" Click="MicrosoftLogin_Click"/>
-                        <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}">
-                            会弹出一个设备代码窗口，按提示在浏览器里完成登录即可，登录成功后账户会自动保存，
-                            以后在「账户管理」页也能看到它。
-                        </TextBlock>
+                        <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Text="{DynamicResource Str_Legacy_41855144a9ecbecf}"/>
                     </StackPanel>
                     </StackPanel>
                 </StackPanel>
@@ -215,9 +205,7 @@
                 <!-- 步骤 2：版本 + 加载器 -->
                 <StackPanel x:Name="Step2Panel" Visibility="Collapsed">
                     <TextBlock Text="{DynamicResource Str_Ui_Step_2_Choose_A_Version_Amp_Loader}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16">
-                        不确定选什么就用默认的原版最新正式版；想装 Mod 就选一个加载器（Fabric 最简单，新手推荐）。
-                    </TextBlock>
+                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,16" Text="{DynamicResource Str_Legacy_26a6e8a19cc213fe}"/>
 
                     <TextBlock Text="{DynamicResource Str_Ui_Game_Folder}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                     <Grid Margin="0,0,0,14">
@@ -305,10 +293,7 @@
                 
                 <StackPanel x:Name="Step3Panel" Visibility="Collapsed">
                     <TextBlock Text="{DynamicResource Str_Ui_Step_3_Pick_Mods_Optional}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <TextBlock x:Name="Step3HintText" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,12">
-                        搜索想要的 Mod，点进条目选择具体版本后会加入下面的"已选清单"，最后按清单里锁定的版本下载。
-                        原版（没选加载器）无法装 Mod，这一步会自动跳过。
-                    </TextBlock>
+                    <TextBlock x:Name="Step3HintText" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,12" Text="{DynamicResource Str_Legacy_e028d41381837ee1}"/>
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -359,9 +344,7 @@
                 <!-- 步骤 4：资源包/光影包（可跳过） -->
                 <StackPanel x:Name="Step4Panel" Visibility="Collapsed">
                     <TextBlock Text="{DynamicResource Str_Ui_Step_4_Pick_Resource_And_Shader_Packs_Op}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
-                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,12">
-                        搜索想要的材质包或光影包，勾选后会在最后统一下载。
-                    </TextBlock>
+                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,12" Text="{DynamicResource Str_Legacy_d14d7e768d0ce5a7}"/>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                         <RadioButton x:Name="ResTypeResourcePack" GroupName="ResType" Content="{DynamicResource Str_Ui_Resource_Packs}" IsChecked="True"
                                      Checked="ResourceType_Changed" Margin="0,0,16,0"/>

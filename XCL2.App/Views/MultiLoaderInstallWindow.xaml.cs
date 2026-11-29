@@ -14,6 +14,9 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
     private bool _tokenUnlocked;
     private bool _isInstalling;
     private bool _overlayClosed;
+    private ExperimentalAccessWatcher? _accessWatcher;
+    private string? _visibleCycleId;
+    private string? _autoFilledPassword;
 
     public List<string> InstalledVersionIds { get; } = new();
 
@@ -27,13 +30,42 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
         OverlayClosed += (_, _) =>
         {
             _overlayClosed = true;
+            _accessWatcher?.Dispose();
             if (!_isInstalling) _loaderService.Dispose();
         };
 
         RiskText.Text = BuildRiskWarningText();
+        _tokenUnlocked = TokenGateService.IsUnlocked("multi-loader");
+        TokenPanel.Visibility = _tokenUnlocked ? Visibility.Collapsed : Visibility.Visible;
+        InstallPanel.Visibility = _tokenUnlocked ? Visibility.Visible : Visibility.Collapsed;
 
         var detected = _javaService.FindJava(_owner.ConfigService.Config.JavaPath, configService: _owner.ConfigService);
         JavaPathBox.Text = detected ?? "";
+        _accessWatcher = new ExperimentalAccessWatcher(this, "multi-loader", RefreshAccessState,
+            ex => { AuthorizationStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_c1f7e6a45926eb91", "授权状态不可用：{0}", (ex.Message)); SetUnlocked(false); });
+        OverlayViewportSizing.Observe(this, owner, available =>
+        { Width = Math.Min(560, available.Width); Height = Math.Min(640, available.Height); });
+    }
+
+    private void SetUnlocked(bool unlocked)
+    {
+        _tokenUnlocked = unlocked;
+        TokenPanel.Visibility = unlocked ? Visibility.Collapsed : Visibility.Visible;
+        InstallPanel.Visibility = unlocked ? Visibility.Visible : Visibility.Collapsed;
+        InstallBtn.IsEnabled = unlocked && !_isInstalling;
+    }
+
+    private void RefreshAccessState(ExperimentalAccessStatus state)
+    {
+        if (_visibleCycleId != null && _visibleCycleId != state.CycleId)
+        {
+            if (_autoFilledPassword != null && TokenBox.Text == _autoFilledPassword) TokenBox.Clear();
+            _autoFilledPassword = null;
+            if (!state.IsUnlocked) TokenStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_d8c6b58bebaf9037", "临时密钥已刷新，请重新取得本周期密码。");
+        }
+        _visibleCycleId = state.CycleId;
+        AuthorizationStatusText.Text = ExperimentalAccessWatcher.Describe(state);
+        SetUnlocked(state.IsUnlocked);
     }
 
     /// <summary>
@@ -42,45 +74,49 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
     /// 让用户在知情的前提下自己决定要不要继续。
     /// </summary>
     private static string BuildRiskWarningText() =>
-        "这是一个纯粹为了整活而做的实验性功能——目前只实现了「把同一个 MC 版本，用你勾选的" +
-        "每一种加载器分别装进同一个 .minecraft 实例，再把每个加载器版本目录里的所有文件（版本" +
-        "json、加载器自带的 jar 等）原样拷贝进同一个「合装」版本文件夹」这一件事，没有做任何" +
-        "让它们真正一起工作的处理。\n\n" +
-        "请提前了解：\n" +
-        "· 拼出来的该「合装」版本，大概率没法正常启动——Minecraft 的版本文件格式本身只支持" +
-        "一个版本对应一个 mainClass，几份 json 拷进同一个目录后最终生效的只会是最后写入的" +
-        "那一份，其余加载器的启动逻辑根本不会被执行，这是技术上就做不到的事，不是 bug；\n" +
-        "· 多个加载器共用同一个 mods/ 文件夹时，同一个 Mod 文件如果只兼容其中一种加载器，" +
-        "在另一个加载器的版本里启动可能直接崩溃，或者游戏能进但表现异常；\n" +
-        "· 反复安装/卸载可能在 versions/ 目录下留下不完整的版本文件夹，占用磁盘空间；\n" +
-        "· 如果你在同一个实例里开着「资源包/存档共享」之类的设置，极端情况下可能因为不同" +
-        "加载器读取存档的方式细节不同，导致存档打开变慢、报错，甚至读取异常，最坏情况下" +
-        "存档可能损坏或无法正常读取——安装前请自行提前备份好该实例里的存档。\n\n" +
-        "简单说：该功能就是把 versions 文件夹当画布整活，能不能正常玩完全不保证，" +
-        "纯粹图一乐。如果你只是想真的用上某个加载器玩游戏，请用「版本选择」页正常安装" +
-        "单个加载器版本，不要用该功能。\n\n" +
-        "另外友情提示：该功能不会让你的游戏突然拥有四个加载器叠加的超能力，也不会因为装得多" +
-        "帧数就变高——它顶多让你的 versions/ 文件夹看起来更热闹一点。";
+        XCL2.App.Services.Loc.T("Str_Legacy_f817d62e1d7596a8", "这是一个纯粹为了整活而做的实验性功能——目前只实现了「把同一个 MC 版本，用你勾选的每一种加载器分别装进同一个 .minecraft 实例，再把每个加载器版本目录里的所有文件（版本json、加载器自带的 jar 等）原样拷贝进同一个「合装」版本文件夹」这一件事，没有做任何让它们真正一起工作的处理。\n\n请提前了解：\n· 拼出来的该「合装」版本，大概率没法正常启动——Minecraft 的版本文件格式本身只支持一个版本对应一个 mainClass，几份 json 拷进同一个目录后最终生效的只会是最后写入的那一份，其余加载器的启动逻辑根本不会被执行，这是技术上就做不到的事，不是 bug；\n· 多个加载器共用同一个 mods/ 文件夹时，同一个 Mod 文件如果只兼容其中一种加载器，在另一个加载器的版本里启动可能直接崩溃，或者游戏能进但表现异常；\n· 反复安装/卸载可能在 versions/ 目录下留下不完整的版本文件夹，占用磁盘空间；\n· 如果你在同一个实例里开着「资源包/存档共享」之类的设置，极端情况下可能因为不同加载器读取存档的方式细节不同，导致存档打开变慢、报错，甚至读取异常，最坏情况下存档可能损坏或无法正常读取——安装前请自行提前备份好该实例里的存档。\n\n简单说：该功能就是把 versions 文件夹当画布整活，能不能正常玩完全不保证，纯粹图一乐。如果你只是想真的用上某个加载器玩游戏，请用「版本选择」页正常安装单个加载器版本，不要用该功能。\n\n另外友情提示：该功能不会让你的游戏突然拥有四个加载器叠加的超能力，也不会因为装得多帧数就变高——它顶多让你的 versions/ 文件夹看起来更热闹一点。");
 
     private void ViewPassword_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new ExperimentalAccessDialog("multi-loader", consume: false);
-        if (dialog.ShowDialog() == true) TokenBox.Text = dialog.RevealedPassword ?? "";
+        if (dialog.ShowDialog() == true)
+        {
+            TokenBox.Text = dialog.RevealedPassword ?? "";
+            _autoFilledPassword = TokenBox.Text;
+        }
+        _accessWatcher?.Refresh();
+    }
+
+    private void PermanentKey_Click(object sender, RoutedEventArgs e)
+    {
+        if (new ExperimentalAccessDialog("multi-loader").ShowDialog() == true)
+        {
+            _accessWatcher?.Refresh();
+        }
     }
 
     private void UnlockToken_Click(object sender, RoutedEventArgs e)
     {
-        if (TokenGateService.ValidateMultiLoaderToken(TokenBox.Text))
+        try
         {
-            _tokenUnlocked = true;
-            TokenStatusText.Text = Loc.T("Str_Cs_Token_Accepted_Welcome_To_The_Unfinished", "✅ Token 校验通过，欢迎来到还没写完的角落。下面可以开始配置了。");
-            TokenStatusText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessTextBrush");
-            TokenPanel.Visibility = Visibility.Collapsed;
-            InstallPanel.Visibility = Visibility.Visible;
+            if (TokenGateService.ValidateMultiLoaderToken(TokenBox.Text))
+            {
+                SetUnlocked(true);
+                _accessWatcher?.Refresh();
+                TokenStatusText.Text = Loc.T("Str_Cs_Token_Accepted_Welcome_To_The_Unfinished", "✅ Token 校验通过，欢迎来到还没写完的角落。下面可以开始配置了。");
+                TokenStatusText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessTextBrush");
+                TokenPanel.Visibility = Visibility.Collapsed;
+                InstallPanel.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TokenStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_f618a9fdf147a204", "密码错误或已过期，请选择查看密码重新取得。");
+                TokenStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            }
         }
-        else
+        catch (Exception ex)
         {
-            TokenStatusText.Text = "口令不正确、已使用或已过期，请点击查看密码重新授权。";
+            TokenStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_3039560f624e64ce", "无法保存解锁状态：{0}", (ex.Message));
             TokenStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
         }
     }
@@ -89,8 +125,8 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
     {
         var count = SelectedLoaders().Count;
         SelectedCountText.Text = count == 0
-            ? "已选加载器数：0"
-            : $"已选加载器数：{count} —— {SuccessRateJoke(count)}";
+            ? XCL2.App.Services.Loc.T("Str_Ui_Loaders_Selected_0", "已选加载器数：0")
+            : XCL2.App.Services.Loc.F("Str_Legacy_812f067bbbbca042", "已选加载器数：{0} —— {1}", (count), (SuccessRateJoke(count)));
     }
 
     private List<ServerCoreType> SelectedLoaders()
@@ -147,7 +183,13 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
 
     private async void Install_Click(object sender, RoutedEventArgs e)
     {
-        if (!_tokenUnlocked || _isInstalling) return; // 双重保险：理论上按钮此时应该还不可见/不可点
+        if (_isInstalling) return;
+        if (!TokenGateService.IsUnlocked("multi-loader"))
+        {
+            _tokenUnlocked = false; TokenPanel.Visibility = Visibility.Visible; InstallPanel.Visibility = Visibility.Collapsed;
+            TokenStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_2c8bb46fe4679c45", "临时授权已到期、已刷新或已手动锁定，请重新输入密码。");
+            return;
+        }
 
         var mcVersion = McVersionBox.Text?.Trim();
         if (string.IsNullOrEmpty(mcVersion))
@@ -164,7 +206,7 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
         }
 
         var needsJava = loaders.Contains(ServerCoreType.Forge) || loaders.Contains(ServerCoreType.NeoForge);
-        if (needsJava && (string.IsNullOrWhiteSpace(JavaPathBox.Text) || !File.Exists(JavaPathBox.Text)))
+        if (needsJava && (JavaEnvironmentPaths.ResolveExecutable(JavaPathBox.Text) == null))
         {
             MessageBoxDialog.ShowInfo(Loc.T("Str_Cs_Forge_Or_Neoforge_Is_Selected_Which_Need", "勾选了 Forge/NeoForge，需要一个有效的本地 Java 路径（点「自动检测」或手动填写）。"), Loc.T("Str_Status_Tip", "提示"));
             return;
@@ -178,20 +220,23 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
             return;
         }
 
+        var authorizationId = TokenGateService.AuthorizationId("multi-loader");
         _isInstalling = true;
         InstallBtn.IsEnabled = false;
         var installedIds = new List<string>();
         var failed = new List<string>();
-        var javaPath = JavaPathBox.Text;
+        var javaPath = JavaEnvironmentPaths.ResolveExecutable(JavaPathBox.Text, preferConsole: true) ?? JavaPathBox.Text;
         var summary_MergeFailureNote = "";
         string? mergedVersionId = null;
-        ProgressStageText.Text = "已加入右上角下载任务栏";
+        ProgressStageText.Text = XCL2.App.Services.Loc.T("Str_Legacy_dc11ea2c0e6ce362", "已加入右上角下载任务栏");
 
         try
         {
             await DownloadQueueService.Instance.RunAndWaitAsync(
-                $"安装 {mcVersion}（多加载器）", async (item, ct) =>
+                XCL2.App.Services.Loc.F("Str_Legacy_c34050356c0e7496", "安装 {0}（多加载器）", (mcVersion)), async (item, ct) =>
                 {
+                    using var authorization = new ExperimentalActionAuthorization("multi-loader", authorizationId, ct);
+                    ct = authorization.Token;
                     var queueProgress = item.CreateProgress();
                     IProgress<ProgressInfo> progress = new Progress<ProgressInfo>(p =>
                     {
@@ -208,7 +253,7 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
                     {
                         foreach (var loader in loaders)
                         {
-                            ct.ThrowIfCancellationRequested();
+                            authorization.ThrowIfRevoked();
                             progress.Report(new ProgressInfo($"正在安装 {loader}…", 0, 1, mcVersion));
                             try
                             {
@@ -218,7 +263,7 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
                                     ServerCoreType.Quilt => await InstallQuiltLatestAsync(minecraftDir, mcVersion, progress, ct),
                                     ServerCoreType.Forge => await InstallForgeLatestAsync(minecraftDir, mcVersion, javaPath, progress, ct),
                                     ServerCoreType.NeoForge => await InstallNeoForgeLatestAsync(minecraftDir, mcVersion, javaPath, progress, ct),
-                                    _ => throw new InvalidOperationException($"未知加载器类型：{loader}")
+                                    _ => throw new InvalidOperationException(XCL2.App.Services.Loc.F("Str_Legacy_2207bf358a0d58e7", "未知加载器类型：{0}", (loader)))
                                 };
                                 item.RegisterInstallationTarget(versionId);
                                 installedIds.Add(versionId);
@@ -229,19 +274,20 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
                             catch (Exception ex) { failed.Add($"{loader}：{ex.Message}"); }
                         }
 
-                        ct.ThrowIfCancellationRequested();
+                        authorization.ThrowIfRevoked();
                         if (installedIds.Count == 0)
                             throw new InvalidOperationException(string.Join('\n', failed));
                         try
                         {
-                            mergedVersionId = MergeIntoOnePlateOfMixedStew(minecraftDir, mcVersion, installedIds);
+                            mergedVersionId = await MergeIntoOnePlateOfMixedStewAsync(minecraftDir, mcVersion, installedIds, authorization);
                             item.RegisterInstallationTarget(mergedVersionId);
                         }
-                        catch (Exception mergeEx)
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception mergeEx) when (!ct.IsCancellationRequested)
                         {
-                            summary_MergeFailureNote = $"\n\n（整活拼盘这一步失败了，不影响各加载器各自的安装结果：{mergeEx.Message}）";
+                            summary_MergeFailureNote = XCL2.App.Services.Loc.F("Str_Legacy_5c481717d3f608ff", "\n\n（整活拼盘这一步失败了，不影响各加载器各自的安装结果：{0}）", (mergeEx.Message));
                         }
-                        if (failed.Count > 0) item.CompletionText = $"已安装 {installedIds.Count} 个，另有 {failed.Count} 个失败";
+                        if (failed.Count > 0) item.CompletionText = XCL2.App.Services.Loc.F("Str_Legacy_bbb4214f0681ac35", "已安装 {0} 个，另有 {1} 个失败", (installedIds.Count), (failed.Count));
                         return true;
                     }
                     finally { _loaderService.InstallationTargetResolved -= RegisterTarget; }
@@ -249,12 +295,12 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
         }
         catch (OperationCanceledException)
         {
-            if (!_overlayClosed) ToastService.ShowInfo("安装已取消，已经完成的加载器版本会保留。");
+            if (!_overlayClosed) ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_55f099af8413c564", "安装已取消，已经完成的加载器版本会保留。"));
             return;
         }
         catch (Exception ex)
         {
-            if (!_overlayClosed) ErrorPresenter.ShowFriendlyError("加载器安装未完成，请查看右上角下载任务栏中的失败原因。", $"[多加载器安装失败] {ex}", "安装失败");
+            if (!_overlayClosed) ErrorPresenter.ShowDownloadFailure(XCL2.App.Services.Loc.T("Str_Legacy_3bfebe91cb015f25", "加载器安装未完成，请查看右上角下载任务栏中的失败原因。"), XCL2.App.Services.Loc.F("Str_Legacy_3ebf9c046396891a", "[多加载器安装失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Installation_Failed", "安装失败"));
             return;
         }
         finally
@@ -262,7 +308,7 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
             _isInstalling = false;
             _owner.RefreshVersionsPageIfActive();
             if (_overlayClosed) _loaderService.Dispose();
-            else InstallBtn.IsEnabled = true;
+            else _accessWatcher?.Refresh();
         }
         if (_overlayClosed) return;
 
@@ -301,7 +347,7 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
     {
         var builds = await _loaderService.GetFabricLoaderVersionsAsync(mcVersion, ct);
         var loaderVersion = builds.FirstOrDefault(b => b.IsRecommended)?.DisplayVersion ?? builds.FirstOrDefault()?.DisplayVersion
-            ?? throw new InvalidOperationException("没有可用的 Fabric Loader 版本。");
+            ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_dc51814ce6a37d41", "没有可用的 Fabric Loader 版本。"));
         return await _loaderService.InstallFabricClientAsync(minecraftDir, mcVersion, loaderVersion, progress, ct);
     }
 
@@ -309,7 +355,7 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
     {
         var builds = await _loaderService.GetQuiltLoaderVersionsAsync(mcVersion, ct);
         var loaderVersion = builds.FirstOrDefault(b => b.IsRecommended)?.DisplayVersion ?? builds.FirstOrDefault()?.DisplayVersion
-            ?? throw new InvalidOperationException("没有可用的 Quilt Loader 版本。");
+            ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_cf23e8f90f9f5520", "没有可用的 Quilt Loader 版本。"));
         return await _loaderService.InstallQuiltClientAsync(minecraftDir, mcVersion, loaderVersion, progress, ct);
     }
 
@@ -317,7 +363,7 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
     {
         var builds = await _loaderService.GetForgeInstallerVersionsAsync(mcVersion, ct);
         var installerVersion = builds.FirstOrDefault(b => b.IsRecommended)?.DisplayVersion ?? builds.FirstOrDefault()?.DisplayVersion
-            ?? throw new InvalidOperationException("没有可用的 Forge 安装器版本。");
+            ?? throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_fca764801a20fb9c", "没有可用的 Forge 安装器版本。"));
         return await _loaderService.InstallForgeOrNeoForgeClientAsync(
             minecraftDir, ServerCoreType.Forge, installerVersion, javaPath, progress, ct);
     }
@@ -337,7 +383,7 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
         // 取第一个就是该 MC 版本目前最新的 NeoForge 构建，不能用 LastOrDefault（那样反而会
         // 选到最旧、很可能已经过时甚至不兼容当前 MC 版本细节的构建）。
         var fullVersion = (matched.Count > 0 ? matched : allBuilds).FirstOrDefault()
-            ?? throw new InvalidOperationException($"没有找到 MC {mcVersion} 对应的 NeoForge 版本。");
+            ?? throw new InvalidOperationException(XCL2.App.Services.Loc.F("Str_Legacy_29fd024d80ec4ba2", "没有找到 MC {0} 对应的 NeoForge 版本。", (mcVersion)));
         return await _loaderService.InstallForgeOrNeoForgeClientAsync(
             minecraftDir, ServerCoreType.NeoForge, fullVersion, javaPath, progress, ct);
     }
@@ -347,29 +393,52 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
         CloseWith(null);
     }
 
-    private string MergeIntoOnePlateOfMixedStew(string minecraftDir, string mcVersion, List<string> installedVersionIds)
+    private async Task<string> MergeIntoOnePlateOfMixedStewAsync(string minecraftDir, string mcVersion,
+        List<string> installedVersionIds, ExperimentalActionAuthorization authorization)
     {
+        authorization.ThrowIfRevoked();
+        var ct = authorization.Token;
         var mergedVersionId = $"multiloader-mix-{mcVersion}-{DateTime.Now:yyyyMMdd-HHmmss}";
         var mergedDir = Path.Combine(minecraftDir, "versions", mergedVersionId);
         Directory.CreateDirectory(mergedDir);
 
         foreach (var sourceVersionId in installedVersionIds)
         {
+            authorization.ThrowIfRevoked();
             var sourceDir = Path.Combine(minecraftDir, "versions", sourceVersionId);
             if (!Directory.Exists(sourceDir)) continue;
 
             foreach (var sourceFile in Directory.GetFiles(sourceDir))
             {
+                authorization.ThrowIfRevoked();
                 var fileName = Path.GetFileName(sourceFile);
                 // 跟源目录同名的主 json（比如 versions/fabric-loader-xxx/fabric-loader-xxx.json）
                 // 原样保留文件名，方便肉眼辨认这是哪个加载器的；其余文件加前缀避免互相覆盖。
                 var isMainJson = fileName.Equals($"{sourceVersionId}.json", StringComparison.OrdinalIgnoreCase);
                 var destFileName = isMainJson ? fileName : $"{sourceVersionId}__{fileName}";
                 var destPath = Path.Combine(mergedDir, destFileName);
-                File.Copy(sourceFile, destPath, overwrite: true);
+                // Publish only a fully copied file. A rotation during a large copy
+                // cancels the stream; previously completed files remain available.
+                var partialPath = destPath + ".xcl-part-" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    await using (var source = new FileStream(sourceFile, FileMode.Open, FileAccess.Read,
+                                     FileShare.Read, 81920, useAsync: true))
+                    await using (var target = new FileStream(partialPath, FileMode.CreateNew, FileAccess.Write,
+                                     FileShare.None, 81920, useAsync: true))
+                        await source.CopyToAsync(target, 81920, ct);
+                    authorization.ThrowIfRevoked();
+                    File.Move(partialPath, destPath, overwrite: true);
+                }
+                finally
+                {
+                    try { if (File.Exists(partialPath)) File.Delete(partialPath); }
+                    catch { /* Preserve the original failure; the suffix marks any interrupted copy. */ }
+                }
             }
         }
 
+        authorization.ThrowIfRevoked();
         return mergedVersionId;
     }
 }

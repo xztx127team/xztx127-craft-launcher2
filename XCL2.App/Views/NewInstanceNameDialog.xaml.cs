@@ -31,7 +31,7 @@ public partial class NewInstanceNameDialog : OverlayDialogControl
         else
         {
             var loaderPart = string.IsNullOrWhiteSpace(loader)
-                ? "原版（无加载器）"
+                ? XCL2.App.Services.Loc.T("Str_Legacy_17e26b45233039b0", "原版（无加载器）")
                 : $"{loader} {loaderVersion}".Trim();
             RequirementText.Text = $"Minecraft {mcVersion} · {loaderPart}";
         }
@@ -51,8 +51,8 @@ public partial class NewInstanceNameDialog : OverlayDialogControl
         OkButton.IsEnabled = !string.IsNullOrWhiteSpace(raw);
 
         NameHint.Text = string.Equals(raw.Trim(), sanitized, System.StringComparison.Ordinal)
-            ? "会在 versions 文件夹下建一个同名目录"
-            : $"名称里有文件夹不允许的字符，实际会建成：{sanitized}";
+            ? XCL2.App.Services.Loc.T("Str_Legacy_692ec0d7063513e1", "会在 versions 文件夹下建一个同名目录")
+            : XCL2.App.Services.Loc.F("Str_Legacy_03c04f579fefd732", "名称里有文件夹不允许的字符，实际会建成：{0}", (sanitized));
     }
 
     private void Ok_Click(object sender, RoutedEventArgs e)

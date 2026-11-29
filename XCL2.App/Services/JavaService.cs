@@ -2,19 +2,11 @@ using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Text.Json;
-using Microsoft.Win32;
 
 namespace XCL2.App.Services;
 
-/// <summary>Java 下载安装方式：Portable=解压到 xcl2/runtime 便携使用；System=安装到系统 Program Files 目录（需管理员权限运行安装程序）。</summary>
-public enum JavaInstallMode
-{
-    Portable,
-    System
-}
-
-/// <summary>下载 Java 前的用户选择：主版本号(8~26)、架构(x64/x86)、安装方式。</summary>
-public record JavaDownloadRequest(int MajorVersion, string Arch, JavaInstallMode InstallMode);
+/// <summary>下载 Java 前的用户选择：主版本号（官方可用版本）、架构(x64/x86)、安装方式。</summary>
+public record JavaDownloadRequest(int MajorVersion, string Arch, JavaInstallMode InstallMode, JavaPackageKind PackageKind = JavaPackageKind.Jdk);
 
 /// <summary>全盘扫描找到的一个 Java 候选：javaw.exe 路径 + (尽力探测到的)版本号字符串，探测失败时 Version 为 null。</summary>
 public record JavaCandidate(string JavawPath, string? Version);
@@ -22,7 +14,7 @@ public record JavaCandidate(string JavawPath, string? Version);
 /// <summary>
 /// Java 运行时管理：
 /// - 探测系统已安装 / 已下载便携版 Java。
-/// - 支持按用户指定的版本(8~26)、架构(x64/x86)、安装方式(便携zip/系统安装)下载。
+/// - 支持按用户指定的版本（官方可用版本）、架构(x64/x86)、安装方式(便携zip/系统安装)下载。
 /// 下载优先走 Adoptium(Eclipse Temurin) 官方 API（有完整版本查询能力），
 /// 失败时回退 BMCLAPI 镜像（仅覆盖常见 LTS 版本 8/11/17/21）。
 /// </summary>
@@ -58,95 +50,17 @@ public class JavaService
         => FindJava(configuredPath, preferMajorVersion, configService, CancellationToken.None, null);
 
     public string? FindJava(string? configuredPath, int? preferMajorVersion, ConfigService? configService,
-        CancellationToken cancellationToken, IReadOnlyList<string>? registeredJavaPaths)
+        CancellationToken cancellationToken, IReadOnlyList<string>? registeredJavaPaths, bool verifyUnspecifiedVersion = false)
     {
-        var probedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // 第一优先级：用户在"Java 列表"里维护的、按 Priority 排序的登记项。
-        // 只有传入了 configService 时才会走这条路径——保持该方法在没有 ConfigService 上下文的
-        // 调用点(比如单测/独立工具)下行为不变，不强制要求调用方总是传配置。
         var registeredPaths = registeredJavaPaths ?? configService?.GetJavaListInPriorityOrder().Select(entry => entry.JavawPath).ToArray();
-        if (registeredPaths != null)
+        var preferredPaths = (registeredPaths ?? Array.Empty<string>()).Append(configuredPath);
+        foreach (var path in JavaRuntimeDiscovery.Candidates(RuntimeDir, preferredPaths, cancellationToken))
         {
-            foreach (var registeredPath in registeredPaths)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrEmpty(registeredPath) || !File.Exists(registeredPath)) continue;
-
-                if (preferMajorVersion is not > 0)
-                    return registeredPath; // 没有版本要求：列表里优先级最高的可用项直接命中
-                if (!probedPaths.Add(registeredPath)) continue;
-
-                // The executable may have been replaced in-place since it was registered.
-                // Stored metadata is for display; actual automatic selection probes the current file.
-                var detected = TryGetJavaMajorVersionSync(registeredPath, cancellationToken);
-                if (detected is int detectedListMajor && IsJavaMajorCompatible(detectedListMajor, preferMajorVersion.Value))
-                    return registeredPath;
-            }
+            if (preferMajorVersion is not > 0 && !verifyUnspecifiedVersion) return path;
+            var actual = TryGetJavaMajorVersionSync(path, cancellationToken);
+            if (actual is > 0 && (preferMajorVersion is not > 0 || IsJavaMajorCompatible(actual.Value, preferMajorVersion.Value)))
+                return path;
         }
-
-        // 收集所有"候选"，而不是找到第一个就直接返回——这样在有版本要求时可以继续往下找
-        // 真正匹配的那一个，而不是被一个凑巧存在但版本不对的路径卡住。
-        var orderedCandidates = new List<string>();
-
-        if (!string.IsNullOrEmpty(configuredPath) && File.Exists(configuredPath))
-            orderedCandidates.Add(configuredPath);
-
-        if (Directory.Exists(RuntimeDir))
-        {
-            orderedCandidates.AddRange(
-                Directory.GetDirectories(RuntimeDir)
-                    .Select(dir => Path.Combine(dir, "bin", "javaw.exe"))
-                    .Where(File.Exists));
-        }
-
-        var javaHome = JavaEnvironmentPaths.NormalizeDirectory(Environment.GetEnvironmentVariable("JAVA_HOME"));
-        if (!string.IsNullOrEmpty(javaHome))
-        {
-            var p = Path.Combine(javaHome, "bin", "javaw.exe");
-            if (File.Exists(p)) orderedCandidates.Add(p);
-        }
-
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\JavaSoft\Java Runtime Environment")
-                             ?? Registry.LocalMachine.OpenSubKey(@"SOFTWARE\JavaSoft\JDK");
-            var version = key?.GetValue("CurrentVersion") as string;
-            if (version != null)
-            {
-                using var verKey = key!.OpenSubKey(version);
-                var home = verKey?.GetValue("JavaHome") as string;
-                if (home != null)
-                {
-                    var p = Path.Combine(home, "bin", "javaw.exe");
-                    if (File.Exists(p)) orderedCandidates.Add(p);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            ErrorPresenter.LogFallback("读取系统 Java 注册表失败，已继续尝试其它 Java 来源。", ex);
-        }
-
-        orderedCandidates.AddRange(JavaEnvironmentPaths.FindExecutables(JavaEnvironmentPaths.ReadSearchPath()));
-
-        orderedCandidates = orderedCandidates.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (orderedCandidates.Count == 0) return null;
-
-        if (preferMajorVersion is not > 0)
-            return orderedCandidates[0]; // 没有版本要求：保持旧行为，第一个能用的就用
-
-        // 有版本要求：实际探测每个候选的版本号（而不是猜文件夹名），找到第一个真正匹配的。
-        foreach (var candidate in orderedCandidates)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!probedPaths.Add(candidate)) continue;
-            var detected = TryGetJavaMajorVersionSync(candidate, cancellationToken);
-            if (detected is int detectedCandidateMajor && IsJavaMajorCompatible(detectedCandidateMajor, preferMajorVersion.Value))
-                return candidate;
-        }
-
-        // 没有任何候选匹配要求的版本：返回 null，让上层去下载正确版本，
-        // 而不是硬塞一个版本不对的 Java 导致 UnsupportedClassVersionError。
         return null;
     }
 
@@ -158,32 +72,7 @@ public class JavaService
         => TryGetJavaMajorVersionSync(javawPath, CancellationToken.None);
 
     public static int? TryGetJavaMajorVersionSync(string javawPath, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var javaExe = ResolveProbeExecutable(javawPath);
-            if (!File.Exists(javaExe)) return null;
-            var output = JavaProcessProbe.ReadVersionOutputAsync(javaExe, TimeSpan.FromSeconds(5), cancellationToken)
-                .GetAwaiter().GetResult();
-            return output == null ? null : ParseJavaMajorVersion(output);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception ex)
-        {
-            ErrorPresenter.LogFallback($"探测 Java 版本失败：{javawPath}", ex);
-            return null;
-        }
-    }
-
-    private static string ResolveProbeExecutable(string javaPath)
-    {
-        if (string.Equals(Path.GetFileName(javaPath), "javaw.exe", StringComparison.OrdinalIgnoreCase))
-        {
-            var console = Path.Combine(Path.GetDirectoryName(javaPath) ?? "", "java.exe");
-            if (File.Exists(console)) return console;
-        }
-        return javaPath;
-    }
+        => JavaVersionOutputPolicy.ParseMajorValue(JavaProcessProbe.ReadVersionAsync(javawPath, cancellationToken).GetAwaiter().GetResult());
 
     /// <summary>
     /// 解析 "java -version" 输出里的主版本号。兼容两种历史格式：
@@ -206,181 +95,19 @@ public class JavaService
     public async Task<List<JavaCandidate>> QuickDetectJavaAsync(CancellationToken ct,
         IReadOnlyList<string>? registeredJavaPaths)
     {
-        // Re-probe manually registered paths as well: an in-place update need not
-        // live in any of the known discovery directories.
-        var orderedCandidates = (registeredJavaPaths ?? Array.Empty<string>()).Where(File.Exists).ToList();
-
-        if (Directory.Exists(RuntimeDir))
-        {
-            orderedCandidates.AddRange(
-                Directory.GetDirectories(RuntimeDir)
-                    .Select(dir => Path.Combine(dir, "bin", "javaw.exe"))
-                    .Where(File.Exists));
-        }
-
-        var javaHome = JavaEnvironmentPaths.NormalizeDirectory(Environment.GetEnvironmentVariable("JAVA_HOME"));
-        if (!string.IsNullOrEmpty(javaHome))
-        {
-            var p = Path.Combine(javaHome, "bin", "javaw.exe");
-            if (File.Exists(p)) orderedCandidates.Add(p);
-        }
-
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\JavaSoft\Java Runtime Environment")
-                             ?? Registry.LocalMachine.OpenSubKey(@"SOFTWARE\JavaSoft\JDK");
-            var version = key?.GetValue("CurrentVersion") as string;
-            if (version != null)
+        var paths = JavaRuntimeDiscovery.Candidates(RuntimeDir, registeredJavaPaths ?? Array.Empty<string>(), ct).ToArray();
+        var results = new JavaCandidate[paths.Length];
+        await Parallel.ForEachAsync(Enumerable.Range(0, paths.Length),
+            new ParallelOptions { MaxDegreeOfParallelism = 3, CancellationToken = ct },
+            async (index, token) =>
             {
-                using var verKey = key!.OpenSubKey(version);
-                var home = verKey?.GetValue("JavaHome") as string;
-                if (home != null)
-                {
-                    var p = Path.Combine(home, "bin", "javaw.exe");
-                    if (File.Exists(p)) orderedCandidates.Add(p);
-                }
-            }
-
-            // 常见安装场景里注册表下会有多个版本子键(不止 CurrentVersion 指向的那个)，
-            // 例如同时装了 Java 8 和 Java 21——把每个子键都探测一遍，而不是只看 CurrentVersion。
-            using var jreRoot = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\JavaSoft\Java Runtime Environment");
-            using var jdkRoot = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\JavaSoft\JDK");
-            foreach (var root in new[] { jreRoot, jdkRoot })
-            {
-                if (root == null) continue;
-                foreach (var subName in root.GetSubKeyNames())
-                {
-                    using var sub = root.OpenSubKey(subName);
-                    var home = sub?.GetValue("JavaHome") as string;
-                    if (home == null) continue;
-                    var p = Path.Combine(home, "bin", "javaw.exe");
-                    if (File.Exists(p)) orderedCandidates.Add(p);
-                }
-            }
-        }
-        catch { /* 忽略注册表访问异常 */ }
-
-        // Eclipse Adoptium 系统安装模式常见的固定路径，注册表键名跟版本走(不一定叫上面那两个)，
-        // 直接兜底扫一下该目录本身，避免用户用"系统安装"方式装的 Java 探测不到。
-        try
-        {
-            const string adoptiumRoot = @"C:\Program Files\Eclipse Adoptium";
-            if (Directory.Exists(adoptiumRoot))
-            {
-                orderedCandidates.AddRange(
-                    Directory.GetDirectories(adoptiumRoot)
-                        .Select(dir => Path.Combine(dir, "bin", "javaw.exe"))
-                        .Where(File.Exists));
-            }
-        }
-        catch { /* 忽略访问异常 */ }
-
-        // 官方启动器 / HMCL / PCL 等主流第三方启动器下载的便携版 Java 大多放在用户 AppData 目录下
-        // （例如官方启动器的 %AppData%\.minecraft\runtime\，HMCL 的 %AppData%\.hmcl\java\ 等），
-        // 之前完全没有扫描过这些位置，导致"明明用其他启动器下载过 Java，这边却探测不到"。
-        // 这里补上对几个常见启动器 AppData 目录的扫描，只扫固定的几层子目录，不做递归全盘扫描
-        // （那是 ScanWholeDiskForJavaAsync 的职责），保持该方法本身"几秒内完成"的定位。
-        try
-        {
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            if (!string.IsNullOrEmpty(appData))
-            {
-                var appDataJavaRoots = new[]
-                {
-                    Path.Combine(appData, ".minecraft", "runtime"),   // 官方启动器
-                    Path.Combine(appData, ".hmcl", "java"),           // HMCL
-                    Path.Combine(appData, "PCL", "Java"),             // PCL / PCL2
-                    Path.Combine(appData, "PCL2", "Java"),
-                };
-                foreach (var root in appDataJavaRoots)
-                {
-                    if (!Directory.Exists(root)) continue;
-                    // 这些目录下 Java 安装通常再嵌套 1~2 层(如 runtime/java-runtime-gamma/windows-x64/xxx/bin)，
-                    // 用 AllDirectories 递归查找 javaw.exe，但只在该已知的固定根目录下递归，
-                    // 范围很小，不会像全盘扫描那样耗时。
-                    try
-                    {
-                        orderedCandidates.AddRange(
-                            Directory.GetFiles(root, "javaw.exe", SearchOption.AllDirectories));
-                    }
-                    catch { /* 单个根目录访问失败不影响其余根目录 */ }
-                }
-            }
-        }
-        catch { /* 忽略 AppData 路径解析异常 */ }
-
-        // 其他常见第三方 JDK 发行版：Azul Zulu、Amazon Corretto、BellSoft Liberica、
-        // Microsoft Build of OpenJDK、Oracle JDK。这些发行版大多不走上面
-        // SOFTWARE\JavaSoft\... 这条标准注册表路径，而是各自用自己的键名/固定安装目录，
-        // 之前只探测标准路径时会完全漏掉这些——如果用户反馈"明明装了 Java 但探测不到"，
-        // 大概率就是装的这几种发行版之一。这里同时兜底"固定安装目录扫一遍" +
-        // "各自的注册表键（如果有）"两种方式，尽量覆盖默认安装选项。
-        var thirdPartyInstallRoots = new[]
-        {
-            @"C:\Program Files\Zulu",                 // Azul Zulu 默认安装目录
-            @"C:\Program Files\Amazon Corretto",       // Amazon Corretto
-            @"C:\Program Files\BellSoft\LibericaJDK",  // BellSoft Liberica
-            @"C:\Program Files\Microsoft\jdk",         // Microsoft Build of OpenJDK (msi 默认)
-            @"C:\Program Files\Java",                  // Oracle JDK 传统默认目录
-        };
-        foreach (var root in thirdPartyInstallRoots)
-        {
-            try
-            {
-                if (!Directory.Exists(root)) continue;
-                orderedCandidates.AddRange(
-                    Directory.GetDirectories(root)
-                        .Select(dir => Path.Combine(dir, "bin", "javaw.exe"))
-                        .Where(File.Exists));
-            }
-            catch { /* 忽略单个目录的访问异常，不影响其余候选的探测 */ }
-        }
-
-        // 部分发行版自己的注册表根键（不是每个都有，逐个 try 互不影响）：
-        // - Zulu 通常写在 SOFTWARE\Azul Systems\Zulu 下，子键名形如 "zulu-21"
-        // - Corretto 有的版本会额外写一份 SOFTWARE\Amazon Corretto
-        // - Oracle 新版 JDK 装到 SOFTWARE\JavaSoft\JDK 已经在上面覆盖了，这里再补一个
-        //   老版本可能用到的 SOFTWARE\JavaSoft\Java Development Kit
-        var extraRegistryRoots = new[]
-        {
-            @"SOFTWARE\Azul Systems\Zulu",
-            @"SOFTWARE\Amazon Corretto",
-            @"SOFTWARE\JavaSoft\Java Development Kit",
-        };
-        foreach (var regRoot in extraRegistryRoots)
-        {
-            try
-            {
-                using var root = Registry.LocalMachine.OpenSubKey(regRoot);
-                if (root == null) continue;
-                foreach (var subName in root.GetSubKeyNames())
-                {
-                    using var sub = root.OpenSubKey(subName);
-                    // 不同发行版该字段名不完全一致，两个都试一下，取到第一个非空的。
-                    var home = sub?.GetValue("JavaHome") as string ?? sub?.GetValue("InstallDir") as string;
-                    if (home == null) continue;
-                    var p = Path.Combine(home, "bin", "javaw.exe");
-                    if (File.Exists(p)) orderedCandidates.Add(p);
-                }
-            }
-            catch { /* 忽略访问异常，某个发行版没装/没有该注册表键是正常情况 */ }
-        }
-
-        orderedCandidates.AddRange(JavaEnvironmentPaths.FindExecutables(JavaEnvironmentPaths.ReadSearchPath()));
-
-        orderedCandidates = orderedCandidates.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-
-        var results = new List<JavaCandidate>();
-        foreach (var path in orderedCandidates)
-        {
-            ct.ThrowIfCancellationRequested();
-            var version = await TryGetJavaVersionAsync(path, ct);
-            results.Add(new JavaCandidate(path, version));
-        }
-        return results;
+                var version = await JavaProcessProbe.ReadVersionAsync(paths[index], token).ConfigureAwait(false);
+                results[index] = new JavaCandidate(paths[index], version);
+            }).ConfigureAwait(false);
+        return results.ToList();
     }
 
-    public async Task<List<JavaCandidate>> ScanCommonJavaLocationsAsync(CancellationToken ct = default)
+    public async Task<List<JavaCandidate>> ScanCommonJavaLocationsAsync(CancellationToken ct = default, IReadOnlySet<string>? alreadyScanned = null)
     {
         const int maxDirDepth = 4;   // 找"疑似 JDK 文件夹"最多下钻层数
         const int maxJavawDepth = 6; // 命中疑似目录后，找 javaw.exe 最多再下钻层数
@@ -431,7 +158,8 @@ public class JavaService
         foreach (var path in javawPaths)
         {
             ct.ThrowIfCancellationRequested();
-            var version = await TryGetJavaVersionAsync(path, ct);
+            if (alreadyScanned?.Contains(JavaEnvironmentPaths.RuntimeKey(path)) == true) continue;
+            var version = await JavaProcessProbe.ReadVersionAsync(path, ct);
             results.Add(new JavaCandidate(path, version));
         }
         return results;
@@ -495,10 +223,8 @@ public class JavaService
             ct.ThrowIfCancellationRequested();
             var (dir, depth) = queue.Dequeue();
 
-            string[] files;
-            try { files = Directory.GetFiles(dir, "javaw.exe"); }
-            catch { continue; }
-            foreach (var f in files) yield return f;
+            var executable = JavaEnvironmentPaths.FindInDirectory(dir);
+            if (executable != null) yield return executable;
 
             if (depth >= maxDepth) continue;
 
@@ -539,7 +265,7 @@ public class JavaService
             {
                 // EnumerateFiles 用 AllDirectories 会遍历整个盘符；用 try/catch 逐个跳过没权限访问的目录
                 // (系统保护目录、其他用户的 AppData 等)，避免因为一个目录报错就中断整个扫描。
-                found = SafeEnumerateFiles(root, "javaw.exe", ct);
+                found = SafeEnumerateJava(root, ct);
             }
             catch
             {
@@ -551,7 +277,7 @@ public class JavaService
                 ct.ThrowIfCancellationRequested();
                 if (!seenPaths.Add(path)) continue;
 
-                var version = await TryGetJavaVersionAsync(path, ct);
+                var version = await JavaProcessProbe.ReadVersionAsync(path, ct);
                 results.Add(new JavaCandidate(path, version));
                 progress?.Report($"找到: {path}" + (version != null ? $" (Java {version})" : ""));
             }
@@ -561,8 +287,9 @@ public class JavaService
     }
 
     /// <summary>安全地递归枚举文件：逐目录下钻，遇到无权限/被占用等异常的子目录直接跳过而不是整体失败。</summary>
-    private static IEnumerable<string> SafeEnumerateFiles(string root, string pattern, CancellationToken ct)
+    private static IEnumerable<string> SafeEnumerateJava(string root, CancellationToken ct)
     {
+        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
         var pending = new Stack<string>();
         pending.Push(root);
         while (pending.Count > 0)
@@ -570,13 +297,11 @@ public class JavaService
             ct.ThrowIfCancellationRequested();
             var dir = pending.Pop();
 
-            string[] files;
-            try { files = Directory.GetFiles(dir, pattern); }
-            catch { continue; }
-            foreach (var f in files) yield return f;
+            var executable = JavaEnvironmentPaths.FindInDirectory(dir);
+            if (executable != null) yield return executable;
 
             string[] subDirs;
-            try { subDirs = Directory.GetDirectories(dir); }
+            try { subDirs = Directory.GetDirectories(dir, "*", options); }
             catch { continue; }
             foreach (var sub in subDirs)
             {
@@ -588,20 +313,6 @@ public class JavaService
                 pending.Push(sub);
             }
         }
-    }
-
-    /// <summary>调用 "javaw -version" 反查候选路径的 Java 版本号，用于展示给用户参考，失败时返回 null（不影响它仍被列为候选）。</summary>
-    private static async Task<string?> TryGetJavaVersionAsync(string javawPath, CancellationToken ct)
-    {
-        try
-        {
-            var javaExe = ResolveProbeExecutable(javawPath);
-            if (!File.Exists(javaExe)) return null;
-            var output = await JavaProcessProbe.ReadVersionOutputAsync(javaExe, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
-            return JavaVersionOutputPolicy.ParseVersion(output);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch { return null; }
     }
 
     /// <summary>
@@ -619,9 +330,10 @@ public class JavaService
     public async Task<string> DownloadJavaAsync(JavaDownloadRequest request, IProgress<ProgressInfo>? progress,
         CancellationToken ct = default)
     {
-        if (request.MajorVersion is < 8 or > 26)
-            throw new ArgumentOutOfRangeException(nameof(request), "Java 版本号需在 8~26 之间。");
+        if (request.MajorVersion is < 8 or > 999)
+            throw new ArgumentOutOfRangeException(nameof(request), "Java 主版本号无效。");
 
+        _ = JavaPackagePolicy.ImageType(request.PackageKind); // reject invalid persisted enum values before fallback
         var arch = request.Arch == "x86" ? "x86" : "x64";
         Directory.CreateDirectory(RuntimeDir);
         progress?.Report(new ProgressInfo("获取 Java 列表", 0, 1, $"查询 Java {request.MajorVersion} ({arch})"));
@@ -629,13 +341,13 @@ public class JavaService
         JavaDownloadSource source;
         try
         {
-            source = await ResolveAdoptiumDownloadAsync(request.MajorVersion, arch, request.InstallMode, ct);
+            source = await ResolveAdoptiumDownloadAsync(request.MajorVersion, arch, request.InstallMode, request.PackageKind, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception primaryEx)
         {
-            if (request.InstallMode == JavaInstallMode.System)
-                throw new InvalidOperationException("无法获取可验证的 Java 系统安装包。请稍后重试或改用便携版。", primaryEx);
+            if (request.InstallMode == JavaInstallMode.System || request.PackageKind == JavaPackageKind.Jdk)
+                throw new InvalidOperationException("无法获取所选类型的可验证 Java 安装包。请稍后重试或从 Adoptium 官网手动下载；不会把 JDK 静默替换为 JRE。", primaryEx);
             try
             {
                 source = await ResolveBmclapiDownloadAsync(request.MajorVersion, arch, ct);
@@ -654,12 +366,17 @@ public class JavaService
         }
 
         if (request.InstallMode == JavaInstallMode.System)
-            return await DownloadAndRunSystemInstallerAsync(source, request.MajorVersion, arch, progress, ct);
+            return await DownloadAndRunSystemInstallerAsync(source, request.MajorVersion, arch, request.PackageKind, progress, ct);
 
-        return await DownloadAndExtractPortableAsync(source, progress, ct);
+        return await DownloadAndExtractPortableAsync(source, request.PackageKind, progress, ct);
     }
 
-    private async Task<string> DownloadAndExtractPortableAsync(JavaDownloadSource source,
+    internal Task<string> InstallCatalogAssetAsync(JavaCatalogAsset asset, IProgress<ProgressInfo>? progress, CancellationToken ct)
+        => asset.InstallMode == JavaInstallMode.System
+            ? DownloadAndRunSystemInstallerAsync(asset.Source, asset.Major, asset.Arch, asset.Kind, progress, ct)
+            : DownloadAndExtractPortableAsync(asset.Source, asset.Kind, progress, ct);
+
+    private async Task<string> DownloadAndExtractPortableAsync(JavaDownloadSource source, JavaPackageKind packageKind,
         IProgress<ProgressInfo>? progress, CancellationToken ct)
     {
         var zipPath = Path.Combine(RuntimeDir, source.FileName);
@@ -698,15 +415,18 @@ public class JavaService
                     }
                 }
                 ct.ThrowIfCancellationRequested();
-                var found = Directory.EnumerateFiles(staging, "javaw.exe", SearchOption.AllDirectories)
+                var found = Directory.EnumerateFiles(staging, "java.exe", SearchOption.AllDirectories)
                     .FirstOrDefault(path =>
                     {
                         ct.ThrowIfCancellationRequested();
-                        return string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "bin", StringComparison.OrdinalIgnoreCase)
-                            && File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "java.exe"));
+                        // JDK 8 also contains an inner jre/bin: choose the compiler-bearing
+                        // outer JDK regardless of recursive directory enumeration order.
+                        return JavaPackagePolicy.IsRuntimeCandidate(path, packageKind, File.Exists);
                     });
                 if (found == null)
-                    throw new InvalidOperationException("Java 解压后未找到完整的 bin/javaw.exe 和 java.exe，请手动配置 Java 路径。");
+                    throw new InvalidOperationException("Java 压缩包缺少所选运行环境需要的程序，请检查下载内容。");
+                if (packageKind == JavaPackageKind.Jdk && !File.Exists(Path.Combine(Path.GetDirectoryName(found)!, "javac.exe")))
+                    throw new InvalidOperationException("所选 JDK 包缺少 javac.exe，已停止登记，未替换已有 Java。");
                 var runtimeRoot = Path.GetDirectoryName(Path.GetDirectoryName(found)!)!;
                 var extractDir = Path.Combine(RuntimeDir, Path.GetFileNameWithoutExtension(source.FileName));
                 // Never replace or recursively delete an existing runtime. Directory.Move
@@ -720,7 +440,8 @@ public class JavaService
                     catch (IOException) when (Directory.Exists(extractDir) || File.Exists(extractDir)) { }
                 }
                 ct.ThrowIfCancellationRequested();
-                var committedJava = Path.Combine(extractDir, "bin", "javaw.exe");
+                var committedJava = JavaEnvironmentPaths.FindInDirectory(Path.Combine(extractDir, "bin"))
+                    ?? throw new FileNotFoundException("安装的 Java 程序已被移动。", extractDir);
                 try { File.Delete(zipPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                 ct.ThrowIfCancellationRequested();
                 progress?.Report(new ProgressInfo(Loc.T("Str_Cs_Java_Installation_Complete", "Java 安装完成"), 1, 1, committedJava));
@@ -737,10 +458,10 @@ public class JavaService
     }
 
     /// <summary>
-    /// 系统安装模式：下载 Adoptium 提供的 .msi 安装包并静默安装到系统目录（Program Files）。
-    /// 注意：需要用户在弹出的 UAC 提示中确认管理员权限；MSI 安装完成后从注册表探测安装路径。
+    /// 系统安装模式：下载 Adoptium 提供的 .msi 安装包并打开官方安装向导。
+    /// 注意：安装位置、组件和 UAC 权限由用户在向导中确认；MSI 安装完成后从注册表探测安装路径。
     /// </summary>
-    private async Task<string> DownloadAndRunSystemInstallerAsync(JavaDownloadSource source, int requestedMajor, string requestedArch,
+    private async Task<string> DownloadAndRunSystemInstallerAsync(JavaDownloadSource source, int requestedMajor, string requestedArch, JavaPackageKind packageKind,
         IProgress<ProgressInfo>? progress, CancellationToken ct)
     {
         // 使用官方 installer 清单的 MSI 链接及独立校验值，不从 ZIP 地址推测安装程序。
@@ -750,12 +471,17 @@ public class JavaService
 
         progress?.Report(new ProgressInfo("安装 Java 到系统目录", 0, 1, "正在运行安装程序（可能需要管理员确认）..."));
 
-        var psi = new System.Diagnostics.ProcessStartInfo("msiexec.exe")
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        if (!Path.IsPathFullyQualified(system)) throw new PlatformNotSupportedException(Loc.T("Str_Java_WindowsInstallerRequired", "Java 系统安装需要 Windows Installer。"));
+        var psi = new System.Diagnostics.ProcessStartInfo(Path.Combine(system, "msiexec.exe"))
         {
-            Arguments = $"/i \"{msiPath}\" /qb ADDLOCAL=FeatureMain,FeatureEnvironment,FeatureJarFileRunWith,FeatureJavaHome",
-            UseShellExecute = true,
-            Verb = "runas" // 触发 UAC 提权
+            // Let Windows Installer request elevation only if the selected MSI
+            // requires a machine-wide installation; the launcher does not elevate.
+            UseShellExecute = false,
+            WorkingDirectory = system
         };
+        psi.ArgumentList.Add("/i");
+        psi.ArgumentList.Add(Path.GetFullPath(msiPath));
 
         try
         {
@@ -788,7 +514,7 @@ public class JavaService
         // An existing portable Java must not hide the newly installed runtime.
         // Probe all known locations and require the version AND PE architecture requested.
         var detected = await QuickDetectJavaAsync(ct);
-        var found = JavaEnvironmentPaths.SelectRuntime(detected.Select(candidate =>
+        var found = JavaEnvironmentPaths.SelectRuntime(detected.Where(candidate => packageKind != JavaPackageKind.Jdk || File.Exists(Path.Combine(Path.GetDirectoryName(candidate.JavawPath)!, "javac.exe"))).Select(candidate =>
             (candidate.JavawPath, JavaVersionOutputPolicy.ParseMajorValue(candidate.Version), JavaExecutableArchitecture.TryReadArchitecture(candidate.JavawPath))),
             requestedMajor, requestedArch == "x86" ? "x86" : "amd64");
         if (found == null)
@@ -802,24 +528,30 @@ public class JavaService
         IProgress<ProgressInfo>? progress, CancellationToken ct)
     {
         progress?.Report(new ProgressInfo(Loc.T("Str_Cs_Downloading_The_Java_Runtime", "下载 Java 运行时"), 0, 0, source.FileName));
-        await DownloadEndpoints.DownloadFileWithFallbackAsync(_http, source.DownloadUrl, DownloadEndpoints.PreferMirror,
-            destPath, "下载 Java 运行时失败", progress, ct, expectedSize: source.Size, expectedSha256: source.Sha256);
+        if (source.Size is > 0 && source.Sha256 is { Length: 64 })
+        {
+            var config = ConfigService.Active?.Config;
+            await JavaResumableDownloader.DownloadAsync(_http, source, destPath,
+                config?.EnableMultiThreadDownload != false ? config?.MaxDownloadThreads ?? 4 : 1, progress, ct);
+        }
+        else
+            await DownloadEndpoints.DownloadFileWithFallbackAsync(_http, source.DownloadUrl, DownloadEndpoints.PreferMirror,
+                destPath, "下载 Java 运行时失败", progress, ct, expectedSize: source.Size, expectedSha256: source.Sha256);
     }
 
     /// <summary>
     /// Adoptium(Eclipse Temurin) 官方 API：
-    /// GET https://api.adoptium.net/v3/assets/latest/{majorVersion}/hotspot?os=windows&image_type=jre&architecture={x64|x86}&vendor=eclipse
+    /// GET https://api.adoptium.net/v3/assets/latest/{majorVersion}/hotspot?os=windows&image_type={jdk|jre}&architecture={x64|x86}&vendor=eclipse
     /// 返回数组，取第一个的 binary.package.link 作为下载地址（zip 格式）。
     /// </summary>
-    private async Task<JavaDownloadSource> ResolveAdoptiumDownloadAsync(int majorVersion, string arch, JavaInstallMode installMode, CancellationToken ct)
+    private async Task<JavaDownloadSource> ResolveAdoptiumDownloadAsync(int majorVersion, string arch, JavaInstallMode installMode, JavaPackageKind packageKind, CancellationToken ct)
     {
-        var url = $"https://api.adoptium.net/v3/assets/latest/{majorVersion}/hotspot" +
-                   $"?os=windows&image_type=jre&architecture={arch}&vendor=eclipse";
+        var url = JavaPackagePolicy.AdoptiumAssetsUrl(majorVersion, arch, packageKind);
         var json = await _http.GetStringAsync(url, ct);
         using var doc = JsonDocument.Parse(json);
         var first = doc.RootElement.EnumerateArray().FirstOrDefault();
         if (first.ValueKind != JsonValueKind.Object)
-            throw new InvalidOperationException($"Adoptium 未返回可用的 JDK {majorVersion} ({arch}) 版本信息");
+            throw new InvalidOperationException($"Adoptium 未返回可用的 {JavaPackagePolicy.ImageType(packageKind).ToUpperInvariant()} {majorVersion} ({arch}) 版本信息");
 
         return JavaDownloadSource.FromAdoptiumBinary(first.GetProperty("binary"), installMode == JavaInstallMode.System);
     }
@@ -837,11 +569,11 @@ public class JavaService
         foreach (var item in doc.RootElement.EnumerateArray())
         {
             var v = item.TryGetProperty("version", out var vv) ? vv.GetString() ?? "" : "";
-            if (v.StartsWith(majorVersion.ToString()))
+            if (JavaVersionOutputPolicy.ParseMajorValue(v) == majorVersion)
             {
                 var component = item.TryGetProperty("component", out var c) ? c.GetString() : "jre";
                 var downloadUrl = $"https://bmclapi2.bangbang93.com/java/download/windows/x64/{component}/{v}";
-                return new JavaDownloadSource(downloadUrl, $"jdk-{v}-bmclapi.zip");
+                return new JavaDownloadSource(downloadUrl, $"jre-{v}-bmclapi.zip");
             }
         }
         throw new InvalidOperationException($"BMCLAPI 未返回 Java {majorVersion} 的可用版本");

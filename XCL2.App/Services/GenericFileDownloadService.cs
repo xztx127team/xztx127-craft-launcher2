@@ -23,7 +23,6 @@ public class GenericFileDownloadService : IDisposable
     {
         var url = urls.FirstOrDefault() ?? "";
         if (string.IsNullOrWhiteSpace(url)) throw new ArgumentException("下载地址不能为空。", nameof(url));
-        Directory.CreateDirectory(saveDir);
 
         if (string.IsNullOrWhiteSpace(fileName))
         {
@@ -40,8 +39,17 @@ public class GenericFileDownloadService : IDisposable
                 fileName = $"download_{DateTime.Now:yyyyMMdd_HHmmss}";
         }
 
-        if (fileName != Path.GetFileName(fileName) || fileName.IndexOfAny(new[] { '/', '\\', ':' }) >= 0)
-            throw new ArgumentException("文件名不能包含目录或驱动器路径。", nameof(fileName));
+        // Share the archive/path policy: reject traversal, alternate streams,
+        // reserved Windows devices and trailing dots/spaces before creating folders.
+        try
+        {
+            if (ArchiveImportSafety.ValidateRelative(fileName).Length != 1)
+                throw new InvalidDataException("不能包含目录。");
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new ArgumentException("请使用有效的文件名，不能包含目录、保留设备名、尾随空格或特殊路径字符。", nameof(fileName), ex);
+        }
         var destPath = Path.Combine(saveDir, fileName);
         return await DownloadEndpoints.DownloadFilesWithFallbackAsync(_http, urls, DownloadEndpoints.PreferMirror,
             destPath, "下载失败：请检查网络及链接的直接下载权限", progress, ct, userAgent: userAgent, expectedSha256: expectedSha256, validateFile: validateFile);

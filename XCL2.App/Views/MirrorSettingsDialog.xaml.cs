@@ -28,7 +28,7 @@ public partial class MirrorSettingsDialog : OverlayDialogControl
 
     private void Add_Click(object sender, RoutedEventArgs e)
     {
-        if (_rules.Count >= 32) { ValidationText.Text = "最多添加 32 条镜像映射。"; return; }
+        if (_rules.Count >= 32) { ValidationText.Text = XCL2.App.Services.Loc.T("Str_Legacy_928b7a0058d12348", "最多添加 32 条镜像映射。"); return; }
         var rule = new DownloadMirrorRule { Name = "自定义镜像", Enabled = true };
         _rules.Add(rule);
         RulesGrid.SelectedItem = rule;
@@ -43,7 +43,7 @@ public partial class MirrorSettingsDialog : OverlayDialogControl
     private void ResetHealth_Click(object sender, RoutedEventArgs e)
     {
         DownloadEndpoints.ResetHealth();
-        ValidationText.Text = "健康记录已重置，下次下载将重新按偏好尝试。";
+        ValidationText.Text = XCL2.App.Services.Loc.T("Str_Legacy_20b4e99949f018b9", "健康记录已重置，下次下载将重新按偏好尝试。");
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CloseWith(false);

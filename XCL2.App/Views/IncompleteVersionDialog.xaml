@@ -4,11 +4,15 @@
         xmlns:local="clr-namespace:XCL2.App.Views"
         Width="520">
     
+    <local:OverlayDialogControl.Resources>
+        <DataTemplate x:Key="WrappedIntegrityAction"><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+    </local:OverlayDialogControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="20">
-        <TextBlock x:Name="TitleText" Text="该版本的文件不完整" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10"/>
+        <TextBlock x:Name="TitleText" Text="{DynamicResource Str_Legacy_2cfbc853cd4925c4}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,10"/>
         <TextBlock x:Name="SubtitleText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                    TextWrapping="Wrap" Margin="0,0,0,10"
-                   Text="很可能是之前下载到一半、你点了取消或关闭了启动器窗口导致的。在文件补全之前直接启动，可能会出现材质缺失、声音无法播放、世界生成异常等各种奇怪的问题。"/>
+                   Text="{DynamicResource Str_Legacy_f8f671ebacd7e88c}"/>
 
         <Border Background="{DynamicResource SideBrush}" CornerRadius="4" Padding="10" MaxHeight="160" Margin="0,0,0,16">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -16,20 +20,25 @@
             </ScrollViewer>
         </Border>
 
-        <Button x:Name="RepairBtn" Content="继续启动并补全文件" HorizontalAlignment="Stretch" Padding="14,10"
+        <Button ContentTemplate="{StaticResource WrappedIntegrityAction}" x:Name="RepairBtn" Content="{DynamicResource Str_Legacy_849625f449347e13}" HorizontalAlignment="Stretch" Padding="14,10"
                 Margin="0,0,0,8" HorizontalContentAlignment="Left" Click="Repair_Click"/>
-        <Button x:Name="RemoveFromListBtn" Content="删除此版本在列表中的显示" HorizontalAlignment="Stretch" Padding="14,10"
+        <Button ContentTemplate="{StaticResource WrappedIntegrityAction}" x:Name="ContinueExistingBtn" Content="{DynamicResource Str_Legacy_5a4a2ebba5f82b79}" HorizontalAlignment="Stretch"
+                Style="{DynamicResource SecondaryButton}"
+                Padding="14,10" Margin="0,0,0,10" HorizontalContentAlignment="Left"
+                Click="ContinueExisting_Click"/>
+        <Button x:Name="CancelBtn" Content="{DynamicResource Str_Launch_Cancel}" HorizontalAlignment="Stretch"
+                Padding="14,10" Margin="0,0,0,12" HorizontalContentAlignment="Left" Click="Cancel_Click"/>
+
+        <Expander Header="{DynamicResource Str_Legacy_249d811e5aed89d0}" Margin="0,0,0,4">
+        <StackPanel Margin="0,10,0,0">
+        <Button ContentTemplate="{StaticResource WrappedIntegrityAction}" Content="{DynamicResource Str_Legacy_6508f56a737ef677}" HorizontalAlignment="Stretch" Padding="14,10"
+                Margin="0,0,0,8" HorizontalContentAlignment="Left" Click="SearchPaths_Click"/>
+        <Button ContentTemplate="{StaticResource WrappedIntegrityAction}" x:Name="RemoveFromListBtn" Content="{DynamicResource Str_Legacy_6a2b70b6fbc961b3}" HorizontalAlignment="Stretch" Padding="14,10"
                 Margin="0,0,0,8" HorizontalContentAlignment="Left" Click="RemoveFromList_Click"/>
-        <Button x:Name="DeleteFilesBtn" Content="删除本地文件以及显示" HorizontalAlignment="Stretch" Padding="14,10"
-                Margin="0,0,0,16" HorizontalContentAlignment="Left" Click="DeleteFiles_Click"/>
-
-        <Separator Margin="0,0,0,12"/>
-
-        <Button x:Name="ForceLaunchBtn" Content="强行启动（不补全，可能各种 bug）" HorizontalAlignment="Stretch"
-                Padding="14,10" Margin="0,0,0,10" HorizontalContentAlignment="Center"
-                Background="{DynamicResource DangerBrush}" Foreground="White" Click="ForceLaunch_Click"/>
-
-        <Button x:Name="CancelBtn" Content="{DynamicResource Str_Common_Cancel}" HorizontalAlignment="Right"
-                Width="90" Click="Cancel_Click"/>
+        <Button ContentTemplate="{StaticResource WrappedIntegrityAction}" x:Name="DeleteFilesBtn" Content="{DynamicResource Str_Legacy_54199b56adf4cbed}" HorizontalAlignment="Stretch" Padding="14,10"
+                Margin="0,0,0,4" HorizontalContentAlignment="Left" Click="DeleteFiles_Click"/>
+        </StackPanel>
+        </Expander>
     </StackPanel>
+    </ScrollViewer>
 </local:OverlayDialogControl>

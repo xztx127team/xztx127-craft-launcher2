@@ -1,4 +1,5 @@
 using System.IO;
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -27,6 +28,9 @@ public class DownloadService : IDisposable
     private readonly bool _ownsHttp;
     private readonly DownloadSource _source;
     private readonly int _maxConnections;
+    // Missing-file repair is structural; downloads themselves still receive full
+    // publisher-digest/transfer validation before atomic publication.
+    internal bool ReuseExistingFiles { get; set; }
 
     /// <summary>并发下载信号量：控制"同时进行的单文件下载数"，供 libraries/assets 这类批量小文件
     /// 场景使用；<see cref="InstallVersionAsync"/> 里单个 client jar 之类的一次性大文件不受影响
@@ -109,6 +113,20 @@ public class DownloadService : IDisposable
         return new DownloadService(cfg.Source, threads, cfg.DownloadSpeedLimitKBps, cfg.SmartBandwidthThrottle, useSharedUserLimit: true);
     }
 
+    public static DownloadService CreateForRepair(Models.AppConfig cfg)
+    {
+        var service = CreateFromConfig(cfg);
+        service.ReuseExistingFiles = true;
+        return service;
+    }
+
+    public async Task<VersionDetail> GetVersionDetailAsync(VersionManifestEntry entry, CancellationToken ct = default)
+    {
+        var json = await DownloadEndpoints.GetStringWithFallbackAsync(_http, entry.Url, _source != DownloadSource.Official,
+            $"无法获取版本 {entry.Id} 的启动资料。", ct, document => ValidateVersionMetadata(document, entry), entry.Sha1);
+        return JsonSerializer.Deserialize<VersionDetail>(json)!;
+    }
+
     /// <summary>一键启动优先镜像，并依据用户的并发上限自适应选择分片；保留官方回退和限速。</summary>
     public static DownloadService CreateAccelerated(Models.AppConfig cfg)
     {
@@ -126,10 +144,44 @@ public class DownloadService : IDisposable
             Versions = custom.Versions.Select(v => new VersionManifestEntry { Id = v.Id, Type = v.Type, Url = v.Url, ReleaseTime = v.ReleaseTime }).ToList()
         };
 
+        return await GetOfficialVersionManifestAsync(ct);
+    }
+
+    internal async Task<VersionManifestRoot> GetOfficialVersionManifestAsync(CancellationToken ct = default)
+    {
         var json = await DownloadEndpoints.GetStringWithFallbackAsync(
             _http, OfficialManifestUrl, _source != DownloadSource.Official,
-            "无法获取 Minecraft 版本清单，请检查网络连接或稍后重试。", ct);
+            "无法获取 Minecraft 版本清单，请检查网络连接或稍后重试。", ct, ValidateVersionManifest);
         return JsonSerializer.Deserialize<VersionManifestRoot>(json) ?? new VersionManifestRoot();
+    }
+
+    private static void ValidateVersionManifest(JsonElement document)
+    {
+        var manifest = JsonSerializer.Deserialize<VersionManifestRoot>(document.GetRawText());
+        if (manifest?.Versions == null || manifest.Versions.Count == 0 || manifest.Versions.Any(entry =>
+            entry == null || string.IsNullOrWhiteSpace(entry.Id) || !IsDownloadUrl(entry.Url)))
+            throw new InvalidDataException("下载源返回的 Minecraft 版本清单不完整。");
+    }
+
+    private static bool IsDownloadUrl(string? value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+        uri.Scheme is "https" or "http";
+
+    private static void ValidateVersionMetadata(JsonElement document, VersionManifestEntry entry)
+    {
+        var detail = JsonSerializer.Deserialize<VersionDetail>(document.GetRawText());
+        var official = Uri.TryCreate(entry.Url, UriKind.Absolute, out var origin) &&
+            (origin.Host.Equals("launchermeta.mojang.com", StringComparison.OrdinalIgnoreCase) ||
+             origin.Host.Equals("piston-meta.mojang.com", StringComparison.OrdinalIgnoreCase));
+        if (detail == null || string.IsNullOrWhiteSpace(detail.Id) || detail.Libraries == null || official && detail.Id != entry.Id)
+            throw new InvalidDataException("下载源返回的版本信息不完整或版本不匹配。");
+        // Custom providers may intentionally supply inherited profiles/instance aliases;
+        // their main class and client come from the parent rather than these own fields.
+        if (!official && !string.IsNullOrWhiteSpace(detail.InheritsFrom)) return;
+        // Official vanilla profiles require an entry point and client, including alpha/beta.
+        // Do not require modern arguments, Java or asset-index fields.
+        if (string.IsNullOrWhiteSpace(detail.MainClass) || detail.Downloads == null ||
+            !detail.Downloads.TryGetValue("client", out var client) || client == null || !IsDownloadUrl(client.Url))
+            throw new InvalidDataException("下载源返回的版本信息不完整或版本不匹配。");
     }
 
     /// <summary>下载并安装一个原版版本到 .minecraft/versions/{id}/。 progress 用于回报 UI。</summary>
@@ -149,7 +201,8 @@ public class DownloadService : IDisposable
         progress?.Report(new ProgressInfo("下载版本信息", 0, 1, entry.Id));
         var versionJsonText = await DownloadEndpoints.GetStringWithFallbackAsync(
             _http, entry.Url, _source != DownloadSource.Official,
-            $"无法获取版本 {entry.Id} 的版本信息，请检查网络连接或稍后重试。", ct);
+            $"无法获取版本 {entry.Id} 的版本信息，请检查网络连接或稍后重试。", ct,
+            document => ValidateVersionMetadata(document, entry), entry.Sha1);
         var versionJsonPath = ResourceDownloadPath.ResolveChild(versionDir, $"{entry.Id}.json");
         await DownloadTargetLock.WriteTextAsync(versionJsonPath, versionJsonText, ct);
 
@@ -199,7 +252,7 @@ public class DownloadService : IDisposable
         // progress?.Report 本身只是把一个不可变 record 扔进 IProgress（WPF 场景下底层通常是
         // Dispatcher.Invoke 编组回 UI 线程），多线程并发调用是安全的，不需要额外加锁。
         // _concurrencyGate 的初始并发数就是"单线程下载"和"多线程下载"两种模式的唯一区别——
-        // 关闭多线程下载时 maxConcurrency=1，这里的 Task.WhenAll 实际上会退化成完全顺序执行，
+        // 关闭多线程下载时 maxConcurrency=1，有界工作队列中的文件会顺序进入下载阶段，
         // 不需要为"是否启用多线程"另外写一份分支逻辑。
         int libDone = 0;
         await RunDownloadBatchAsync(applicable, async (lib, downloadToken) =>
@@ -219,9 +272,11 @@ public class DownloadService : IDisposable
                     // "Module ... log4j not found" 的根因之一：库文件下载阶段镜像没有回退，
                     // 某个库（哪怕只有 log4j 这一个）下载失败/下到空文件，装的时候没有强校验，
                     // 结果是"看起来装完了"，直到真正启动、JPMS 解析模块时才暴露出该库缺失。
-                    await DownloadFileWithSizeAsync(art.Url, dest, art.Sha1, downloadToken, art.Size);
+                    var repository = string.IsNullOrWhiteSpace(lib.Url) ? "https://libraries.minecraft.net/" : lib.Url.TrimEnd('/') + "/";
+                    var artifactUrl = string.IsNullOrWhiteSpace(art.Url) ? repository + relativePath : art.Url;
+                    await DownloadFileWithSizeAsync(artifactUrl, dest, art.Sha1, downloadToken, art.Size);
                 }
-                else if (lib.Downloads == null || !string.IsNullOrEmpty(lib.Url))
+                else if ((lib.Downloads == null || !string.IsNullOrEmpty(lib.Url)) && lib.Natives is not { Count: > 0 })
                 {
                     // Fabric/Quilt 风格：没有 downloads 对象，只有 "name" (Maven坐标) + "url" (仓库地址)。
                     // 之前这种条目被整体跳过，导致 loader 自身的 jar 从未下载，
@@ -246,15 +301,32 @@ public class DownloadService : IDisposable
                 {
                     var actualArchitecture = architecture ?? MinecraftPlatformRulePolicy.CurrentArchitecture;
                     var key = classifierKey.Replace("${arch}", actualArchitecture is "x86" or "arm" ? "32" : "64");
-                    if (lib.Downloads?.Classifiers != null && lib.Downloads.Classifiers.TryGetValue(key, out var nativeArt))
+                    var nativeArt = lib.Downloads?.Classifiers?.GetValueOrDefault(key);
+                    if (nativeArt == null)
                     {
-                        var tmp = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".jar");
-                        try
+                        var nativeCoordinate = lib.Name.Split('@', 2)[0].Split(':');
+                        if (nativeCoordinate.Length < 3) throw new InvalidDataException("本机库坐标无效：" + lib.Name);
+                        nativeArt = new DownloadArtifact { Path = new LibraryEntry
+                        { Name = string.Join(":", nativeCoordinate.Take(3)) + ":" + key }.GetMavenPath() };
+                    }
+                    {
+                        // Keep classifiers in the shared Maven cache. A random temporary
+                        // JAR used to redownload every native on each repair and left the
+                        // integrity checker without its extraction manifest afterwards.
+                        var nativePath = nativeArt.Path;
+                        if (string.IsNullOrWhiteSpace(nativePath))
                         {
-                            await DownloadFileWithSizeAsync(nativeArt.Url, tmp, nativeArt.Sha1, downloadToken, nativeArt.Size);
-                            await ExtractNativesAsync(tmp, nativesDir, progress, downloadToken);
+                            var coordinate = lib.Name.Split('@', 2)[0].Split(':');
+                            if (coordinate.Length < 3) throw new InvalidDataException("本机库坐标无效：" + lib.Name);
+                            nativePath = new LibraryEntry { Name = string.Join(":", coordinate.Take(3)) + ":" + key }.GetMavenPath();
                         }
-                        finally { await Task.Run(() => TryDelete(tmp)); }
+                        if (string.IsNullOrWhiteSpace(nativePath)) throw new InvalidDataException("本机库没有可用路径：" + lib.Name);
+                        var cached = ArchiveImportSafety.Resolve(librariesDir, nativePath);
+                        var nativeUrl = string.IsNullOrWhiteSpace(nativeArt.Url)
+                            ? (string.IsNullOrWhiteSpace(lib.Url) ? "https://libraries.minecraft.net/" : lib.Url.TrimEnd('/') + "/") + nativePath
+                            : nativeArt.Url;
+                        await DownloadFileWithSizeAsync(nativeUrl, cached, nativeArt.Sha1, downloadToken, nativeArt.Size);
+                        await ExtractNativesAsync(cached, nativesDir, progress, downloadToken, lib.Extract?.Exclude);
                     }
                 }
 
@@ -386,9 +458,17 @@ public class DownloadService : IDisposable
     {
         using var batch = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Exception? firstFailure = null;
-        var tasks = entries.Select(async entry =>
+        // Keep only a bounded number of live operations. A resource index can contain
+        // tens of thousands of entries; creating one task per entry before waiting on
+        // _concurrencyGate retained every closure/token even with single-thread mode.
+        // The existing service gate still enforces the user's (1–16) connection limit.
+        var task = Parallel.ForEachAsync(entries, new ParallelOptions
         {
-            try { await action(entry, batch.Token); }
+            MaxDegreeOfParallelism = 16,
+            CancellationToken = batch.Token
+        }, async (entry, workerToken) =>
+        {
+            try { await action(entry, workerToken).ConfigureAwait(false); }
             catch (Exception ex)
             {
                 if (!batch.IsCancellationRequested && Interlocked.CompareExchange(ref firstFailure, ex, null) == null)
@@ -398,8 +478,8 @@ public class DownloadService : IDisposable
                 }
                 throw;
             }
-        }).ToArray();
-        try { await Task.WhenAll(tasks); }
+        });
+        try { await task.ConfigureAwait(false); }
         catch
         {
             ct.ThrowIfCancellationRequested();
@@ -409,7 +489,7 @@ public class DownloadService : IDisposable
     }
 
     private static Task ExtractNativesAsync(string jarPath, string destDir,
-        IProgress<ProgressInfo>? progress, CancellationToken ct) => Task.Run(async () =>
+        IProgress<ProgressInfo>? progress, CancellationToken ct, IReadOnlyList<string>? excludes = null) => Task.Run(async () =>
     {
         try
         {
@@ -417,8 +497,9 @@ public class DownloadService : IDisposable
             using var archive = ZipFile.OpenRead(jarPath);
             ArchiveImportSafety.ValidateArchive(archive, destDir);
             var nativeEntries = archive.Entries
-                .Where(e => !e.FullName.StartsWith("META-INF") &&
-                           (e.Name.EndsWith(".dll") || e.Name.EndsWith(".so") || e.Name.EndsWith(".dylib")))
+                .Where(e => !e.FullName.StartsWith("META-INF/", StringComparison.OrdinalIgnoreCase) &&
+                           !(excludes?.Any(prefix => e.FullName.StartsWith(prefix, StringComparison.Ordinal)) ?? false) &&
+                           (e.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || e.Name.EndsWith(".so", StringComparison.OrdinalIgnoreCase) || e.Name.EndsWith(".dylib", StringComparison.OrdinalIgnoreCase)))
                 .ToList();
             int total = nativeEntries.Count;
             int done = 0;
@@ -427,7 +508,9 @@ public class DownloadService : IDisposable
             {
                 ct.ThrowIfCancellationRequested();
                 var dest = ResourceDownloadPath.ResolveChild(destDir, entry.Name);
-                if (!File.Exists(dest))
+                using var destinationLease = await DownloadTargetLock.AcquireAsync(dest, ct);
+                // Rebuild native DLLs from the cached source during explicit repair.
+                // This avoids hashing each destination and fixes stale same-size DLLs.
                 {
                     var temporary = dest + ".xcl-tmp-" + Guid.NewGuid().ToString("N");
                     DownloadTransferPolicy.TrackTemporary(temporary, resumable: false, targetPath: dest);
@@ -436,11 +519,14 @@ public class DownloadService : IDisposable
                         await using (var entryStream = entry.Open())
                         await using (var fileStream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                         {
-                            var buffer = new byte[81920];
+                            using var bufferLease = new DownloadBuffer();
+                            var buffer = bufferLease.Bytes;
                             var reportedCurrentFile = false;
-                            int read;
+                            int read; long written = 0;
                             while ((read = await entryStream.ReadAsync(buffer, ct)) > 0)
                             {
+                                written += read;
+                                if (written > entry.Length) throw new InvalidDataException("本机库解压数据超出声明大小。");
                                 await fileStream.WriteAsync(buffer.AsMemory(0, read), ct);
                                 if (!reportedCurrentFile)
                                 {
@@ -448,6 +534,7 @@ public class DownloadService : IDisposable
                                     progress?.Report(new ProgressInfo("解压原生库", done, total, entry.Name));
                                 }
                             }
+                            if (written != entry.Length) throw new InvalidDataException("本机库没有完整解压。");
                         }
                         ct.ThrowIfCancellationRequested();
                         ArchiveImportSafety.CheckLinks(dest);
@@ -463,7 +550,9 @@ public class DownloadService : IDisposable
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is not Plugins.PluginFlowCanceledException)
         {
-            ErrorPresenter.LogFallback($"解压 native 库失败，已跳过：{jarPath}", ex);
+            // Never report a complete install when extraction failed. The launch
+            // dialog may still explicitly choose to continue with current files.
+            throw new IOException($"无法解压必要本机库：{Path.GetFileName(jarPath)}。已下载的归档保留，可重试补全。", ex);
         }
     }, ct);
 
@@ -486,6 +575,8 @@ public class DownloadService : IDisposable
         using var ownership = targetLease;
         ct.ThrowIfCancellationRequested();
         DownloadTransferPolicy.TrackTarget(destPath);
+        if (ReuseExistingFiles && RequiredFileProbe.IsUsable(destPath, expectedSize ?? 0,
+                inspectArchive: IsArchivePath(destPath))) return;
         using (DownloadTransferPolicy.BeginPhase("校验"))
             if (File.Exists(destPath) && await Task.Run(() =>
                 VerifySha1(destPath, expectedSha1, ct, IsArchivePath(destPath), expectedSize), ct).ConfigureAwait(false)) return;
@@ -509,6 +600,12 @@ public class DownloadService : IDisposable
         {
             foreach (var candidate in DownloadEndpoints.OrderCandidates(candidates))
             {
+                ct.ThrowIfCancellationRequested();
+                if (DownloadEndpoints.IsRateLimited(candidate))
+                {
+                    lastError ??= new HttpRequestException("下载源正在限流，请稍后重试。");
+                    continue;
+                }
                 try
                 {
                     // 同一个源的第 2 次尝试前退避一下：如果上一次失败是被镜像站限流(429)/连接被拒，
@@ -518,7 +615,8 @@ public class DownloadService : IDisposable
                         await DownloadTransferPolicy.WaitRetryAsync(TimeSpan.FromMilliseconds(400 + Random.Shared.Next(300)), ct,
                             lastError?.Message);
                     await DownloadFromSingleUrlAsync(candidate, destPath, expectedSha1,
-                        allowResume: !string.IsNullOrWhiteSpace(expectedSha1), ct, expectedSize);
+                        allowResume: !string.IsNullOrWhiteSpace(expectedSha1), ct, expectedSize,
+                        fastFallback: attempt == 1 && candidates.Count > 1);
 
                     DownloadEndpoints.ReportSuccess(candidate);
                     return;
@@ -532,13 +630,16 @@ public class DownloadService : IDisposable
                     if (ex is HttpRequestException or TimeoutException or OperationCanceledException) AdaptiveDownloadConcurrency.Failed(candidate);
                     lastError = ex;
                     DownloadTransferPolicy.ReportIssue($"{Path.GetFileName(destPath)} 下载失败，正在尝试其他下载源：{ex.Message}");
-                    DownloadEndpoints.ReportFailure(candidate);
+                    DownloadEndpoints.ReportFailure(candidate, ex);
                 }
             }
         }
 
-        // 所有源都失败：不能把半成品留在原位当作"已安装"，否则用户完全无法察觉资源是坏的。
-        TryDelete(destPath + ".part");
+        ct.ThrowIfCancellationRequested();
+        // A digest-bound .part is not an installed file. Keep a network-interrupted
+        // prefix for manual retry; invalid completed hashes are removed by FinalizePart.
+        // Hashless fragments cannot be bound to a future response and are discarded.
+        if (string.IsNullOrWhiteSpace(expectedSha1)) TryDelete(destPath + ".part");
         var tried = string.Join(" / ", candidates.Select(c => { try { return new Uri(c).Host; } catch { return c; } }));
         throw new IOException(
             $"下载失败，已尝试全部下载源（{tried}）仍未成功：{Path.GetFileName(destPath)}", lastError);
@@ -561,12 +662,16 @@ public class DownloadService : IDisposable
     /// 本地智能/固定限速器启用时使用单流；共享用户总限速仍由每个分片共同遵守。
     /// </summary>
     private async Task DownloadFromSingleUrlAsync(string url, string destPath, string expectedSha1,
-        bool allowResume, CancellationToken ct, long? expectedSize = null)
+        bool allowResume, CancellationToken ct, long? expectedSize = null, bool fastFallback = false)
     {
-        url = await DownloadEndpoints.PrepareRequestUrlAsync(_http, url, Path.GetFileName(destPath), expectedSha1, ct);
+        using (var preparation = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            preparation.CancelAfter((fastFallback ? TimeSpan.FromSeconds(12) : SingleAttemptTimeout));
+            url = await DownloadEndpoints.PrepareRequestUrlAsync(_http, url, Path.GetFileName(destPath), expectedSha1, preparation.Token);
+        }
         var part = destPath + ".part";
         ArchiveImportSafety.CheckLinks(part);
-        DownloadTransferPolicy.TrackTemporary(part, resumable: true, targetPath: destPath);
+        DownloadTransferPolicy.TrackTemporary(part, resumable: allowResume && !string.IsNullOrWhiteSpace(expectedSha1), targetPath: destPath);
 
         long existing = 0;
         // Only a trusted content hash can bind a previous fragment to this resource.
@@ -589,28 +694,41 @@ public class DownloadService : IDisposable
         // ---- 先探一次头，拿总长度和 Range 支持情况 ----
         long totalLength = expectedSize is > 0 ? expectedSize.Value : -1;
         var acceptsRange = false;
+        HttpRequestException? headThrottle = null;
         // 清单已给出小文件大小时直接 GET；上千个 assets 不再逐个多等一次 HEAD 往返。
-        if (totalLength < 0 || totalLength >= MultiPartThreshold || existing > 0)
-        try
+        if (existing == 0 && (totalLength < 0 || totalLength >= MultiPartThreshold))
+        if (expectedSize is not > 0 || expectedSize >= MultiPartThreshold)
         {
-            using var headCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            headCts.CancelAfter(TimeSpan.FromSeconds(15));
-            using var headReq = new HttpRequestMessage(HttpMethod.Head, url);
-            using var headConnecting = DownloadTransferPolicy.BeginPhase("连接");
-            using var headResp = await _http.SendAsync(headReq, HttpCompletionOption.ResponseHeadersRead, headCts.Token).ConfigureAwait(false);
-            if (headResp.IsSuccessStatusCode)
+            try
             {
-                totalLength = expectedSize is > 0 ? expectedSize.Value : headResp.Content.Headers.ContentLength ?? -1;
-                acceptsRange = headResp.Headers.AcceptRanges.Contains("bytes");
+                using var headCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                headCts.CancelAfter(TimeSpan.FromSeconds(3));
+                using var headReq = new HttpRequestMessage(HttpMethod.Head, url);
+                using var headConnecting = DownloadTransferPolicy.BeginPhase("连接");
+                using var headResp = await _http.SendAsync(headReq, HttpCompletionOption.ResponseHeadersRead, headCts.Token).ConfigureAwait(false);
+                DownloadEndpoints.RecordResponse(url, headResp);
+                if ((headResp.StatusCode is System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.ServiceUnavailable) &&
+                    DownloadEndpoints.IsRateLimited(url))
+                    headThrottle = new HttpRequestException("下载源正在限流，请稍后重试。", null, headResp.StatusCode);
+                if (headResp.IsSuccessStatusCode)
+                {
+                    totalLength = expectedSize is > 0 ? expectedSize.Value : headResp.Content.Headers.ContentLength ?? -1;
+                    acceptsRange = headResp.Headers.AcceptRanges.Contains("bytes");
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) when (ex is not Plugins.PluginFlowCanceledException)
+            {
+                // HEAD 失败不是致命问题（有些 CDN 不支持 HEAD），退回普通 GET 流程。
+                ErrorPresenter.LogFallback($"下载前 HEAD 探测失败，已退回普通 GET：{url}", ex);
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex) when (ex is not Plugins.PluginFlowCanceledException)
-        {
-            // HEAD 失败不是致命问题（有些 CDN 不支持 HEAD），退回普通 GET 流程。
-            ErrorPresenter.LogFallback($"下载前 HEAD 探测失败，已退回普通 GET：{url}", ex);
-        }
+        else totalLength = expectedSize.Value;
 
+        // HEAD 404/405 can still fall back to GET, but an explicit server cooldown
+        // must escape the nonfatal HEAD catch and immediately try another source.
+        ct.ThrowIfCancellationRequested();
+        if (headThrottle != null) throw headThrottle;
         DownloadTransferPolicy.EnsureDiskSpace(destPath, Math.Max(0, totalLength - existing));
         using var adaptiveTransfer = totalLength >= MultiPartThreshold ? AdaptiveDownloadConcurrency.EnterTransfer() : null;
         var chunkCount = AdaptiveDownloadConcurrency.Select(url, totalLength, _maxConnections, acceptsRange, DownloadTransferPolicy.EffectiveBytesPerSecond);
@@ -636,7 +754,7 @@ public class DownloadService : IDisposable
             try
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                await DownloadInChunksAsync(url, chunksPart, totalLength, chunkCount, ct);
+                await DownloadInChunksAsync(url, chunksPart, totalLength, chunkCount, ct, fastFallback);
                 await FinalizePartAsync(chunksPart, destPath, expectedSha1, ct, expectedSize);
                 AdaptiveDownloadConcurrency.Record(url, totalLength, watch.Elapsed, chunkCount);
                 return;
@@ -654,26 +772,17 @@ public class DownloadService : IDisposable
         // ---- 单流下载（可能带续传）----
         var singleWatch = System.Diagnostics.Stopwatch.StartNew();
         using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        attemptCts.CancelAfter(SingleAttemptTimeout);
+        attemptCts.CancelAfter((fastFallback ? TimeSpan.FromSeconds(12) : SingleAttemptTimeout));
 
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        if (existing > 0 && acceptsRange)
-            req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
-
-        using var connecting = DownloadTransferPolicy.BeginPhase("连接");
-        using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token).ConfigureAwait(false);
-        connecting.Dispose();
-        resp.EnsureSuccessStatusCode();
-
-        // 请求了 Range 但服务端返回 200（不支持）：必须从头写，否则会把整份内容追加到
-        // 已有数据后面，产出一个长度翻倍的坏文件——这是续传实现里最容易踩的坑。
-        var append = req.Headers.Range != null && existing > 0 && resp.StatusCode == System.Net.HttpStatusCode.PartialContent;
-        if (append && (resp.Content.Headers.ContentRange?.From != existing ||
-            resp.Content.Headers.ContentRange?.Length is not { } rangeLength ||
-            resp.Content.Headers.ContentRange?.To != rangeLength - 1))
-            throw new InvalidDataException("续传响应的起始位置与已有文件不一致。");
+        // Accept-Ranges is advisory; some CDNs reject HEAD but serve correct ranges.
+        // A rejected/malformed range gets one same-source full GET before abandoning it.
+        var single = await SendSingleDownloadAsync(url, existing, totalLength, attemptCts.Token);
+        using var resp = single.Response;
+        var append = single.Append;
         if (!append && resp.StatusCode == System.Net.HttpStatusCode.PartialContent)
             throw new InvalidDataException("服务端返回了未请求的部分文件。");
+        if (totalLength < 0)
+            totalLength = append ? resp.Content.Headers.ContentRange!.Length!.Value : resp.Content.Headers.ContentLength ?? -1;
         if (existing > 0 && !append)
         {
             TryDelete(part);
@@ -687,14 +796,19 @@ public class DownloadService : IDisposable
         await using (var fs = new FileStream(part, append ? FileMode.Append : FileMode.Create,
                          FileAccess.Write, FileShare.None))
         {
-            var buffer = new byte[81920];
+            using var bufferLease = new DownloadBuffer();
+            var buffer = bufferLease.Bytes;
             await using var respStream = await resp.Content.ReadAsStreamAsync(attemptCts.Token);
             int read;
+            var readWindow = new DownloadReadWindow(fastFallback);
             while (true)
             {
-                attemptCts.CancelAfter(SingleAttemptTimeout);
+                attemptCts.CancelAfter((fastFallback ? TimeSpan.FromSeconds(12) : SingleAttemptTimeout));
+                var readStarted = Stopwatch.GetTimestamp();
                 read = await respStream.ReadAsync(buffer, attemptCts.Token).ConfigureAwait(false);
                 if (read <= 0) break;
+                if (totalLength <= 0 || existing + received + read < totalLength)
+                    readWindow.Observe(read, Stopwatch.GetElapsedTime(readStarted));
                 attemptCts.CancelAfter(Timeout.InfiniteTimeSpan);
                 await DownloadTransferPolicy.ConsumeAsync(read, ct).ConfigureAwait(false);
                 if (_rateLimiter != null) await _rateLimiter.ConsumeAsync(read, ct);
@@ -712,6 +826,37 @@ public class DownloadService : IDisposable
 
         await FinalizePartAsync(part, destPath, expectedSha1, ct, expectedSize);
         AdaptiveDownloadConcurrency.Record(url, received, singleWatch.Elapsed, 1);
+    }
+
+    private async Task<(HttpResponseMessage Response, bool Append)> SendSingleDownloadAsync(
+        string url, long existing, long expectedLength, CancellationToken ct)
+    {
+        for (var requestIndex = 0; requestIndex < 2; requestIndex++)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            var ranged = requestIndex == 0 && existing > 0;
+            if (ranged) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
+            using var connecting = DownloadTransferPolicy.BeginPhase("连接");
+            var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            try
+            {
+                DownloadEndpoints.RecordResponse(url, response);
+                var range = response.Content.Headers.ContentRange;
+                var partial = response.StatusCode == System.Net.HttpStatusCode.PartialContent;
+                if (ranged && (response.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable ||
+                    partial && (range?.From != existing || range.Length is not { } total ||
+                        total <= existing || range.To != total - 1 || expectedLength > 0 && total != expectedLength)))
+                {
+                    response.Dispose();
+                    continue;
+                }
+                response.EnsureSuccessStatusCode();
+                return (response, ranged && partial);
+            }
+            catch { response.Dispose(); throw; }
+        }
+        throw new InvalidDataException("下载源无法返回完整文件。");
     }
 
     /// <summary>把 .part 校验并改名成正式文件。校验不过就删掉 .part 并抛异常，
@@ -740,7 +885,7 @@ public class DownloadService : IDisposable
     /// 任何一片失败都直接抛出，由上层换源/重试（部分成功的 .part 会被丢弃，
     /// 因为分片下载的中间态无法安全续传——不知道哪些区间已经写好了）。
     /// </summary>
-    private async Task DownloadInChunksAsync(string url, string part, long total, int chunkCount, CancellationToken ct)
+    private async Task DownloadInChunksAsync(string url, string part, long total, int chunkCount, CancellationToken ct, bool fastFallback = false)
     {
         // 分片数量已经由实际体积、用户上限和近期链路表现共同决定。
         var chunkSize = total / chunkCount;
@@ -777,7 +922,7 @@ public class DownloadService : IDisposable
                     // 通常有个最短间隔）；单个分片允许原地重试一次，重试前退避一小段随机时间，
                     // 避免"多个分片几乎同时失败、又几乎同时重试"这种自我共振式的持续限流。
                     Exception? chunkError = null;
-                    for (var attempt = 1; attempt <= 2; attempt++)
+                    for (var attempt = 1; attempt <= (fastFallback ? 1 : 2); attempt++)
                     {
                         if (attempt > 1)
                             await DownloadTransferPolicy.WaitRetryAsync(TimeSpan.FromMilliseconds(300 + Random.Shared.Next(200)), batchToken,
@@ -786,7 +931,7 @@ public class DownloadService : IDisposable
                         try
                         {
                             using var chunkCts = CancellationTokenSource.CreateLinkedTokenSource(batchToken);
-                            chunkCts.CancelAfter(SingleAttemptTimeout);
+                            chunkCts.CancelAfter(fastFallback ? TimeSpan.FromSeconds(12) : SingleAttemptTimeout);
 
                             using var req = new HttpRequestMessage(HttpMethod.Get, url);
                             req.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(r.From, r.To);
@@ -794,6 +939,9 @@ public class DownloadService : IDisposable
                             using var chunkConnecting = DownloadTransferPolicy.BeginPhase("连接");
                             using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, chunkCts.Token).ConfigureAwait(false);
                             chunkConnecting.Dispose();
+                            DownloadEndpoints.RecordResponse(url, resp);
+                            if (resp.StatusCode == System.Net.HttpStatusCode.RequestedRangeNotSatisfiable)
+                                throw new RangeDownloadUnsupportedException();
                             resp.EnsureSuccessStatusCode();
 
                             // 服务端如果无视 Range 返回整个文件（200），分片写入就会互相覆盖成一坨垃圾。
@@ -808,19 +956,25 @@ public class DownloadService : IDisposable
                             await using var fs = new FileStream(part, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
                             fs.Seek(r.From, SeekOrigin.Begin);
 
-                            var buffer = new byte[81920];
+                            using var bufferLease = new DownloadBuffer();
+                            var buffer = bufferLease.Bytes;
                             await using var stream = await resp.Content.ReadAsStreamAsync(chunkCts.Token);
-                            int read;
                             long received = 0;
-                            while ((read = await stream.ReadAsync(buffer, chunkCts.Token).ConfigureAwait(false)) > 0)
+                            var readWindow = new DownloadReadWindow(fastFallback);
+                            while (true)
                             {
+                                var readStarted = Stopwatch.GetTimestamp();
+                                var read = await stream.ReadAsync(buffer, chunkCts.Token).ConfigureAwait(false);
+                                if (read == 0) break;
+                                if (received + read < r.To - r.From + 1)
+                                    readWindow.Observe(read, Stopwatch.GetElapsedTime(readStarted));
                                 if (read > r.To - r.From + 1 - received)
                                     throw new RangeDownloadUnsupportedException();
                                 chunkCts.CancelAfter(Timeout.InfiniteTimeSpan);
                                 await DownloadTransferPolicy.ConsumeAsync(read, batchToken).ConfigureAwait(false);
                                 await fs.WriteAsync(buffer.AsMemory(0, read), batchToken).ConfigureAwait(false);
                                 received += read;
-                                chunkCts.CancelAfter(SingleAttemptTimeout);
+                                chunkCts.CancelAfter(fastFallback ? TimeSpan.FromSeconds(12) : SingleAttemptTimeout);
                             }
                             if (received != r.To - r.From + 1)
                                 throw new InvalidDataException("下载分片提前结束，文件不完整。");
@@ -841,6 +995,7 @@ public class DownloadService : IDisposable
                         catch (Exception ex)
                         {
                             chunkError = ex;
+                            if (DownloadEndpoints.IsRateLimited(url)) break;
                         }
                     }
                     var failure = chunkError ?? new IOException("分片下载失败。");
@@ -918,7 +1073,8 @@ public class DownloadService : IDisposable
                     using var archive = ZipFile.OpenRead(path);
                     if (archive.Entries.Count == 0 || archive.Entries.Count > ArchiveImportSafety.MaximumEntries) return false;
                     long total = 0;
-                    var buffer = new byte[81920];
+                    using var bufferLease = new DownloadBuffer();
+                    var buffer = bufferLease.Bytes;
                     foreach (var entry in archive.Entries)
                     {
                         ct.ThrowIfCancellationRequested();
@@ -947,7 +1103,8 @@ public class DownloadService : IDisposable
         {
             using var sha1 = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
             using var fs = File.OpenRead(path);
-            var buffer = new byte[81920]; int read;
+            using var bufferLease = new DownloadBuffer();
+            var buffer = bufferLease.Bytes; int read;
             while ((read = fs.Read(buffer, 0, buffer.Length)) > 0)
             {
                 ct.ThrowIfCancellationRequested();

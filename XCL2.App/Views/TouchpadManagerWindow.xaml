@@ -2,7 +2,7 @@
                            xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                            xmlns:local="clr-namespace:XCL2.App.Views"
-                           MinWidth="600" MaxWidth="600" MinHeight="360" MaxHeight="580">
+                           MinWidth="300" Width="600" MinHeight="360" MaxHeight="580">
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -11,17 +11,17 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Text="触摸板" FontSize="18" FontWeight="Bold"
+        <TextBlock Text="{DynamicResource Str_Legacy_244f9df71df92c19}" FontSize="18" FontWeight="Bold"
                    Foreground="{DynamicResource TextPrimaryBrush}"/>
         <StackPanel Grid.Row="1" Margin="0,8,0,12">
-            <TextBlock Text="选择游戏，或勾选“显示所有已知窗口”后选择其他应用窗口，再点击“开启触摸板”。开启后切回目标窗口即可使用；关闭触摸板后，目标程序继续运行。"
+            <TextBlock Text="{DynamicResource Str_Legacy_f3eeaaf30f5c2136}"
                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
-            <TextBlock Text="26.3 第 4 快照及以后使用新版触控；第 3 快照及以前使用兼容模式。若旧版游戏已在运行，再临时开启触控，请先在游戏鼠标设置中关闭“原始输入”（若有此选项）。由 XCL2 以触屏模式启动已识别的旧版会自动处理，并在退出后恢复。"
+            <TextBlock Text="{DynamicResource Str_Legacy_fa1d261dcd257fe4}"
                        TextWrapping="Wrap" Margin="0,6,0,0" FontSize="12" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextPrimaryBrush}"/>
-            <CheckBox x:Name="ShowAllWindowsCheck" Content="显示所有已知窗口" IsChecked="False" Margin="0,8,0,0"
+            <CheckBox x:Name="ShowAllWindowsCheck" Content="{DynamicResource Str_Legacy_bf94d3e07223d934}" IsChecked="False" Margin="0,8,0,0"
                       Checked="ShowAllWindowsCheck_Changed" Unchecked="ShowAllWindowsCheck_Changed"
-                      ToolTip="列出可见应用窗口并标记当前前台窗口，可为选中的外部窗口单独开启触摸板。收起列表后仍保留已开启的窗口，方便关闭。"/>
+                      ToolTip="{DynamicResource Str_Legacy_5f5a79c09603b04a}"/>
             <TextBlock x:Name="SummaryText" Margin="0,6,0,0" FontSize="12"
                        Foreground="{DynamicResource TextSecondaryBrush}"/>
         </StackPanel>
@@ -31,12 +31,13 @@
                      Background="{DynamicResource PanelBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
                      BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.PanningMode="VerticalOnly"
                      SelectionChanged="InstanceListBox_SelectionChanged">
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                         <Setter Property="Padding" Value="8"/>
+                        <Setter Property="MinHeight" Value="44"/>
                         <Setter Property="Margin" Value="0,0,0,2"/>
                     </Style>
                 </ListBox.ItemContainerStyle>
@@ -68,18 +69,18 @@
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
-            <TextBlock x:Name="EmptyHint" Text="暂无正在运行的游戏实例&#x0a;启动游戏后，可在这里管理触摸板。"
+            <TextBlock x:Name="EmptyHint" Text="{DynamicResource Str_Legacy_0b4d5dba75addeb5}"
                        TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextSecondaryBrush}" FontSize="13" IsHitTestVisible="False"/>
         </Grid>
 
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Content="按键设置" Padding="12,8" Margin="0,0,8,0" Click="SettingsButton_Click"/>
-            <Button x:Name="EnableButton" Content="开启触摸板" Style="{StaticResource PrimaryButton}"
-                    Padding="14,8" Margin="0,0,8,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" Click="EnableButton_Click"/>
-            <Button x:Name="DisableButton" Content="关闭触摸板" Style="{StaticResource SideNavButton}"
-                    Padding="14,8" Margin="0,0,8,0" IsEnabled="False" Click="DisableButton_Click"/>
-            <Button Content="完成" Style="{StaticResource SideNavButton}" Padding="14,8" Click="DoneButton_Click"/>
-        </StackPanel>
+        <WrapPanel Grid.Row="3" HorizontalAlignment="Right">
+            <Button Content="{DynamicResource Str_Legacy_f77caa54f35ed987}" MinHeight="44" Padding="12,8" Margin="0,0,8,0" Click="SettingsButton_Click"/>
+            <Button x:Name="EnableButton" Content="{DynamicResource Str_Legacy_1794fc15bf9dc6f9}" Style="{StaticResource PrimaryButton}"
+                    MinHeight="44" Padding="14,8" Margin="0,0,8,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True" Click="EnableButton_Click"/>
+            <Button x:Name="DisableButton" Content="{DynamicResource Str_Legacy_2f1ff6e43d6be56a}" Style="{StaticResource SideNavButton}"
+                    MinHeight="44" Padding="14,8" Margin="0,0,8,0" IsEnabled="False" Click="DisableButton_Click"/>
+            <Button Content="{DynamicResource Str_Common_Finish}" Style="{StaticResource SideNavButton}" MinHeight="44" Padding="14,8" Click="DoneButton_Click"/>
+        </WrapPanel>
     </Grid>
 </local:OverlayDialogControl>

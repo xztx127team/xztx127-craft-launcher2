@@ -34,28 +34,61 @@ public partial class AboutHelpPage : UserControl
 
         // BuildInfo 是编译期生成的常量（见 csproj 的 XCL2GenerateBuildInfo）：版本号自动取自 <Version>，
         // 编译时间精确到秒、固定为上海时间（UTC+8）。
-        BuildInfoText.Text = $"当前构建版本 v{BuildInfo.Version}　编译时间：{BuildInfo.BuildTimestamp}";
+        BuildInfoText.Text = XCL2.App.Services.Loc.F("Str_Legacy_988de36a3932e59e", "当前构建版本 v{0}　编译时间：{1}", (BuildInfo.Version), (BuildInfo.BuildTimestamp));
+    }
+
+    private void ComponentNotices_Expanded(object sender, RoutedEventArgs e)
+    {
+        if (ComponentNoticesText.Text.Length > 0) return;
+        using var resource = typeof(AboutHelpPage).Assembly.GetManifestResourceStream("XCL2.App.DesktopComponentNotices");
+        if (resource == null) return;
+        using var reader = new System.IO.StreamReader(resource);
+        ComponentNoticesText.Text = reader.ReadToEnd();
     }
 
     private static readonly string[] BiliFanNames =
     {
-        "小凯丽x_x", "舞麟人捕鱼为业", "星光闪闪_2024",
-        "c001001001", "Mc不灭11258", "鬼畜即景",
-        "MEiucV", "0090867755", "SONG2013",
-        "盖比特斯", "蜂条", "杨玺么么么",
-        "Grosgrain_mx", "Bellachenfang", "bili_31970594677",
-        "陈玩乐高", "喵喵碧姬公主", "bili_3706994055711652",
-        "bili_97571116538", "bili_32985147256", "动情交欢",
-        "bili_35853316190", "星玄已出院", "bili_23723056057",
-        "节奏盒子Dave-开学收心", "bili_21598593536",
-        "bili_47719074595", "许宸铖", "Sheep洋杨",
-        "我若不懂开玩笑", "白面汤圆王子", "水木6666",
-        "阡陌忍", "猪头人概念", "bili_13546398981",
+        "ZLS20141215", "bili_14944327785", "懒情豌暗豌",
+        "bili_56364942789", "Ry冷狙", "石英块英石",
+        "一个普通的小企鹅", "橙色手", "玄一元初始",
+        "mojangbug不够", "一只剑鱼呀", "棍之捞母",
+        "bili_54830182414", "返回vv干活", "万色仙人掌",
+        "燃烧的虎头", "什么照片自己猜", "石头山公园开花",
+        "妙脆小哈了角", "一个有7个圈子的人", "583569558",
+        "大运的肘击", "无名入库_MC", "我爱精神老七",
+        "失恋馒头", "Player_Baldi", "绿色长条大区",
+        "加藤本树", "大坝的穷野人", "虫且不是区____",
+        "Furry-淮汐", "灰度讯号", "bili_68833270221",
+        "山上的人机", "我是克利夫兰呀", "大年的小麦喝果汁",
+        "黄火柴人", "暗区突围老玩家1111", "嘟嘟syb",
+        "暗区突围很烧", "AAA野生狗奶批发商-", "ftilandlxn",
+        "饥饿马可", "泰坦音箱人5", "龙龍龍龘龘龘龍龍龙",
+        "一百万个视频", "4822815", "北京地铁18号线___",
+        "Edward_Blaze", "牧民比克450-", "我的世界游泳死的好",
+        "67djfhdfhdhgj", "德国小球", "饿了的小蛙",
+        "悠悠的仙人球啊", "vv好方法放假", "花卷不是吃",
+        "hhhhajag", "玩win11的鱼航员", "小想教",
+        "沿海公司hxd1c7014", "利益赏金至上", "我是揍企鹅",
+        "我就su", "嘉豪曼波", "嘿客帝果",
+        "神志模糊", "投三分的德罗赞", "fc我的世界新人",
+        "bili_47331794790", "戈壁滩头", "Leonalzhou",
+        "bili_47719074595", "许宸铖", "小星AI逆向大课堂",
+        "我看不懂开玩笑", "白面汤圆王子", "水木6666",
+        "阡陌忍-全力更新中", "猪头人概念", "bili_13546398981",
         "GG主", "请输入名称-他__", "277_bili",
         "鹤_1337", "田中山王", "一名帅气的矿工",
         "岁月有归期", "bili_52782751469", "从来困难",
-        "苏葛航", "寻梦首兰", "芍芍bb",
-        "小奶音ptG", "桑库特斯圣娅", "塔卫二第一蚊子养殖户",
+        "苏葛航", "寻梦省兰", "芍芍bb",
+        "小奶音ptG", "大库皮亚", "塔卫二第一蚊子养殖户",
+        "小凯丽x_x", "舞麟人捕鱼为业", "星光闪闪_2024",
+        "c001001001", "Mc不灭11258", "鬼畜即景",
+        "0090867755", "SONG2013", "里蔴",
+        "蜂条", "杨玺么么么", "Grosgrain_mx",
+        "hfhryfiofh", "bili_31970594677", "陈玩乐高",
+        "喵喵碧姬公主", "bili_3706994055711652", "bili_97571116538",
+        "bili_32985147256", "动情交欢", "bili_35853316190",
+        "星玄已出院", "bili_23723056057", "节奏盒子革玥与Dave",
+        "bili_21598593536",
     };
 
     // ===================== 顶部 Tab ⇄ 滚动位置 双向联动 =====================
@@ -147,7 +180,7 @@ public partial class AboutHelpPage : UserControl
         }
         catch (Exception ex)
         {
-            MessageBoxDialog.ShowWarning("打开浏览器失败：\n" + ex.Message, "错误");
+            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_0913454baf99ea95", "打开浏览器失败：\n{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Cs_Error", "错误"));
         }
     }
 }

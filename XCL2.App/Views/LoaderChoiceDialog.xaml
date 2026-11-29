@@ -66,28 +66,28 @@
                 <RadioButton x:Name="OptOptiFine" GroupName="LoaderChoice" Margin="0,0,0,10" IsEnabled="False">
                     <StackPanel Margin="8,2">
                         <TextBlock Text="OptiFine" FontWeight="Bold" FontSize="14"/>
-                        <TextBlock Text="经典客户端优化+光影/材质包支持，安装形态跟加载器一致。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_98fb68802d45406e}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
                 </RadioButton>
 
                 <RadioButton x:Name="OptLiteLoader" GroupName="LoaderChoice" Margin="0,0,0,10" IsEnabled="False">
                     <StackPanel Margin="8,2">
                         <TextBlock Text="LiteLoader" FontWeight="Bold" FontSize="14"/>
-                        <TextBlock Text="早期版本(约 1.12.2 及更早)的轻量加载器，现已停止更新。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_901c374c07d38300}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
                 </RadioButton>
 
                 <RadioButton x:Name="OptCleanroom" GroupName="LoaderChoice" Margin="0,0,0,10" IsEnabled="False">
                     <StackPanel Margin="8,2">
                         <TextBlock Text="Cleanroom" FontWeight="Bold" FontSize="14"/>
-                        <TextBlock Text="面向 1.12.2 生态的 Forge 分支，可在新版 Java 上运行。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_c890996144a3aeef}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
                 </RadioButton>
 
                 <RadioButton x:Name="OptLabyMod" GroupName="LoaderChoice" Margin="0,0,0,4" IsEnabled="False">
                     <StackPanel Margin="8,2">
                         <TextBlock Text="LabyMod" FontWeight="Bold" FontSize="14"/>
-                        <TextBlock Text="客户端增强套件，自带模组/皮肤等生态；暂不支持自动安装。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="{DynamicResource Str_Legacy_d5b8c5fd4eda5504}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
                 </RadioButton>
             </StackPanel>

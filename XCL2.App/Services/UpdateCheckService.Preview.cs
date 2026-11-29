@@ -16,7 +16,7 @@ public static partial class UpdateCheckService
             {
                 var result = await CheckForUpdateAsync(enabled);
                 if (result.Status is CheckStatus.Failed or CheckStatus.Busy) ToastService.ShowWarning(result.Message);
-            });
+            }, showToast: LauncherUpdatePreferences.Read().EffectiveMode(DateTimeOffset.Now) != LauncherReminderMode.BadgeOnly);
     }
 
     private static async Task<CheckResult> CheckPreviewForUpdateAsync(Func<bool> updatesEnabled, Func<bool> previewStillEnabled)
@@ -47,10 +47,10 @@ public static partial class UpdateCheckService
 
         string? unavailable = null;
         if (!updatesEnabled()) unavailable = "下载安装已在设置中关闭。您仍可查看版本，启用并保存后才能安装。";
-        else if (asset == null) unavailable = "发布中没有当前系统架构对应的 EXE 更新包，暂不能安装。";
+        else if (asset == null) unavailable = "发布中没有唯一匹配当前进程架构的更新包，暂不能安装。";
         else
         {
-            try { _ = LauncherUpdateMetadata.FromAsset(asset.Size, asset.Digest); }
+            try { ValidateUpdateAssets(release, asset); }
             catch (Exception ex) { unavailable = "此更新包暂不能自动安装：" + ex.Message; }
         }
         var changelog = string.IsNullOrWhiteSpace(release.Body) ? "（作者未填写更新日志）" : release.Body.Trim();
@@ -87,6 +87,6 @@ public static partial class UpdateCheckService
         if (previewStillEnabled?.Invoke() == false) return new(CheckStatus.Skipped, "本次启动检查已关闭，未安装预览版。");
         if (asset == null || unavailable != null) return new(CheckStatus.Failed, unavailable ?? "没有对应架构的更新包。");
         // Reuse the size/SHA256/PE/architecture verification, atomic replace, backup and rollback transaction.
-        return await DownloadAndApplyUpdateAsync(remote, local, asset, changelog, updatesEnabled, previewStillEnabled);
+        return await DownloadAndApplyUpdateAsync(remote, local, asset, changelog, updatesEnabled, previewStillEnabled, FindLegacyManifest(release, asset));
     }
 }

@@ -6,26 +6,26 @@
     <!-- 撤回消息时，如果待发送框里已经有内容，问用户要怎么处理冲突：
          替换 / 替换并复制 / 不替换并复制 / 取消（不替换）。 -->
     <StackPanel Margin="24">
-        <TextBlock Text="当前对话框有内容，要做什么？" FontSize="16" FontWeight="Bold"/>
+        <TextBlock Text="{DynamicResource Str_Legacy_265f58da96e337f1}" FontSize="16" FontWeight="Bold"/>
 
         <TextBlock Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap"
                    Foreground="{DynamicResource TextSecondaryBrush}"
-                   Text="撤回的消息内容会放回待发送框，但待发送框里已经有你还没发出去的内容，需要你决定怎么处理。"/>
+                   Text="{DynamicResource Str_Legacy_223a686ed9a8413a}"/>
 
         <StackPanel Margin="0,18,0,0">
-            <Button x:Name="ReplaceButton" Content="替换" HorizontalContentAlignment="Left"
+            <Button x:Name="ReplaceButton" Content="{DynamicResource Str_Legacy_c344009fc6362b16}" HorizontalContentAlignment="Left"
                     Style="{StaticResource SecondaryButton}" Padding="14,8" Margin="0,0,0,8"
                     Click="Replace_Click"/>
-            <Button x:Name="ReplaceAndCopyButton" Content="替换并复制（原内容复制到剪贴板）" HorizontalContentAlignment="Left"
+            <Button x:Name="ReplaceAndCopyButton" Content="{DynamicResource Str_Legacy_151570462f13137a}" HorizontalContentAlignment="Left"
                     Style="{StaticResource SecondaryButton}" Padding="14,8" Margin="0,0,0,8"
                     Click="ReplaceAndCopy_Click"/>
-            <Button x:Name="KeepAndCopyButton" Content="不替换并复制（撤回内容复制到剪贴板）" HorizontalContentAlignment="Left"
+            <Button x:Name="KeepAndCopyButton" Content="{DynamicResource Str_Legacy_5426c3947d324ecd}" HorizontalContentAlignment="Left"
                     Style="{StaticResource SecondaryButton}" Padding="14,8" Margin="0,0,0,8"
                     Click="KeepAndCopy_Click"/>
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Content="取消（不替换）" Style="{StaticResource SecondaryButton}" Padding="18,7" Click="Cancel_Click"/>
+            <Button Content="{DynamicResource Str_Legacy_745a863ed68fbe2a}" Style="{StaticResource SecondaryButton}" Padding="18,7" Click="Cancel_Click"/>
         </StackPanel>
     </StackPanel>
 </local:OverlayDialogControl>

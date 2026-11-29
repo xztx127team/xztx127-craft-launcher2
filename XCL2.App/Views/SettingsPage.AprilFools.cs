@@ -25,10 +25,10 @@ public partial class SettingsPage
         };
         var codeButton = new Button
         {
-            Name = "AprilFoolsCodeButton", Content = "输入彩蛋码",
+            Name = "AprilFoolsCodeButton", Content = XCL2.App.Services.Loc.T("Str_Legacy_9d272d664003bc4f", "输入彩蛋码"),
             HorizontalAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 0, 12),
-            ToolTip = "直接打开闯关窗口中的彩蛋码输入区；右侧可查看本次启动密码"
+            ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_94e8c04bb9689054", "直接打开闯关窗口中的彩蛋码输入区；右侧可查看本次启动密码")
         };
         codeButton.SetResourceReference(StyleProperty, "SecondaryButton");
         codeButton.Click += (_, _) => RequestAprilFoolsClose(promptForCode: true);
@@ -40,7 +40,7 @@ public partial class SettingsPage
         if (_aprilFoolsCloseFlowOpen || !IsLoaded || Dispatcher.HasShutdownStarted) return;
         if (_aprilFoolsToggle?.IsChecked != true)
         {
-            ToastService.ShowInfo("愚人节彩蛋已设为关闭。");
+            ToastService.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_c5ee1dc4c58ea532", "愚人节彩蛋已设为关闭。"));
             return;
         }
         _aprilFoolsCloseFlowOpen = true;
@@ -69,12 +69,12 @@ public partial class SettingsPage
             AprilFoolsService.DismissForToday();
             UpdateUxChangeSummary();
             OnSettingsEdited();
-            ToastService.ShowSuccess("愚人节彩蛋已关闭并保存，本次整蛊已停止。");
+            ToastService.ShowSuccess(XCL2.App.Services.Loc.T("Str_Legacy_def1761bf0a4ff25", "愚人节彩蛋已关闭并保存，本次整蛊已停止。"));
         }
         catch (Exception ex)
         {
             ErrorPresenter.LogFallback("打开愚人节关闭确认失败", ex);
-            ToastService.ShowWarning("关闭确认未完成，总开关保持开启；可用小白旗或 F1 结束今天的整蛊。");
+            ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_309d7859bb9de6b0", "关闭确认未完成，总开关保持开启；可用小白旗或 F1 结束今天的整蛊。"));
         }
         finally { _aprilFoolsCloseFlowOpen = false; }
     }

@@ -30,9 +30,9 @@ public sealed class MarkdownViewer : RichTextBox
 
     private static readonly Regex InlineTokenRegex = new(
         @"(`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\[[^\]]+\]\([^\)]+\)|\*[^*\r\n]+\*|_[^_\r\n]+_)",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled | RegexOptions.NonBacktracking);
 
-    private static readonly Regex OrderedListRegex = new(@"^\s*(\d+)[\.)]\s+(.+)$", RegexOptions.Compiled);
+    private static readonly Regex OrderedListRegex = new(@"^\s*(\d+)[\.)]\s+(.+)$", RegexOptions.Compiled | RegexOptions.NonBacktracking);
 
     public string Markdown
     {
@@ -78,6 +78,14 @@ public sealed class MarkdownViewer : RichTextBox
         Document = doc;
         if (string.IsNullOrWhiteSpace(markdown))
             return;
+
+        // Large pasted logs are still selectable and copyable. Bounded text editors avoid
+        // creating one WPF block, table cell or inline per token across the entire log.
+        if (markdown.Length > 160_000)
+        {
+            AddCodeBlock(doc, markdown);
+            return;
+        }
 
         var sourceLines = AiMarkdownCodeText.SplitLines(markdown);
         var lines = sourceLines.Select(line => line.Text).ToArray();
@@ -188,6 +196,7 @@ public sealed class MarkdownViewer : RichTextBox
             // 不用管后面数据行是否对齐——对齐交给下面的 Table 布局自动处理。
             if (IsTableRow(raw) && i + 1 < lines.Length && IsTableSeparatorRow(lines[i + 1]))
             {
+                int tableStart = sourceLines[i].Start;
                 var headerCells = ParseTableRow(raw);
                 i += 2;
                 var dataRows = new List<string[]>();
@@ -196,7 +205,11 @@ public sealed class MarkdownViewer : RichTextBox
                     dataRows.Add(ParseTableRow(lines[i]));
                     i++;
                 }
-                AddTable(doc, headerCells, dataRows);
+                int columns = Math.Max(headerCells.Length, dataRows.Count == 0 ? 0 : dataRows.Max(row => row.Length));
+                if (columns > 20 || (long)columns * (dataRows.Count + 1) > 2500)
+                    AddCodeBlock(doc, markdown[tableStart..sourceLines[i - 1].End]);
+                else
+                    AddTable(doc, headerCells, dataRows);
                 continue;
             }
 
@@ -245,7 +258,7 @@ public sealed class MarkdownViewer : RichTextBox
     }
 
     private static readonly Regex TableSeparatorRegex = new(
-        @"^\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?$", RegexOptions.Compiled);
+        @"^\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?$", RegexOptions.Compiled | RegexOptions.NonBacktracking);
 
     private static int CountUnescapedPipes(string t)
     {
@@ -386,7 +399,8 @@ public sealed class MarkdownViewer : RichTextBox
             AcceptsReturn = true,
             TextWrapping = TextWrapping.NoWrap,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 340,
+            IsUndoEnabled = false,
             BorderThickness = new Thickness(0),
             Background = Brushes.Transparent,
             FontFamily = new FontFamily("Consolas"),
@@ -409,12 +423,13 @@ public sealed class MarkdownViewer : RichTextBox
         var header = new Grid { Margin = new Thickness(10, 5, 6, 5) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         if (!string.IsNullOrWhiteSpace(language))
         {
             var langText = new TextBlock
             {
-                Text = language.Trim(),
+                Text = language.Trim(), TextTrimming = TextTrimming.CharacterEllipsis,
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 11,
                 VerticalAlignment = VerticalAlignment.Center
@@ -424,9 +439,24 @@ public sealed class MarkdownViewer : RichTextBox
             header.Children.Add(langText);
         }
 
+        var wrap = new System.Windows.Controls.Primitives.ToggleButton
+        {
+            Content = "↵", Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(0, 0, 6, 0)
+        };
+        wrap.SetResourceReference(StyleProperty, "GuestModeToggleStyle");
+        wrap.SetResourceReference(ToolTipProperty, "Str_Legacy_6128ee166198a264");
+        wrap.SetResourceReference(System.Windows.Automation.AutomationProperties.NameProperty, "Str_Legacy_6128ee166198a264");
+        wrap.Click += (_, _) =>
+        {
+            box.TextWrapping = wrap.IsChecked == true ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            box.HorizontalScrollBarVisibility = wrap.IsChecked == true ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        };
+        Grid.SetColumn(wrap, 1);
+        header.Children.Add(wrap);
+
         var copyBtn = new Button
         {
-            Content = "复制",
+            Content = XCL2.App.Services.Loc.T("Str_Legacy_363201971d6658d8", "复制"),
             Padding = new Thickness(8, 2, 8, 2),
             FontSize = 11,
             Cursor = System.Windows.Input.Cursors.Hand,
@@ -441,19 +471,19 @@ public sealed class MarkdownViewer : RichTextBox
         {
             e.Handled = true;
             if (!AiTextClipboard.TryCopy(code)) return;
-            copyBtn.Content = "已复制";
+            copyBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_80478c82617acd5c", "已复制");
             var resetTimer = new System.Windows.Threading.DispatcherTimer
             {
                 Interval = TimeSpan.FromMilliseconds(1500)
             };
             resetTimer.Tick += (_, _) =>
             {
-                copyBtn.Content = "复制";
+                copyBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_363201971d6658d8", "复制");
                 resetTimer.Stop();
             };
             resetTimer.Start();
         };
-        Grid.SetColumn(copyBtn, 1);
+        Grid.SetColumn(copyBtn, 2);
         header.Children.Add(copyBtn);
 
         var codeBorder = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Child = box };
@@ -552,7 +582,7 @@ public sealed class MarkdownViewer : RichTextBox
     {
         try
         {
-            Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+            XCL2.App.Services.ExternalLinkService.OpenInBrowser(e.Uri.AbsoluteUri);
             e.Handled = true;
         }
         catch

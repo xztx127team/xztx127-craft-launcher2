@@ -24,8 +24,8 @@
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" CanContentScroll="False" Margin="0,0,8,0">
                     <StackPanel x:Name="PinnedToolboxButtons" Orientation="Horizontal"/>
                 </ScrollViewer>
-                <Button x:Name="ToolboxMoreButton" Grid.Column="1" Content="⌕ 全部工具" Padding="12,5" Click="ToolboxMore_Click"
-                        ToolTip="搜索百宝箱全部功能，包括未固定的工具" AutomationProperties.Name="搜索百宝箱全部功能"/>
+                <Button x:Name="ToolboxMoreButton" Grid.Column="1" Content="{DynamicResource Str_Legacy_410311a9d1c29a63}" Padding="12,5" Click="ToolboxMore_Click"
+                        ToolTip="{DynamicResource Str_Legacy_a6dbb9cdfc0b72eb}" AutomationProperties.Name="{DynamicResource Str_Legacy_1b7ef97deacedd13}"/>
                 <Popup x:Name="ToolboxMorePopup" PlacementTarget="{Binding ElementName=ToolboxMoreButton}"
                        Placement="Bottom" StaysOpen="False" AllowsTransparency="True" Opened="ToolboxMorePopup_Opened">
                     <Border CornerRadius="8" Padding="12" Width="360" BorderThickness="1" BorderBrush="{DynamicResource DividerBrush}"
@@ -33,12 +33,12 @@
                         <StackPanel>
                             <Grid Margin="0,0,0,8">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <TextBlock Text="百宝箱功能" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_c2a38ba30ad93fbb}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 <ComboBox x:Name="ToolboxSearchFilter" Grid.Column="1" Width="120" SelectedIndex="0"
-                                          SelectionChanged="ToolboxSearchFilter_SelectionChanged" ToolTip="筛选全部工具、收藏或最近使用">
-                                    <ComboBoxItem Content="全部工具"/>
-                                    <ComboBoxItem Content="我的收藏"/>
-                                    <ComboBoxItem Content="最近使用"/>
+                                          SelectionChanged="ToolboxSearchFilter_SelectionChanged" ToolTip="{DynamicResource Str_Legacy_e49bb886bb3e0db6}">
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_2b1846204652cbc2}"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Ui_Favorites}"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_e85b30d5c9ff6058}"/>
                                 </ComboBox>
                             </Grid>
                             <Grid Margin="0,0,0,8">
@@ -48,18 +48,21 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBox x:Name="ToolboxSearchBox" Padding="8,6" TextChanged="ToolboxSearchBox_TextChanged"
-                                         ToolTip="输入功能名称或关键词，搜索全部工具" AutomationProperties.Name="搜索百宝箱功能"/>
+                                         ToolTip="{DynamicResource Str_Legacy_5157dbea7ac3b728}" AutomationProperties.Name="{DynamicResource Str_Legacy_d7753f9876e58238}"/>
                                 <Button x:Name="ToolboxSearchPreviousButton" Grid.Column="1" Content="↑" Margin="6,0,0,0" Padding="9,4"
-                                        Focusable="False" Click="ToolboxSearchPrevious_Click" ToolTip="跳转上一个结果" AutomationProperties.Name="跳转上一个搜索结果"/>
+                                        Focusable="False" Click="ToolboxSearchPrevious_Click" ToolTip="{DynamicResource Str_Legacy_07e37c49be015110}" AutomationProperties.Name="{DynamicResource Str_Legacy_1a3af17167e6f44b}"/>
                                 <Button x:Name="ToolboxSearchNextButton" Grid.Column="2" Content="↓" Margin="4,0,0,0" Padding="9,4"
-                                        Focusable="False" Click="ToolboxSearchNext_Click" ToolTip="跳转下一个结果" AutomationProperties.Name="跳转下一个搜索结果"/>
+                                        Focusable="False" Click="ToolboxSearchNext_Click" ToolTip="{DynamicResource Str_Legacy_511b70a3a5f5cb15}" AutomationProperties.Name="{DynamicResource Str_Legacy_7e1c0d75c3a57048}"/>
                             </Grid>
+                            <CheckBox x:Name="ToolboxShowAllToolsCheck" Content="{DynamicResource Str_Legacy_9000334ef57236bf}" Margin="0,0,0,8"
+                                      Checked="ToolboxShowAllTools_Changed" Unchecked="ToolboxShowAllTools_Changed"
+                                      ToolTip="{DynamicResource Str_Legacy_baea963e60aba6a8}"/>
                             <TextBlock x:Name="ToolboxSearchCountText" FontSize="11" Margin="0,0,0,6" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <ListBox x:Name="AllToolboxItems" MaxHeight="300" MouseLeftButtonUp="AllToolboxItems_MouseLeftButtonUp"
-                                     SelectionChanged="AllToolboxItems_SelectionChanged" AutomationProperties.Name="百宝箱搜索结果"/>
-                            <TextBlock x:Name="ToolboxSearchEmptyText" Text="没有找到匹配的工具，请尝试其他关键词。" Visibility="Collapsed"
+                                     SelectionChanged="AllToolboxItems_SelectionChanged" AutomationProperties.Name="{DynamicResource Str_Legacy_6383b331c8a75418}"/>
+                            <TextBlock x:Name="ToolboxSearchEmptyText" Text="{DynamicResource Str_Legacy_979ebb4e3ec92cd9}" Visibility="Collapsed"
                                        TextWrapping="Wrap" Margin="6,12" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            <TextBlock Text="Enter 打开 · 右键收藏 · Esc 关闭" FontSize="11" Margin="0,8,0,0"
+                            <TextBlock Text="{DynamicResource Str_Legacy_2dcd82e2a6a5bc62}" FontSize="11" Margin="0,8,0,0"
                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </StackPanel>
                     </Border>
@@ -101,11 +104,11 @@
                             </Grid>
 
                             <WrapPanel Margin="0,0,0,8">
-                                <Button Content="红河原版图标下载" Click="AchOpenHonghe_Click" Margin="0,0,8,0"/>
-                                <Button Content="导入下载的 PNG" Click="AchImportIcon_Click" Margin="0,0,8,0"/>
-                                <Button Content="清除所选 PNG" Click="AchClearIcon_Click"/>
+                                <Button Content="{DynamicResource Str_Legacy_b7a65431691c7333}" Click="AchOpenHonghe_Click" Margin="0,0,8,0"/>
+                                <Button Content="{DynamicResource Str_Legacy_d5a8075447d31170}" Click="AchImportIcon_Click" Margin="0,0,8,0"/>
+                                <Button Content="{DynamicResource Str_Legacy_99b7c91a3799b159}" Click="AchClearIcon_Click"/>
                             </WrapPanel>
-                            <TextBlock x:Name="AchImportedIconText" Text="尚未选择红河 PNG。可从素材站下载后导入；未导入时按物品 ID 查找贴图。"
+                            <TextBlock x:Name="AchImportedIconText" Text="{DynamicResource Str_Legacy_237493cdb0ca086b}"
                                        TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,12"/>
                             <TextBlock Text="{DynamicResource Str_Ui_Advancement}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="AchNameBox" Margin="0,0,0,10" Padding="6,5" Text="Achievement Get!"/>
@@ -143,8 +146,8 @@
                                     HorizontalAlignment="Left">
                                 <StackPanel>
                                     <WrapPanel Orientation="Horizontal">
-                                        <Button Content="设置自己已经安装好的MC基岩版" Padding="12,6" Click="AchSetBedrockDir_Click"/>
-                                        <Button Content="清除" Padding="12,6" Margin="8,0,0,0" Click="AchClearBedrockDir_Click"/>
+                                        <Button Content="{DynamicResource Str_Legacy_3ec1a138247e3bb1}" Padding="12,6" Click="AchSetBedrockDir_Click"/>
+                                        <Button Content="{DynamicResource Str_Ui_Clear}" Padding="12,6" Margin="8,0,0,0" Click="AchClearBedrockDir_Click"/>
                                     </WrapPanel>
                                     <TextBlock x:Name="AchBedrockDirText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                                                TextWrapping="Wrap" MaxWidth="560" Margin="0,8,0,0"/>
@@ -244,7 +247,7 @@
                         <Border Grid.Column="0" Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="6">
                             <ListBox x:Name="LoaderListBox" BorderThickness="0" Background="Transparent"
                                      SelectionChanged="LoaderListBox_SelectionChanged">
-                                <ListBoxItem Content="Minecraft · JAR / JSON 本体" Tag="Minecraft" FontWeight="Bold"/>
+                                <ListBoxItem Content="{DynamicResource Str_Legacy_4db3e553531e3e46}" Tag="Minecraft" FontWeight="Bold"/>
                                 <ListBoxItem Content="OptiFine" Tag="OptiFine"/>
                                 <ListBoxItem Content="Forge" Tag="Forge"/>
                                 <ListBoxItem Content="NeoForge" Tag="NeoForge"/>
@@ -267,7 +270,7 @@
                             <ComboBox x:Name="LoaderVersionCombo" Margin="0,0,0,14" SelectionChanged="LoaderVersionCombo_SelectionChanged"/>
 
                             <WrapPanel Orientation="Horizontal">
-                                <Button x:Name="LoaderDownloadBtn" Content="下载所选文件" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,10,0" Click="LoaderDownload_Click" IsEnabled="False"/>
+                                <Button x:Name="LoaderDownloadBtn" Content="{DynamicResource Str_Legacy_06d1a4b628425ff1}" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,10,0" Click="LoaderDownload_Click" IsEnabled="False"/>
                                 <Button Content="{DynamicResource Str_Ui_Open_Folder}" Padding="14,7" Click="LoaderOpenFolder_Click"/>
                             </WrapPanel>
                             <TextBlock x:Name="LoaderStatusText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,10,0,0" TextWrapping="Wrap"/>
@@ -300,18 +303,18 @@
                             <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Margin="0,0,0,16"/>
 
                             <TextBlock Text="{DynamicResource Str_Ui_Memory_Optimization}" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="开启后，每次启动都会按设置页选择的动态范围或总内存百分比计算 -Xms/-Xmx。可在设置页修改上下限、固定值和内存信息的显示方式。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_768cbd51ebd715c5}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
-                            <CheckBox x:Name="MemOptCheck" Content="启用动态内存分配" Checked="MemOptCheck_Changed" Unchecked="MemOptCheck_Changed" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="MemOptCheck" Content="{DynamicResource Str_Legacy_eeb8055429c7ba3a}" Checked="MemOptCheck_Changed" Unchecked="MemOptCheck_Changed" Margin="0,0,0,10"/>
 
                             <!-- 内存优化触发时机：全局默认值，某个版本可以在「版本的单独设置」里单独覆盖。 -->
-                            <TextBlock Text="额外预览时机（实际启动始终重新计算）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_7d2f19a0b6b520ef}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <RadioButton x:Name="MemOptTimingBeforeLaunchRadio" GroupName="MemOptTiming"
-                                             Content="仅游戏启动前计算" Margin="0,0,20,0"
+                                             Content="{DynamicResource Str_Legacy_b6aa0d06f1b13db4}" Margin="0,0,20,0"
                                              Checked="MemOptTiming_Changed"/>
                                 <RadioButton x:Name="MemOptTimingOnOpenRadio" GroupName="MemOptTiming"
-                                             Content="启动器打开时也预览"
+                                             Content="{DynamicResource Str_Legacy_eda85c53ca3c28e6}"
                                              Checked="MemOptTiming_Changed"/>
                             </WrapPanel>
 
@@ -322,10 +325,10 @@
                 </TabItem>
 
                 <!-- ===== Tab 6：计算器 ===== -->
-                <TabItem Header="计算器">
+                <TabItem Header="{DynamicResource Str_Legacy_99cb6cfaa37b877d}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4">
-                            <TextBlock Text="基础四则运算计算器：支持键盘输入、百分比、正负号与退格；Enter 计算结果，Esc 清空。" FontSize="12"
+                            <TextBlock Text="{DynamicResource Str_Legacy_9fdfcfcc62756146}" FontSize="12"
                                        Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
                                        MaxWidth="640" HorizontalAlignment="Left"/>
                             <tools:CalculatorTool HorizontalAlignment="Left"/>
@@ -334,10 +337,10 @@
                 </TabItem>
 
                 <!-- ===== Tab 7：桌面便签 ===== -->
-                <TabItem x:Name="StickyNoteTabItem" Header="桌面便签">
+                <TabItem x:Name="StickyNoteTabItem" Header="{DynamicResource Str_Legacy_daf012c2cbbdf2d0}">
                     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MinWidth="620" MaxWidth="900">
-                            <TextBlock Text="本地便签：自动保存到启动器数据目录，可新建、删除、切换样式，并把任意便签作为置顶桌面便签打开。" FontSize="12"
+                            <TextBlock Text="{DynamicResource Str_Legacy_3ded751cbd8c2364}" FontSize="12"
                                        Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
                                        MaxWidth="640" HorizontalAlignment="Left"/>
                             <tools:StickyNotesTool/>
@@ -346,15 +349,15 @@
                 </TabItem>
 
                 <!-- ===== Tab 8：电脑清理 ===== -->
-                <TabItem Header="电脑清理">
+                <TabItem Header="{DynamicResource Str_Legacy_378e05c54e92d725}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="680" HorizontalAlignment="Left">
-                            <TextBlock Text="清理电脑临时垃圾" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="扫描并清理系统临时文件夹(%TEMP%、Windows\Temp)和常见浏览器缓存。只清理超过 6 小时未修改、确定是缓存/临时性质的文件，不会碰你的文档、下载、桌面等任何个人数据，正被占用的文件会自动跳过。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_850ae914fbc99f1a}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_565a79f20ee1c249}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <Button Content="扫描" Padding="14,7" Margin="0,0,10,0" Click="SysJunkScan_Click"/>
-                                <Button x:Name="SysJunkCleanBtn" Content="清理" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="SysJunkClean_Click" IsEnabled="False"/>
+                                <Button Content="{DynamicResource Str_Legacy_9aeaa5564137b191}" Padding="14,7" Margin="0,0,10,0" Click="SysJunkScan_Click"/>
+                                <Button x:Name="SysJunkCleanBtn" Content="{DynamicResource Str_Legacy_28508166d05cb6dc}" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="SysJunkClean_Click" IsEnabled="False"/>
                             </WrapPanel>
                             <TextBlock x:Name="SysJunkStatusText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -362,62 +365,62 @@
                 </TabItem>
 
                 <!-- ===== Tab 9：服务器测速 ===== -->
-                <TabItem Header="服务器测速">
+                <TabItem Header="{DynamicResource Str_Legacy_a870ec34a518d470}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="640" HorizontalAlignment="Left">
-                            <TextBlock Text="Minecraft 服务器测速 / MOTD 查询" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="查询 Java 1.7+ 服务器的延迟、MOTD、人数和版本。支持域名、IP、minecraft:// 或网页链接（只读取主机和显式端口，忽略路径）；端口留空先查 SRV，再使用 25565。网站域名需要实际提供 Minecraft 服务。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_ffadf85534bde2c6}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_bfacd5c789046f53}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
 
-                            <TextBlock Text="服务器地址" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_fb2485767e22d5f1}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="90"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBox x:Name="PingHostBox" Padding="6,5" Text="mc.hypixel.net"
-                                         ToolTip="域名、网址、IPv4 或 IPv6；带端口的 IPv6 使用 [地址]:端口"/>
+                                         ToolTip="{DynamicResource Str_Legacy_e39fc5792d04416c}"/>
                                 <TextBox x:Name="PingPortBox" Grid.Column="1" Padding="6,5" Margin="8,0,0,0"
-                                         ToolTip="端口可留空，默认 25565；地址已包含端口时无需重复填写"/>
+                                         ToolTip="{DynamicResource Str_Legacy_8fff4f125a673593}"/>
                             </Grid>
-                            <TextBlock Text="端口选填 · 留空自动查询 SRV / 默认 25565" FontSize="11" Margin="0,0,0,8"
+                            <TextBlock Text="{DynamicResource Str_Legacy_a9bb827612bce11d}" FontSize="11" Margin="0,0,0,8"
                                        Foreground="{DynamicResource TextSecondaryBrush}"/>
                             <WrapPanel>
-                                <Button x:Name="PingGoBtn" Content="开始测速" Style="{StaticResource PrimaryButton}"
+                                <Button x:Name="PingGoBtn" Content="{DynamicResource Str_Legacy_b0a4e789c08f43a0}" Style="{StaticResource PrimaryButton}"
                                         Padding="14,7" Margin="0,0,8,6" Click="PingGo_Click"/>
-                                <Button x:Name="PingLinkBtn" Content="检测本机链路速率" Padding="14,7" Margin="0,0,8,6" Click="PingLink_Click"/>
-                                <Button x:Name="PingCancelBtn" Content="取消" Padding="14,7" Margin="0,0,0,6" Click="PingCancel_Click" IsEnabled="False"/>
+                                <Button x:Name="PingLinkBtn" Content="{DynamicResource Str_Legacy_5055b463db777144}" Padding="14,7" Margin="0,0,8,6" Click="PingLink_Click"/>
+                                <Button x:Name="PingCancelBtn" Content="{DynamicResource Str_Lang_Cancel}" Padding="14,7" Margin="0,0,0,6" Click="PingCancel_Click" IsEnabled="False"/>
                             </WrapPanel>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12" Margin="0,14,0,0">
                                 <StackPanel>
                                     <TextBlock x:Name="PingResultText" FontSize="13" TextWrapping="Wrap"
-                                               Text="还没有测速结果。" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                               Text="{DynamicResource Str_Legacy_9e6def30dd31aab5}" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                     <TextBlock x:Name="PingLinkResultText" FontSize="12" TextWrapping="Wrap" Margin="0,10,0,0"
-                                               Text="本机链路速率尚未检测。无需服务器在线，也可以单独检测。" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                               Text="{DynamicResource Str_Legacy_e4d9d80a108d559e}" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 </StackPanel>
                             </Border>
-                            <TextBlock Text="链路速率是系统报告的本机网卡速率（bit/s），不是服务器带宽、下载速度或延迟换算值；Wi-Fi、VPN 和虚拟网卡可能只提供驱动报告值。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_0052455d253d48e8}"
                                        TextWrapping="Wrap" FontSize="11" Margin="0,8,0,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
 
                 <!-- ===== Tab 10：下界坐标换算 ===== -->
-                <TabItem Header="坐标换算">
+                <TabItem Header="{DynamicResource Str_Legacy_f42459c35e7f5e0a}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="480" HorizontalAlignment="Left">
-                            <TextBlock Text="主世界 / 下界坐标换算" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="下界里的 1 格对应主世界的 8 格，挖下界隧道传送是快速跨大陆移动的常用手段——填一边，另一边自动算出来（Y 坐标两边一致，不参与换算）。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_bce28d91e558ca22}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_8d86d5913c6be613}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="主世界坐标 (X, Z)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_5533121eaa64ceae}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,14">
                                 <TextBox x:Name="OverworldXBox" Width="140" Padding="6,5" Text="0" TextChanged="OverworldCoord_TextChanged"/>
                                 <TextBox x:Name="OverworldZBox" Width="140" Padding="6,5" Margin="10,0,0,0" Text="0" TextChanged="OverworldCoord_TextChanged"/>
                             </WrapPanel>
 
-                            <TextBlock Text="下界坐标 (X, Z)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_a31a7f7e37d2f555}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <WrapPanel Orientation="Horizontal">
                                 <TextBox x:Name="NetherXBox" Width="140" Padding="6,5" Text="0" TextChanged="NetherCoord_TextChanged"/>
                                 <TextBox x:Name="NetherZBox" Width="140" Padding="6,5" Margin="10,0,0,0" Text="0" TextChanged="NetherCoord_TextChanged"/>
@@ -429,11 +432,11 @@
                 </TabItem>
 
                 <!-- ===== Tab 11：聊天颜色代码编辑器 ===== -->
-                <TabItem Header="颜色代码编辑器">
+                <TabItem Header="{DynamicResource Str_Legacy_87b35eb866980f0b}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="680" HorizontalAlignment="Left">
-                            <TextBlock Text="聊天 / MOTD 颜色代码编辑器" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="点下面的色块把 § 颜色代码插入光标处，右侧实时预览游戏里的显示效果——服务器 MOTD、告示牌、记分板标题这些地方都能用这套代码。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_88c0a4af0fcfb832}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_ae00ddfae6d5977d}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
 
                             <WrapPanel x:Name="ColorSwatchPanel" Margin="0,0,0,6"/>
@@ -444,31 +447,31 @@
                                      Text="&amp;6欢迎来到 &amp;l&amp;c我的服务器&amp;r&amp;6！"
                                      TextChanged="ColorCodeInputBox_TextChanged"/>
 
-                            <TextBlock Text="预览" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Toolbox_Preview}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <Border Background="#2B2B2B" CornerRadius="6" Padding="12" Margin="0,0,0,10">
                                 <TextBlock x:Name="ColorCodePreviewText" FontSize="14" TextWrapping="Wrap" FontFamily="Consolas"/>
                             </Border>
 
                             <WrapPanel Orientation="Horizontal">
-                                <Button Content="复制代码" Padding="12,6" Margin="0,0,10,0" Click="ColorCodeCopy_Click"/>
-                                <Button Content="清空" Padding="12,6" Click="ColorCodeClear_Click"/>
+                                <Button Content="{DynamicResource Str_Ui_Copy_Code}" Padding="12,6" Margin="0,0,10,0" Click="ColorCodeCopy_Click"/>
+                                <Button Content="{DynamicResource Str_Ui_Clear}" Padding="12,6" Click="ColorCodeClear_Click"/>
                             </WrapPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
 
                 <!-- ===== Tab 12：系统内存监视 / 一键释放 ===== -->
-                <TabItem x:Name="MemoryMonitorTab" Header="系统内存监视">
+                <TabItem x:Name="MemoryMonitorTab" Header="{DynamicResource Str_Legacy_6552115e4b567e60}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="640" HorizontalAlignment="Left">
-                            <TextBlock Text="系统内存监视 / 一键释放" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="跟上面「内存优化」不同——那个只影响给游戏本身分配的 -Xms/-Xmx，这里看的是整台电脑当前的物理内存占用，「一键释放」会尝试让其它正在运行的桌面程序把暂时用不到的内存工作集交还给系统（不会关闭或影响它们的运行），适合开了很多软件、内存快见底时应急用一下。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_937808abdcb6dd49}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_5775d18df8efbcb9}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="14" Margin="0,0,0,10">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,8">
-                                        <TextBlock Text="内存占用" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        <TextBlock Text="{DynamicResource Str_Legacy_93e546b7b517d890}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         <TextBlock x:Name="MemMonPercentText" FontSize="12" FontWeight="Bold" HorizontalAlignment="Right" Text="--%"/>
                                     </Grid>
                                     <ProgressBar x:Name="MemMonBar" Height="10" Minimum="0" Maximum="100" Value="0" Margin="0,0,0,10"/>
@@ -477,8 +480,8 @@
                             </Border>
 
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <Button Content="刷新" Padding="14,7" Margin="0,0,10,0" Click="MemMonRefresh_Click"/>
-                                <Button x:Name="MemMonTrimBtn" Content="一键释放内存" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="MemMonTrim_Click"/>
+                                <Button Content="{DynamicResource Str_Common_Refresh}" Padding="14,7" Margin="0,0,10,0" Click="MemMonRefresh_Click"/>
+                                <Button x:Name="MemMonTrimBtn" Content="{DynamicResource Str_Legacy_0e64dc24d38869fc}" ToolTip="{DynamicResource Str_Legacy_eac2e6cbefbdde71}" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="MemMonTrim_Click"/>
                             </WrapPanel>
                             <TextBlock x:Name="MemMonStatusText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -486,41 +489,41 @@
                 </TabItem>
 
                 <!-- ===== Tab 13：离线 UUID 生成器 ===== -->
-                <TabItem Header="离线UUID生成器">
+                <TabItem Header="{DynamicResource Str_Legacy_f71dc9b27594e794}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="640" HorizontalAlignment="Left">
-                            <TextBlock Text="离线（正版无关）UUID 生成器" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="按 Minecraft 离线模式的算法（对 &quot;OfflinePlayer:用户名&quot; 取 MD5，再按 UUID v3 规则改写版本/变体位）本地算出该用户名对应的离线 UUID——跟你开一个离线账户实际拿到的 UUID完全一致，不需要联网查询，纯本地计算，同一个用户名任何时候算出来的结果都一样。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_b664da7f93c6b1ad}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_ac3def26def6c7ed}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="用户名" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_329a55da5bcd5bfe}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <TextBox x:Name="OfflineUuidNameBox" Width="220" Padding="6,5" Text="Steve" TextChanged="OfflineUuidNameBox_TextChanged"/>
                             </WrapPanel>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12">
                                 <StackPanel>
-                                    <TextBlock Text="离线 UUID（带短横线）" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                                    <TextBlock Text="{DynamicResource Str_Legacy_f0b2de14c809cfa8}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
                                     <TextBlock x:Name="OfflineUuidDashedText" FontSize="14" FontFamily="Consolas" Margin="0,0,0,8"/>
-                                    <TextBlock Text="离线 UUID（无短横线）" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                                    <TextBlock Text="{DynamicResource Str_Legacy_58a4dd4c5afa608a}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
                                     <TextBlock x:Name="OfflineUuidPlainText" FontSize="14" FontFamily="Consolas"/>
                                 </StackPanel>
                             </Border>
 
-                            <Button Content="复制带短横线格式" Padding="12,6" Margin="0,10,0,0" HorizontalAlignment="Left" Click="OfflineUuidCopy_Click"/>
+                            <Button Content="{DynamicResource Str_Legacy_1a4e3d488a2d2510}" Padding="12,6" Margin="0,10,0,0" HorizontalAlignment="Left" Click="OfflineUuidCopy_Click"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
 
                 <!-- ===== Tab 14：JVM 参数生成器 ===== -->
-                <TabItem Header="JVM参数生成器">
+                <TabItem Header="{DynamicResource Str_Legacy_b9bcbf5ba377432b}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="680" HorizontalAlignment="Left">
-                            <TextBlock Text="JVM 启动参数生成器" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="按分配给游戏的内存大小、CPU 核数、游戏版本三个条件，生成一套业界常用的 G1 垃圾回收调优参数（俗称 Aikar's Flags 的简化版），能明显减少长时间游玩后的卡顿/掉帧。生成结果可以直接复制粘贴到「设置」页的自定义 JVM 参数里，不需要自己去查每个参数是什么意思。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_907f98ae6cff48d8}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_35a660ec7e04a622}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="分配内存 (GB)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_3b714afa3672aaee}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <ComboBox x:Name="JvmMemCombo" Width="160" HorizontalAlignment="Left" Margin="0,0,0,10" SelectionChanged="JvmGenOption_Changed">
                                 <ComboBoxItem Content="2 GB" Tag="2"/>
                                 <ComboBoxItem Content="4 GB" Tag="4" IsSelected="True"/>
@@ -530,52 +533,52 @@
                                 <ComboBoxItem Content="16 GB" Tag="16"/>
                             </ComboBox>
 
-                            <TextBlock Text="CPU 核心数" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_367f8e5a18792a21}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <ComboBox x:Name="JvmCoreCombo" Width="160" HorizontalAlignment="Left" Margin="0,0,0,10" SelectionChanged="JvmGenOption_Changed">
-                                <ComboBoxItem Content="2 核" Tag="2"/>
-                                <ComboBoxItem Content="4 核" Tag="4" IsSelected="True"/>
-                                <ComboBoxItem Content="6 核" Tag="6"/>
-                                <ComboBoxItem Content="8 核及以上" Tag="8"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_fe5c381d5f421476}" Tag="2"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_a39914ca48301252}" Tag="4" IsSelected="True"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_69ff24a85882cfce}" Tag="6"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_66abb319cb710fd4}" Tag="8"/>
                             </ComboBox>
 
-                            <TextBlock Text="游戏版本" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Ui_Game_Version}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <ComboBox x:Name="JvmVersionCombo" Width="220" HorizontalAlignment="Left" Margin="0,0,0,14" SelectionChanged="JvmGenOption_Changed">
-                                <ComboBoxItem Content="1.17 及以上（现代版本）" Tag="modern" IsSelected="True"/>
-                                <ComboBoxItem Content="1.16 及以下（旧版本）" Tag="legacy"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_4164f03c38fe6860}" Tag="modern" IsSelected="True"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_a61f2c3283502122}" Tag="legacy"/>
                             </ComboBox>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12" Margin="0,0,0,10">
                                 <TextBox x:Name="JvmResultText" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
                                          BorderThickness="0" Background="Transparent" FontFamily="Consolas" FontSize="12"/>
                             </Border>
-                            <Button Content="复制参数" Padding="12,6" HorizontalAlignment="Left" Click="JvmGenCopy_Click"/>
+                            <Button Content="{DynamicResource Str_Legacy_6dba281b246bce59}" Padding="12,6" HorizontalAlignment="Left" Click="JvmGenCopy_Click"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
 
                 <!-- ===== Tab 15：材质包/资源包完整性校验 ===== -->
-                <TabItem Header="资源包完整性校验">
+                <TabItem Header="{DynamicResource Str_Legacy_e75ac2f1256e85c5}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="680" HorizontalAlignment="Left">
-                            <TextBlock Text="资源包 / 材质包完整性校验" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="选一个 .zip 格式的资源包文件，计算它的 SHA1 值（服务器 server.properties 里的 resource-pack-sha1、或对方发给你的\u201c官方校验值\u201d用的就是该），同时读取包内 pack.mcmeta 的 pack_format 版本号，可以粘贴一个\u201c期望的 SHA1\u201d进来自动比对是否一致，用来确认下载到的资源包文件没有被损坏或篡改。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_30da4e0af0f079e7}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_785aa91a8f7425a9}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                <Button Content="选择资源包 (.zip)" Padding="14,7" Margin="0,0,10,0" Click="RpVerifyBrowse_Click"/>
-                                <TextBlock x:Name="RpVerifyFileText" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Text="尚未选择文件"/>
+                                <Button Content="{DynamicResource Str_Legacy_f63e4ae368ac4fcc}" Padding="14,7" Margin="0,0,10,0" Click="RpVerifyBrowse_Click"/>
+                                <TextBlock x:Name="RpVerifyFileText" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Text="{DynamicResource Str_Ui_No_File_Selected}"/>
                             </WrapPanel>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12" Margin="0,0,0,10">
                                 <StackPanel>
                                     <TextBlock Text="pack_format" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
                                     <TextBlock x:Name="RpVerifyFormatText" FontSize="13" Margin="0,0,0,8" Text="--"/>
-                                    <TextBlock Text="计算出的 SHA1" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
+                                    <TextBlock Text="{DynamicResource Str_Legacy_a0e49e2b7ae60949}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,2"/>
                                     <TextBlock x:Name="RpVerifySha1Text" FontSize="13" FontFamily="Consolas" TextWrapping="Wrap" Text="--"/>
                                 </StackPanel>
                             </Border>
 
-                            <TextBlock Text="期望的 SHA1（可选，留空则只显示计算结果不比对）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_04370336f8bb8923}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="RpVerifyExpectedBox" Margin="0,0,0,10" Padding="6,5" FontFamily="Consolas" TextChanged="RpVerifyExpectedBox_TextChanged"/>
 
                             <TextBlock x:Name="RpVerifyResultText" FontSize="13" FontWeight="Bold" TextWrapping="Wrap"/>
@@ -584,11 +587,11 @@
                 </TabItem>
 
                 <!-- ===== Tab 16：快捷键速查表 ===== -->
-                <TabItem Header="快捷键速查表">
+                <TabItem Header="{DynamicResource Str_Legacy_a5dfff9b1b336431}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="680" HorizontalAlignment="Left">
-                            <TextBlock Text="常用快捷键速查表" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="纯静态参考表，不需要联网，游戏里记不清按键的时候切过来看一眼就行。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_9105de8a27021172}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_197ce95591c33976}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
 
                             <ItemsControl x:Name="KeyRefList"/>
@@ -597,36 +600,36 @@
                 </TabItem>
 
                 <!-- ===== Tab 17：随机种子生成器 ===== -->
-                <TabItem Header="随机种子生成器">
+                <TabItem Header="{DynamicResource Str_Legacy_ed29e04ca687f96d}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="640" HorizontalAlignment="Left">
-                            <TextBlock Text="随机存档种子生成器" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="一键生成一个随机的存档种子，创建新世界时可以直接粘贴到\u201c种子\u201d输入框——纯本地随机数生成，不是查已有地图的种子。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_2e2315a10a752287}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_38d1a11a724e4cdf}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                <RadioButton x:Name="SeedNumericRadio" Content="纯数字种子" GroupName="SeedType" IsChecked="True" Margin="0,0,20,0" Checked="SeedTypeRadio_Changed"/>
-                                <RadioButton x:Name="SeedStringRadio" Content="字符串种子" GroupName="SeedType" Checked="SeedTypeRadio_Changed"/>
+                                <RadioButton x:Name="SeedNumericRadio" Content="{DynamicResource Str_Legacy_b477f51e4567d0a3}" GroupName="SeedType" IsChecked="True" Margin="0,0,20,0" Checked="SeedTypeRadio_Changed"/>
+                                <RadioButton x:Name="SeedStringRadio" Content="{DynamicResource Str_Legacy_a49eb91b119de119}" GroupName="SeedType" Checked="SeedTypeRadio_Changed"/>
                             </WrapPanel>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12" Margin="0,0,0,10">
-                                <TextBlock x:Name="SeedResultText" FontSize="16" FontFamily="Consolas" Text="点下面的按钮生成一个种子"/>
+                                <TextBlock x:Name="SeedResultText" FontSize="16" FontFamily="Consolas" Text="{DynamicResource Str_Legacy_22feff7dd03424d3}"/>
                             </Border>
 
                             <WrapPanel Orientation="Horizontal">
-                                <Button x:Name="SeedGenBtn" Content="生成种子" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,10,0" Click="SeedGen_Click"/>
-                                <Button Content="复制" Padding="14,7" Click="SeedCopy_Click"/>
+                                <Button x:Name="SeedGenBtn" Content="{DynamicResource Str_Legacy_68cef5aca5d27bd9}" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,10,0" Click="SeedGen_Click"/>
+                                <Button Content="{DynamicResource Str_Legacy_363201971d6658d8}" Padding="14,7" Click="SeedCopy_Click"/>
                             </WrapPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
 
                 <!-- ===== 种子结构查询：WebView2 懒加载，只有用户打开本工具后才创建浏览器。 ===== -->
-                <TabItem Header="种子结构查询">
+                <TabItem Header="{DynamicResource Str_Legacy_2aaa493c20d91e9a}">
                     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4">
-                            <TextBlock Text="种子结构查询 / Seed Map" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="输入世界种子后在内嵌地图中查询村庄、要塞、远古城市、林地府邸、下界堡垒等结构。查询页面由 Chunkbase 提供，需要联网；WebView2 只在点“打开查询地图”后加载。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_5e61422653a615cf}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_0dee3643ab74014c}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" MaxWidth="760" HorizontalAlignment="Left"/>
                             <tools:SeedStructureQueryTool/>
                         </StackPanel>
@@ -634,17 +637,17 @@
                 </TabItem>
 
                 <!-- ===== Tab 18：经验等级计算器 ===== -->
-                <TabItem Header="经验等级计算器">
+                <TabItem Header="{DynamicResource Str_Legacy_7b5c780035395c59}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="640" HorizontalAlignment="Left">
-                            <TextBlock Text="经验等级 / 经验值互算" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="按官方公式换算等级和累计经验值（Experience Orb 总量），两边填一边、另一边自动算，附带算出升到下一级还差多少经验。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_251005a040d55b5f}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_4f22e33a6e55e4a2}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="经验等级" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_0d8927a450ded0f4}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="XpLevelBox" Width="160" HorizontalAlignment="Left" Padding="6,5" Text="30" Margin="0,0,0,14" TextChanged="XpLevelBox_TextChanged"/>
 
-                            <TextBlock Text="累计经验值（总经验）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_269df8732fee68ee}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="XpTotalBox" Width="160" HorizontalAlignment="Left" Padding="6,5" Margin="0,0,0,14" TextChanged="XpTotalBox_TextChanged"/>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12">
@@ -655,21 +658,21 @@
                 </TabItem>
 
                 <!-- ===== Tab 19：三维坐标距离计算器 ===== -->
-                <TabItem Header="坐标距离计算器">
+                <TabItem Header="{DynamicResource Str_Legacy_2ca53c63af91a921}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="520" HorizontalAlignment="Left">
-                            <TextBlock Text="两点坐标距离计算" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="填入两个坐标点，算出直线距离（含 Y 轴）和水平距离（只算 X/Z，不看高度差）——找基地、算鞘翅飞行路程、判断信标/出生点范围时都用得上。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_3d4d1699ad5bca59}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_32a82551409ada49}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="坐标点 A (X, Y, Z)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_7db8289d98958fa2}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,14">
                                 <TextBox x:Name="DistAxBox" Width="100" Padding="6,5" Text="0" TextChanged="DistBox_TextChanged"/>
                                 <TextBox x:Name="DistAyBox" Width="100" Padding="6,5" Margin="8,0,0,0" Text="64" TextChanged="DistBox_TextChanged"/>
                                 <TextBox x:Name="DistAzBox" Width="100" Padding="6,5" Margin="8,0,0,0" Text="0" TextChanged="DistBox_TextChanged"/>
                             </WrapPanel>
 
-                            <TextBlock Text="坐标点 B (X, Y, Z)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_65b43c537fcd63b6}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,14">
                                 <TextBox x:Name="DistBxBox" Width="100" Padding="6,5" Text="100" TextChanged="DistBox_TextChanged"/>
                                 <TextBox x:Name="DistByBox" Width="100" Padding="6,5" Margin="8,0,0,0" Text="64" TextChanged="DistBox_TextChanged"/>
@@ -678,9 +681,9 @@
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12">
                                 <StackPanel>
-                                    <TextBlock Text="直线距离（3D）" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{DynamicResource Str_Legacy_e54dca5d9d12398f}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                     <TextBlock x:Name="Dist3DText" FontSize="16" FontFamily="Consolas" Margin="0,0,0,8"/>
-                                    <TextBlock Text="水平距离（仅 X/Z）" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{DynamicResource Str_Legacy_af3c485a5bbe180a}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                     <TextBlock x:Name="DistXZText" FontSize="16" FontFamily="Consolas"/>
                                 </StackPanel>
                             </Border>
@@ -689,37 +692,37 @@
                 </TabItem>
 
                 <!-- ===== Tab 20：常用指令生成器 ===== -->
-                <TabItem Header="指令生成器">
+                <TabItem Header="{DynamicResource Str_Legacy_d9ea4e8fd98d86c7}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="640" HorizontalAlignment="Left">
-                            <TextBlock Text="常用作弊指令生成器" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="挑一种指令、填好参数，下面直接拼出完整指令，游戏里打开聊天栏粘贴回车即可，不用自己记参数顺序。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_e034ff71022a4676}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_ec93858132985a10}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="指令类型" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_255a6a083f5fa455}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <ComboBox x:Name="CmdTypeCombo" Width="220" HorizontalAlignment="Left" Margin="0,0,0,14" SelectedIndex="0" SelectionChanged="CmdGenOption_Changed">
-                                <ComboBoxItem Content="给予物品 /give"/>
-                                <ComboBoxItem Content="传送 /tp"/>
-                                <ComboBoxItem Content="切换游戏模式 /gamemode"/>
-                                <ComboBoxItem Content="设置时间 /time set"/>
-                                <ComboBoxItem Content="设置天气 /weather"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_99113b0fdfa089b4}"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_d058f9f8222b0799}"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_113eceef0c483b8f}"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_9c2d0ce5ded6aae7}"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_af4620ad6e708adb}"/>
                             </ComboBox>
 
                             <!-- /give 参数 -->
                             <StackPanel x:Name="CmdGivePanel">
-                                <TextBlock Text="玩家名（留空则用 @p 最近玩家）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_a6c33f0ef4402960}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                                 <TextBox x:Name="CmdGivePlayerBox" Margin="0,0,0,10" Padding="6,5" TextChanged="CmdGenOption_TextChanged"/>
-                                <TextBlock Text="物品 ID" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{DynamicResource Str_Toolbox_ItemId}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                                 <TextBox x:Name="CmdGiveItemBox" Margin="0,0,0,10" Padding="6,5" Text="minecraft:diamond" TextChanged="CmdGenOption_TextChanged"/>
-                                <TextBlock Text="数量" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_fe4175f69690328c}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                                 <TextBox x:Name="CmdGiveCountBox" Width="100" HorizontalAlignment="Left" Margin="0,0,0,10" Padding="6,5" Text="1" TextChanged="CmdGenOption_TextChanged"/>
                             </StackPanel>
 
                             <!-- /tp 参数 -->
                             <StackPanel x:Name="CmdTpPanel" Visibility="Collapsed">
-                                <TextBlock Text="玩家名（留空则用 @p 最近玩家）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_a6c33f0ef4402960}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                                 <TextBox x:Name="CmdTpPlayerBox" Margin="0,0,0,10" Padding="6,5" TextChanged="CmdGenOption_TextChanged"/>
-                                <TextBlock Text="目标坐标 (X Y Z)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_baa0aaa42847e4e4}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                                 <WrapPanel Orientation="Horizontal">
                                     <TextBox x:Name="CmdTpXBox" Width="100" Padding="6,5" Text="0" TextChanged="CmdGenOption_TextChanged"/>
                                     <TextBox x:Name="CmdTpYBox" Width="100" Padding="6,5" Margin="8,0,0,0" Text="64" TextChanged="CmdGenOption_TextChanged"/>
@@ -729,55 +732,55 @@
 
                             <!-- /gamemode 参数 -->
                             <StackPanel x:Name="CmdGamemodePanel" Visibility="Collapsed">
-                                <TextBlock Text="模式" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_3630b8a779aae9e4}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                                 <ComboBox x:Name="CmdGamemodeCombo" Width="200" HorizontalAlignment="Left" Margin="0,0,0,10" SelectedIndex="0" SelectionChanged="CmdGenOption_Changed">
-                                    <ComboBoxItem Content="survival（生存）"/>
-                                    <ComboBoxItem Content="creative（创造）"/>
-                                    <ComboBoxItem Content="adventure（冒险）"/>
-                                    <ComboBoxItem Content="spectator（旁观）"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_c3a956086ffcef85}"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_f35f189fa1fe35c9}"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_ba53bbce52612c82}"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_13942d0550c52392}"/>
                                 </ComboBox>
-                                <TextBlock Text="玩家名（留空则作用于自己）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_462bc6c56cda316e}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                                 <TextBox x:Name="CmdGamemodePlayerBox" Margin="0,0,0,10" Padding="6,5" TextChanged="CmdGenOption_TextChanged"/>
                             </StackPanel>
 
                             <!-- /time set 参数 -->
                             <StackPanel x:Name="CmdTimePanel" Visibility="Collapsed">
-                                <TextBlock Text="时间" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_cb9a6ae849abbe2e}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                                 <ComboBox x:Name="CmdTimeCombo" Width="200" HorizontalAlignment="Left" Margin="0,0,0,10" SelectedIndex="0" SelectionChanged="CmdGenOption_Changed">
-                                    <ComboBoxItem Content="day（白天，1000）"/>
-                                    <ComboBoxItem Content="noon（正午，6000）"/>
-                                    <ComboBoxItem Content="night（夜晚，13000）"/>
-                                    <ComboBoxItem Content="midnight（午夜，18000）"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_b8b6baa482bfa352}"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_7f1c3b57be45a615}"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_46387896f476cfd2}"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_bf32020e7cf98036}"/>
                                 </ComboBox>
                             </StackPanel>
 
                             <!-- /weather 参数 -->
                             <StackPanel x:Name="CmdWeatherPanel" Visibility="Collapsed">
-                                <TextBlock Text="天气" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{DynamicResource Str_Legacy_d02e07ef29c98bc3}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                                 <ComboBox x:Name="CmdWeatherCombo" Width="200" HorizontalAlignment="Left" Margin="0,0,0,10" SelectedIndex="0" SelectionChanged="CmdGenOption_Changed">
-                                    <ComboBoxItem Content="clear（晴天）"/>
-                                    <ComboBoxItem Content="rain（下雨）"/>
-                                    <ComboBoxItem Content="thunder（雷雨）"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_fac548c9e8989871}"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_1479c0efba06959a}"/>
+                                    <ComboBoxItem Content="{DynamicResource Str_Legacy_f74f102708334671}"/>
                                 </ComboBox>
                             </StackPanel>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12" Margin="0,4,0,10">
                                 <TextBlock x:Name="CmdResultText" FontSize="14" FontFamily="Consolas" TextWrapping="Wrap"/>
                             </Border>
-                            <Button Content="复制指令" Padding="12,6" HorizontalAlignment="Left" Click="CmdGenCopy_Click"/>
+                            <Button Content="{DynamicResource Str_Legacy_7d6f6917f0509611}" Padding="12,6" HorizontalAlignment="Left" Click="CmdGenCopy_Click"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
 
                 <!-- ===== Tab 21：Base64 编码/解码 ===== -->
-                <TabItem Header="Base64编解码">
+                <TabItem Header="{DynamicResource Str_Legacy_aec11ec9ba741adb}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="680" HorizontalAlignment="Left">
-                            <TextBlock Text="Base64 文本编码 / 解码" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="通用文本工具，跟 Minecraft 本身没有强绑定——皮肤站接口返回值、部分 Mod 的配置字段偶尔会用到 Base64，这里可以直接互转，按 UTF-8 处理文本。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_cfc033f39d209c47}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_376d9a5dcd1ab585}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="原文" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_1e44909d8efdb64f}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="B64PlainBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="70" Padding="8" Margin="0,0,0,10" TextChanged="B64PlainBox_TextChanged"/>
 
                             <TextBlock Text="Base64" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
@@ -786,26 +789,26 @@
                             <TextBlock x:Name="B64StatusText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" TextWrapping="Wrap"/>
 
                             <WrapPanel Orientation="Horizontal">
-                                <Button Content="复制 Base64" Padding="12,6" Margin="0,0,10,0" Click="B64CopyEncoded_Click"/>
-                                <Button Content="复制原文" Padding="12,6" Margin="0,0,10,0" Click="B64CopyPlain_Click"/>
-                                <Button Content="清空" Padding="12,6" Click="B64Clear_Click"/>
+                                <Button Content="{DynamicResource Str_Legacy_390edde5ffc9f00d}" Padding="12,6" Margin="0,0,10,0" Click="B64CopyEncoded_Click"/>
+                                <Button Content="{DynamicResource Str_Legacy_e734aa5c7480e627}" Padding="12,6" Margin="0,0,10,0" Click="B64CopyPlain_Click"/>
+                                <Button Content="{DynamicResource Str_Ui_Clear}" Padding="12,6" Click="B64Clear_Click"/>
                             </WrapPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
 
                 <!-- ===== Tab 22：游戏内时间换算器 ===== -->
-                <TabItem Header="游戏时间换算">
+                <TabItem Header="{DynamicResource Str_Legacy_78d95b1363ec9d57}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="640" HorizontalAlignment="Left">
-                            <TextBlock Text="游戏内时间 / 现实时间换算" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="Minecraft 里一个整天是 24000 tick，按 20 tick/秒运行，正好对应现实 20 分钟——填游戏 tick（比如 /time query daytime 查到的数值）能换算出对应现实分钟数和大致时刻（0 点=日出），也支持反过来从现实分钟数推算 tick。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_bbcb38d2189fcd15}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_a57e5839789fcd78}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="游戏 Tick（0 ~ 23999）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_68f4a2afa45ff7a6}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="GtTickBox" Width="160" HorizontalAlignment="Left" Padding="6,5" Text="0" Margin="0,0,0,14" TextChanged="GtTickBox_TextChanged"/>
 
-                            <TextBlock Text="现实分钟数（从当天日出开始算）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_dc3cf78ab2a159f0}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="GtMinuteBox" Width="160" HorizontalAlignment="Left" Padding="6,5" Margin="0,0,0,14" TextChanged="GtMinuteBox_TextChanged"/>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12">
@@ -816,21 +819,21 @@
                 </TabItem>
 
                 <!-- ===== Tab 23：物品堆叠 / 箱子格子计算器 ===== -->
-                <TabItem Header="堆叠格子计算器">
+                <TabItem Header="{DynamicResource Str_Legacy_d6713e816a914b65}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="560" HorizontalAlignment="Left">
-                            <TextBlock Text="物品数量 / 箱子格子换算" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="填物品总数和每组堆叠上限（大多数物品是 64，药水/装备/工具等不可堆叠物品填 1），算出需要多少组、多少个单箱（27 格）和双箱（54 格）才装得下。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_5f9ba02649f8fbff}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_a36a5af64d725417}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="物品总数" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_1a7886378668c65c}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="StackCountBox" Width="160" HorizontalAlignment="Left" Padding="6,5" Text="1000" Margin="0,0,0,14" TextChanged="StackCalc_TextChanged"/>
 
-                            <TextBlock Text="每组堆叠上限" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_841f39b68c1b3067}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <ComboBox x:Name="StackSizeCombo" Width="160" HorizontalAlignment="Left" Margin="0,0,0,14" SelectedIndex="0" SelectionChanged="StackCalc_SelectionChanged">
-                                <ComboBoxItem Content="64（大多数物品）"/>
-                                <ComboBoxItem Content="16（雪球/鸡蛋/告示牌等）"/>
-                                <ComboBoxItem Content="1（工具/装备/药水等）"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_4ceeb83499fa9ca1}"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_f0fe3e58b1e4cdf0}"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_08ea268f947f4013}"/>
                             </ComboBox>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12">
@@ -841,14 +844,14 @@
                 </TabItem>
 
                 <!-- ===== Tab 24：RGB 转 MC 文本颜色代码 ===== -->
-                <TabItem Header="RGB颜色转换">
+                <TabItem Header="{DynamicResource Str_Legacy_103110c399675ddd}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="560" HorizontalAlignment="Left">
-                            <TextBlock Text="RGB / 十六进制 转 Minecraft 文本颜色代码" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="1.16 以后聊天文本、书本、记分板支持任意 RGB 自定义颜色，格式是 &amp;#RRGGBB（部分服务端插件用 &amp;x&amp;R&amp;R&amp;G&amp;G&amp;B&amp;B 这种逐字符写法，下面两种都给出）。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_ecedabfb21daf009}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_2c8f5c05f110c322}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="十六进制颜色（如 FF8800，不带 #）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_aa470660f7a768e8}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="RgbHexBox" Width="200" HorizontalAlignment="Left" Padding="6,5" Text="FF8800" Margin="0,0,0,14" TextChanged="RgbConvert_TextChanged"/>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12" Margin="0,0,0,10">
@@ -857,9 +860,9 @@
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12">
                                 <StackPanel>
-                                    <TextBlock Text="&amp;#RRGGBB 格式" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{DynamicResource Str_Legacy_1491a0656cd01090}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                     <TextBlock x:Name="RgbShortText" FontSize="14" FontFamily="Consolas" Margin="0,0,0,8"/>
-                                    <TextBlock Text="&amp;x 逐字符格式" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{DynamicResource Str_Legacy_9ca57914409948e1}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                     <TextBlock x:Name="RgbLongText" FontSize="14" FontFamily="Consolas"/>
                                 </StackPanel>
                             </Border>
@@ -868,22 +871,22 @@
                 </TabItem>
 
                 <!-- ===== Tab 25：红石中继器延时计算器 ===== -->
-                <TabItem Header="红石延时计算器">
+                <TabItem Header="{DynamicResource Str_Legacy_631547072cf06748}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="560" HorizontalAlignment="Left">
-                            <TextBlock Text="红石中继器链延时计算" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="每个中继器有 1~4 档延时，每档 1 红石 tick（0.1 秒，游戏内 2 游戏 tick）。填中继器个数和每个用第几档，算出这一串总共延时多少红石 tick、多少秒——搭时序电路/自动农场常用。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_543f0f440659f65f}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_c647a49acd1d6dce}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="中继器数量" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_9116a10b17cc6a93}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="RedstoneCountBox" Width="160" HorizontalAlignment="Left" Padding="6,5" Text="4" Margin="0,0,0,14" TextChanged="RedstoneCalc_TextChanged"/>
 
-                            <TextBlock Text="每个的档位（1~4）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_e482268f464253c9}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <ComboBox x:Name="RedstoneTickCombo" Width="160" HorizontalAlignment="Left" Margin="0,0,0,14" SelectedIndex="0" SelectionChanged="RedstoneCalc_SelectionChanged">
-                                <ComboBoxItem Content="1 档（最短）"/>
-                                <ComboBoxItem Content="2 档"/>
-                                <ComboBoxItem Content="3 档"/>
-                                <ComboBoxItem Content="4 档（最长）"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_14225cef650a82c3}"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_80ed469bd034cb57}"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_16b2b5b1c6040b58}"/>
+                                <ComboBoxItem Content="{DynamicResource Str_Legacy_313d3d413b06340e}"/>
                             </ComboBox>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12">
@@ -894,15 +897,15 @@
                 </TabItem>
 
                 <!-- ===== Tab 26：随机玩家名生成器 ===== -->
-                <TabItem Header="随机玩家名生成器">
+                <TabItem Header="{DynamicResource Str_Legacy_7fd59f89ce06b8dc}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="560" HorizontalAlignment="Left">
-                            <TextBlock Text="随机玩家名生成器" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="纯本地按词根拼接生成，只保证符合 Minecraft 用户名规则（3~16 位，仅字母/数字/下划线），不保证该名字在正版没被注册，正式使用前建议自己去核实一下是否可用。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_7fd59f89ce06b8dc}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_b7f2f3a25b5975dc}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                <Button x:Name="NameGenBtn" Content="生成一批（8 个）" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="NameGen_Click"/>
+                                <Button x:Name="NameGenBtn" Content="{DynamicResource Str_Legacy_c400babe32dba6b1}" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="NameGen_Click"/>
                             </WrapPanel>
 
                             <ItemsControl x:Name="NameGenList"/>
@@ -911,14 +914,14 @@
                 </TabItem>
 
                 <!-- ===== Tab 27：服务器 MOTD 长度检查器 ===== -->
-                <TabItem Header="MOTD长度检查">
+                <TabItem Header="{DynamicResource Str_Legacy_3518fa2949dd6ddf}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="680" HorizontalAlignment="Left">
-                            <TextBlock Text="服务器 MOTD 长度 / 换行检查" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="server.properties 里的 motd 每行在多人游戏列表通常只能显示约 45 个西文字符（中文按 2 个宽度算），超出会被截断或挤压显示；用 \n 表示换行，最多两行。下面按输入内容实时估算每行显示宽度是否超限。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_5af8a65864365288}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_0165f391933878cc}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="MOTD 内容（用 \n 表示换行）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_35634db0a3f96a5b}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="MotdInputBox" AcceptsReturn="False" TextWrapping="Wrap" MinHeight="50" Padding="8" Margin="0,0,0,10"
                                      Text="§6我的服务器\n§a欢迎加入游玩！" TextChanged="MotdInputBox_TextChanged"/>
 
@@ -928,20 +931,20 @@
                 </TabItem>
 
                 <!-- ===== Tab 28：时间戳转换器 ===== -->
-                <TabItem Header="时间戳转换器">
+                <TabItem Header="{DynamicResource Str_Legacy_97614405ead88de1}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="560" HorizontalAlignment="Left">
-                            <TextBlock Text="Unix 时间戳 / 日期时间互转" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="服务器日志、崩溃报告、部分 Mod 配置里常见的是秒级或毫秒级 Unix 时间戳，这里按本机所在时区互相换算，方便对照日志时间线。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_0d091fefbce44c90}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_7a124f78a8001456}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="Unix 时间戳（自动识别秒/毫秒）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_c1a42ee6127d20ce}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,14">
                                 <TextBox x:Name="TsInputBox" Width="220" Padding="6,5" TextChanged="TsInputBox_TextChanged"/>
-                                <Button Content="填入当前时间" Padding="10,5" Margin="8,0,0,0" Click="TsNow_Click"/>
+                                <Button Content="{DynamicResource Str_Legacy_be7b4404ead12d92}" Padding="10,5" Margin="8,0,0,0" Click="TsNow_Click"/>
                             </WrapPanel>
 
-                            <TextBlock Text="本地日期时间（yyyy-MM-dd HH:mm:ss）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_2fe7f7cf488ee28a}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="TsDateBox" Width="220" HorizontalAlignment="Left" Padding="6,5" Margin="0,0,0,14" TextChanged="TsDateBox_TextChanged"/>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12">
@@ -952,21 +955,21 @@
                 </TabItem>
 
                 <!-- ===== Tab 29：服务器地址解析器 ===== -->
-                <TabItem Header="服务器地址解析">
+                <TabItem Header="{DynamicResource Str_Legacy_86d2ca5ed0e4c8de}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="560" HorizontalAlignment="Left">
-                            <TextBlock Text="服务器地址解析 / 格式校验" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="粘贴 host:port 或纯域名/IP，拆出主机名和端口并做基本格式校验（端口范围、IPv4 格式），添加服务器之前先确认一下格式没写错。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_889a4cc92ed93810}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_1d6d7a5eb978c1dd}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="服务器地址" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_fb2485767e22d5f1}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="AddrParseInputBox" Margin="0,0,0,14" Padding="6,5" Text="play.example.com:25565" TextChanged="AddrParseInputBox_TextChanged"/>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12">
                                 <StackPanel>
-                                    <TextBlock Text="主机名 / IP" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{DynamicResource Str_Legacy_dddd6b52fb312970}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                     <TextBlock x:Name="AddrParseHostText" FontSize="14" FontFamily="Consolas" Margin="0,0,0,8"/>
-                                    <TextBlock Text="端口" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{DynamicResource Str_Legacy_e9cfd72702112a66}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                                     <TextBlock x:Name="AddrParsePortText" FontSize="14" FontFamily="Consolas" Margin="0,0,0,8"/>
                                     <TextBlock x:Name="AddrParseStatusText" FontSize="12" TextWrapping="Wrap"/>
                                 </StackPanel>
@@ -976,17 +979,17 @@
                 </TabItem>
 
                 <!-- ===== Tab 30：药水持续时间换算 ===== -->
-                <TabItem Header="药水时长换算">
+                <TabItem Header="{DynamicResource Str_Legacy_3665328bab534db0}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="560" HorizontalAlignment="Left">
-                            <TextBlock Text="药水效果持续时间换算" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="/effect give 指令里的时间参数单位是秒，游戏内部按 tick（20 tick=1 秒）计时，这里互相换算，同时给出常见的延长型/浓缩型药水时长参考倍率提示。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_09cf5506aa76b444}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_dae2d2e8b8a7a440}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="秒" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_ea45b5a2afa7edb5}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="PotionSecBox" Width="160" HorizontalAlignment="Left" Padding="6,5" Text="180" Margin="0,0,0,14" TextChanged="PotionSecBox_TextChanged"/>
 
-                            <TextBlock Text="游戏 Tick" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_852f1ad82ce92cc1}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="PotionTickBox" Width="160" HorizontalAlignment="Left" Padding="6,5" Margin="0,0,0,14" TextChanged="PotionTickBox_TextChanged"/>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12">
@@ -997,11 +1000,11 @@
                 </TabItem>
 
                 <!-- ===== Tab 31：颜色代码速查表 ===== -->
-                <TabItem Header="颜色代码速查表">
+                <TabItem Header="{DynamicResource Str_Legacy_cc4cbf447af14dd7}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="640" HorizontalAlignment="Left">
-                            <TextBlock Text="Java 版聊天颜色 / 格式代码对照表" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="纯静态参考，跟前面「颜色代码编辑器」不同——那个用来实时编辑预览一整句话，这里是完整的代码-颜色-十六进制对照速查，需要查具体某个代码对应哪个颜色时更快。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_85d462988eb18429}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_230c739aca10f05c}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
 
                             <ItemsControl x:Name="ColorRefList"/>
@@ -1010,14 +1013,14 @@
                 </TabItem>
 
                 <!-- ===== Tab 32：附魔台书架数量对照 ===== -->
-                <TabItem Header="附魔书架计算器">
+                <TabItem Header="{DynamicResource Str_Legacy_3851492323e6e8ab}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="560" HorizontalAlignment="Left">
-                            <TextBlock Text="附魔台书架数量对照" FontWeight="Bold" Margin="0,0,0,8"/>
-                            <TextBlock Text="附魔台周围（间隔 1 格、高 2 层）摆放的书架数量决定能开出的最高附魔等级上限，最多 15 个书架即可达到满级 30 级台面，超过 15 个没有额外效果。"
+                            <TextBlock Text="{DynamicResource Str_Legacy_76ed0265717dd050}" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_8652de802692231a}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="书架数量（0~15）" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_d932161afefa468a}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="BookshelfCountBox" Width="160" HorizontalAlignment="Left" Padding="6,5" Text="15" Margin="0,0,0,14" TextChanged="BookshelfCountBox_TextChanged"/>
 
                             <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12">
@@ -1028,7 +1031,7 @@
                 </TabItem>
 
                 <!-- ===== Tab 33：基岩版 ↔ Java 版数据包互转 ===== -->
-                <TabItem Header="数据包互转">
+                <TabItem Header="{DynamicResource Str_Legacy_93fc42c6da2c5435}">
                     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <tools:DatapackConverterTool Margin="4,12,4,4"/>
                     </ScrollViewer>
@@ -1046,19 +1049,19 @@
                      这里单独开一个 Tab，是因为该动作本身经常单独被用到（换季/换号想直接
                      拉一次正版皮肤），不想每次都要先翻到"文件下载"页面里找。两处共用同一套
                      Service，行为、报错文案保持一致，不是重新实现一遍。 -->
-                <TabItem Header="下载正版账户皮肤">
+                <TabItem Header="{DynamicResource Str_Ui_Download_A_Premium_Player_S_Skin}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
                         <StackPanel Margin="4,12,4,4" MaxWidth="680" HorizontalAlignment="Left">
-                            <TextBlock Text="下载正版账户皮肤" FontWeight="Bold" Margin="0,0,0,4"/>
-                            <TextBlock Text="输入正版玩家的用户名，从微软/Mojang 官方接口查询该玩家当前生效的皮肤并下载到本地，可用于给离线账户配一个同款外观。不涉及登录、不需要密码或令牌。"
+                            <TextBlock Text="{DynamicResource Str_Ui_Download_A_Premium_Player_S_Skin}" FontWeight="Bold" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Legacy_d2831bc61bd2f160}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <TextBlock Text="正版用户名" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBlock Text="{DynamicResource Str_Ui_Premium_Username}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="StandaloneOfficialSkinNameBox" Margin="0,0,0,10" Padding="6,5"/>
 
                             <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <Button Content="查询并下载" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,10,0" Click="StandaloneOfficialSkinDownload_Click"/>
-                                <Button Content="打开保存目录" Padding="14,7" Click="StandaloneOfficialSkinOpenFolder_Click"/>
+                                <Button Content="{DynamicResource Str_Legacy_c31130f500ee9cae}" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,10,0" Click="StandaloneOfficialSkinDownload_Click"/>
+                                <Button Content="{DynamicResource Str_Legacy_3d80fa13440b739c}" Padding="14,7" Click="StandaloneOfficialSkinOpenFolder_Click"/>
                             </WrapPanel>
                             <TextBlock x:Name="StandaloneOfficialSkinStatusText" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -1066,7 +1069,7 @@
                 </TabItem>
 
                 <!-- Append new tools to preserve saved favorite/recent tab indices. -->
-                <TabItem Header="服务器探测">
+                <TabItem Header="{DynamicResource Str_Legacy_6dd0adcf54383e3f}">
                     <tools:ServerPortScanTool/>
                 </TabItem>
 
@@ -1074,9 +1077,9 @@
 
             <!-- 百宝箱页右下角的隐藏彩蛋入口。点击后只先展示风险确认框；
                  真正的跳转行为由 ToolboxPage.xaml.cs 按用户选中的三个“确定”处理。 -->
-            <Button Grid.Row="3" Content="千万别点" HorizontalAlignment="Right"
+            <Button Grid.Row="3" Content="{DynamicResource Str_Legacy_f9919eeeca124cf8}" HorizontalAlignment="Right"
                     Margin="0,12,0,0" Padding="14,7" Click="DoNotClickButton_Click"
-                    Background="#D32F2F" BorderBrush="#D32F2F" Foreground="White"/>
+                    Style="{DynamicResource DangerButton}"/>
         </Grid>
     </Border>
 </UserControl>
