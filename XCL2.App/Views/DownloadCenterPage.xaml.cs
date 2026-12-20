@@ -186,6 +186,7 @@ public partial class DownloadCenterPage : UserControl
     {
         _owner = owner;
         InitializeComponent();
+        InitializeWorkers();
         InitializeContextHints();
         InitializePreviewDownloads();
         KeyDown += (_, e) =>
@@ -604,7 +605,7 @@ public partial class DownloadCenterPage : UserControl
         BackgroundCatalogRequest.Cancel(_manifestCancellation);
         using var cancellation = new CancellationTokenSource();
         _manifestCancellation = cancellation;
-        VersionLoadingHost.Content ??= LoadingPlaceholderFactory.Create(XCL2.App.Services.Loc.T("Str_Legacy_afca5c02b8aed28a", "正在获取游戏版本列表"));
+        VersionLoadingHost.Content ??= LoadingPlaceholderFactory.CreateList(XCL2.App.Services.Loc.T("Str_Legacy_afca5c02b8aed28a", "正在获取游戏版本列表"));
         VersionLoadingHost.Visibility = _manifestCache == null ? Visibility.Visible : Visibility.Collapsed;
         VersionRefreshButton.IsEnabled = false;
         SetContextHint(OnlineListBox, null);
@@ -664,6 +665,7 @@ public partial class DownloadCenterPage : UserControl
     private void VersionFilter_Changed(object sender, RoutedEventArgs e)
     {
         _versionPageIndex = 0; // 筛选条件变了，之前翻到的页码对新结果集没有意义，回到第一页
+        if (OnlineListBox != null && VersionSearchBox != null && string.IsNullOrWhiteSpace(VersionSearchBox.Text)) SetContextHint(OnlineListBox, null);
         Debounce(ApplyVersionFilter);
     }
 
@@ -700,10 +702,11 @@ public partial class DownloadCenterPage : UserControl
             .Where(v => ExperienceSearchState.Matches(v.Id, keyword, _owner.ConfigService.Config.Ux50SearchMultipleKeywords))
             .SortNewestFirst();
         filtered = OrderExperienceVersions(filtered);
-        SetContextHint(OnlineListBox, XCL2.App.Services.Loc.T("Str_Legacy_1025e82a0d112c84", "没有找到匹配的游戏版本。可以清除搜索词，或切换上方的版本分类。"), XCL2.App.Services.Loc.T("Str_Legacy_2c41b8daded4b424", "清除搜索词"), ResetVersionSearch);
+
         if (ContinuousGames)
         {
             ResetContinuousVersions(filtered);
+            UpdateVersionEmptyState(filtered.Count, keyword);
             return;
         }
 
@@ -718,7 +721,7 @@ public partial class DownloadCenterPage : UserControl
             .Where(f => f.Type == FavoriteItemType.Version).Select(f => f.SourceId).ToHashSet();
         foreach (var v in page) _online.Add(new VersionListItem(v, favoriteIds.Contains(v.Id)));
 
-        SetContextHint(OnlineListBox, XCL2.App.Services.Loc.T("Str_Legacy_1025e82a0d112c84", "没有找到匹配的游戏版本。可以清除搜索词，或切换上方的版本分类。"), XCL2.App.Services.Loc.T("Str_Legacy_2c41b8daded4b424", "清除搜索词"), ResetVersionSearch);
+        UpdateVersionEmptyState(filtered.Count, keyword);
         VersionPageSummaryText.Text = _owner.ConfigService.Config.Ux50SearchLoadedCounts
             ? XCL2.App.Services.Loc.F("Str_Legacy_71aa091aeb9f181b", "本页已加载 {0} 条 · 共 {1} 条 · {2} · 第 {3} 页", (_online.Count), (filtered.Count), (VersionSortCaption), (_versionPageIndex + 1))
             : totalPages > 0 ? XCL2.App.Services.Loc.F("Str_Legacy_66095d58b8934505", "第 {0} 页 / 共 {1} 页", (_versionPageIndex + 1), (totalPages)) : XCL2.App.Services.Loc.T("Str_Legacy_87711348266ca3ee", "第 1 页");
@@ -1628,6 +1631,15 @@ public partial class DownloadCenterPage : UserControl
     private async Task RunModSearchAsync(bool showHints = false)
     {
         if (IsSearchComposing || _applyingSearchPreset) return;
+        WikiResults.Visibility = WikiOnly ? Visibility.Visible : Visibility.Collapsed;
+        ModListBox.Visibility = ModPageFooter.Visibility = WikiOnly ? Visibility.Collapsed : Visibility.Visible;
+        ModLoaderCombo.IsEnabled = ModGameVersionBox.IsEnabled = !WikiOnly;
+        if (WikiOnly)
+        {
+            ModTranslationHintText.Visibility = Visibility.Collapsed;
+            await SearchWikiAsync(showHints);
+            return;
+        }
         if (ContinuousResources) { await LoadContinuousModsAsync(true, showHints); return; }
         using var searchCancellation = BeginSearch(ref _modSearchCancellation);
         var searchToken = searchCancellation.Token;

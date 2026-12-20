@@ -55,7 +55,7 @@ public partial class PluginManagerDialog : OverlayDialogControl
             PluginListPanel.Children.Add(new TextBlock
             {
                 Text = XCL2.App.Services.Loc.T("Str_Legacy_e2bddbc87df724a3", "还没有发现插件。拖入 XCL / DLL / EXE / .xclplugin，或点击“导入插件”选择文件。"),
-                Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 12,
                 Margin = new Thickness(0, 8, 0, 8)
@@ -134,11 +134,13 @@ public partial class PluginManagerDialog : OverlayDialogControl
                 {
                     var snapshot = await Task.Run(() => _manager.GetAuthorizationSnapshot(info.FilePath));
                     var dialog = new PluginPermissionsDialog(snapshot.Metadata, snapshot.Review.Retained,
-                        snapshot.ExecutionMode, snapshot.Review, snapshot.Warnings);
+                        snapshot.ExecutionMode, snapshot.Review, snapshot.Warnings, offerEnableAfterSave: !info.Enabled);
                     if (await OverlayDialogService.ShowModalAsync(dialog) != true) return;
                     _manager.SetAuthorization(info.FilePath, dialog.Granted, dialog.SelectedExecutionMode, snapshot.Fingerprint, dialog.DeviceConfirmed);
+                    var shouldRun = _pendingEnabled.Remove(info.FilePath, out var pendingChoice) ? pendingChoice : info.Enabled || dialog.EnableAfterSave;
+                    if (shouldRun != info.Enabled) _manager.SetEnabled(info.FilePath, shouldRun);
                     var current = _manager.Plugins.FirstOrDefault(p => p.FilePath.Equals(info.FilePath, StringComparison.OrdinalIgnoreCase));
-                    if (info.Enabled && (current == null || current.Context == null && current.RunningProcess == null)) _manager.QueueReload(info.FilePath);
+                    if (shouldRun && (current == null || current.Context == null && current.RunningProcess == null)) _manager.QueueReload(info.FilePath);
                 }
                 catch (Exception ex) { MessageBoxDialog.ShowWarning(ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_a6c662f036488045", "插件授权与运行方式")); }
                 finally { authorize.IsEnabled = true; Render(); }
@@ -148,10 +150,11 @@ public partial class PluginManagerDialog : OverlayDialogControl
         titleLine.Children.Add(configButton);
         var reload = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_ee6e261b388838de", "启动 / 重载"), Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(8, 0, 0, 0),
             ToolTip = Loc.T("Str_Plugin_Mode_ReloadHint", "按已审核的运行方式启动或重载此插件；其他插件不会自动重启。") };
-        reload.Click += (_, _) =>
+        reload.Click += async (_, _) =>
         {
             try
             {
+                if (!await AuthorizeIfNeededAsync(info.FilePath)) return;
                 _manager.SetEnabled(info.FilePath, true);
                 _manager.QueueReload(info.FilePath);
                 _pendingEnabled.Remove(info.FilePath);
@@ -173,7 +176,7 @@ public partial class PluginManagerDialog : OverlayDialogControl
         if (File.Exists(Path.Combine(Path.GetDirectoryName(info.FilePath)!, PluginPackageSignature.FileName)))
             root.Children.Add(new TextBlock { Text = info.LoadError == null ? XCL2.App.Services.Loc.T("Str_Legacy_3febbb3d00b089dd", "签名完整性校验已通过 · 未验证发布者身份（自签名不等于可信插件）") : XCL2.App.Services.Loc.T("Str_Legacy_aa939c1800009199", "含签名文件 · 请查看下方校验 / 加载诊断"), TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 6, 0, 0) });
         root.Children.Add(new TextBlock { Text = Path.GetRelativePath(_manager.InstalledDirectory, info.FilePath),
-            FontSize = 11, TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("TextSecondaryBrush"), Margin = new Thickness(0, 4, 0, 0) });
+            FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
 
         root.Children.Add(new TextBlock
         {
@@ -187,7 +190,7 @@ public partial class PluginManagerDialog : OverlayDialogControl
                 FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Foreground = (Brush)FindResource("TextSecondaryBrush") });
         if (info.Metadata == null || info.Metadata.IsLegacy)
             root.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_430d2f86420f48e5", "此插件没有完整的权限清单。运行前仍须审核能够识别的权限；动态调用可能需要作者补充声明。沙盒失败不会自动改为普通进程。"), TextWrapping = TextWrapping.Wrap,
-                FontSize = 11, Foreground = (Brush)FindResource("TextSecondaryBrush"), Margin = new Thickness(0, 4, 0, 0) });
+                FontSize = 11, Margin = new Thickness(0, 4, 0, 0) });
 
         if ((info.Metadata?.Description ?? info.Plugin?.Description) is { Length: > 0 } desc)
         {
@@ -196,7 +199,7 @@ public partial class PluginManagerDialog : OverlayDialogControl
                 Text = desc,
                 FontSize = 11.5,
                 TextWrapping = TextWrapping.Wrap,
-                Foreground = (Brush)FindResource("TextSecondaryBrush"),
+                
                 Margin = new Thickness(0, 4, 0, 0)
             });
         }
@@ -390,11 +393,25 @@ public partial class PluginManagerDialog : OverlayDialogControl
         catch (Exception ex) { MessageBoxDialog.ShowWarning(ex.Message, XCL2.App.Services.Loc.T("Str_Legacy_c1a8b4b8e3495e35", "删除插件")); }
         Render();
     }
-    private void Save_Click(object sender, RoutedEventArgs e)
+    private async Task<bool> AuthorizeIfNeededAsync(string path)
+    {
+        var snapshot = await Task.Run(() => _manager.GetAuthorizationSnapshot(path));
+        if (!snapshot.NeedsReview) return true;
+        var approval = new PluginPermissionsDialog(snapshot.Metadata, snapshot.Review.Retained,
+            snapshot.ExecutionMode, snapshot.Review, snapshot.Warnings);
+        if (await OverlayDialogService.ShowModalAsync(approval) != true) return false;
+        _manager.SetAuthorization(path, approval.Granted, approval.SelectedExecutionMode,
+            snapshot.Fingerprint, approval.DeviceConfirmed);
+        return true;
+    }
+
+    private async void Save_Click(object sender, RoutedEventArgs e)
     {
         try
         {
             var requested = _pendingEnabled.Where(pair => pair.Value).Select(pair => pair.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in requested.ToArray())
+                if (!await AuthorizeIfNeededAsync(path)) { requested.Remove(path); _pendingEnabled.Remove(path); }
             // SetEnabled(false) stops the selected instance and its dependents; enabling
             // alone never starts a process or grants additional permissions.
             foreach (var group in _pendingEnabled.GroupBy(p => p.Value))
@@ -412,7 +429,8 @@ public partial class PluginManagerDialog : OverlayDialogControl
                 try
                 {
                     if (candidate.Errors.Count > 0) throw new InvalidOperationException(string.Join("；", candidate.Errors.Select(error => error.SafeMessage)));
-                    _manager.QueueReload(candidate.FilePath);
+                    if (!_manager.Plugins.Any(p => p.FilePath == candidate.FilePath && p.Context != null && p.LoadError == null))
+                        _manager.QueueReload(candidate.FilePath);
                 }
                 catch (Exception ex) { failures.Add(Path.GetFileName(candidate.FilePath) + "：" + ex.Message); }
             }

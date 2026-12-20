@@ -12,7 +12,7 @@ internal static partial class DownloadedLanguagePacks
 {
     internal static string ManualDirectoryPath => Path.Combine(AppContext.BaseDirectory, "xcl2", "lang");
     private static readonly string[] BundlePrefixes = ["", "xcl2lang/", "xcllang/", "xcllang/xcl2lang/",
-        "xcl2lang-main/", "xcl2lang-master/"];
+        "xcllang-main/", "xcl2lang-main/", "xcl2lang-master/"];
 
     // Discovery is exclusively called by an explicit language choice. Reading the cache
     // on startup or refreshing its official version never installs a side-loaded file.
@@ -45,7 +45,7 @@ internal static partial class DownloadedLanguagePacks
         }
 
         // Keep editable loose files ahead of bundles. Among ZIPs the newest file wins.
-        // Read only the index until a pack is explicitly accepted for installation.
+        // Read only requested language entries to capture their content identity before consent.
         if (Directory.Exists(ManualDirectoryPath) && found.Count < requested.Length)
         {
             var archives = new DirectoryInfo(ManualDirectoryPath).EnumerateFiles("*.zip")
@@ -56,17 +56,12 @@ internal static partial class DownloadedLanguagePacks
                 try
                 {
                     using var source = OpenBundle(archive.FullName);
-                    using var zip = new ZipArchive(source, ZipArchiveMode.Read);
-                    var prefix = FindIndexPrefix(zip);
-                    if (prefix is null) continue;
-                    var manifest = await ReadZipEntryAsync(zip, prefix + "manifest.json", MaxManifest, cancellation).ConfigureAwait(false);
-                    using var document = JsonDocument.Parse(manifest, new JsonDocumentOptions { MaxDepth = 4 });
-                    var entries = document.RootElement.GetProperty("languages");
+                    using var zip = AiBoundedArchive.Open(source, 4096, cancellation);
                     foreach (var code in requested)
                     {
-                        if (found.ContainsKey(code) || !entries.TryGetProperty(code, out _)) continue;
-                        var (hash, _) = ReadManifestEntry(manifest, code);
-                        found[code] = new ManualLanguagePack(code, archive.FullName, hash);
+                        if (found.ContainsKey(code) || FindBundleLanguages(zip, code).Length == 0) continue;
+                        var pack = await ReadBundleLanguageAsync(zip, code, cancellation).ConfigureAwait(false);
+                        found[code] = new ManualLanguagePack(code, archive.FullName, pack.SourceHash);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException
@@ -125,14 +120,11 @@ internal static partial class DownloadedLanguagePacks
             if (item.SourcePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
                 using var source = OpenBundle(item.SourcePath);
-                using var zip = new ZipArchive(source, ZipArchiveMode.Read);
-                var prefix = FindIndexPrefix(zip) ?? throw new InvalidDataException("Missing language bundle index.");
-                var manifest = await ReadZipEntryAsync(zip, prefix + "manifest.json", MaxManifest, cancellation).ConfigureAwait(false);
-                var (hash, length) = ReadManifestEntry(manifest, item.Code);
-                if (!string.Equals(hash, item.SourceHash, StringComparison.OrdinalIgnoreCase))
+                using var zip = AiBoundedArchive.Open(source, 4096, cancellation);
+                var pack = await ReadBundleLanguageAsync(zip, item.Code, cancellation).ConfigureAwait(false);
+                if (!string.Equals(pack.SourceHash, item.SourceHash, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("The selected language bundle changed.");
-                packed = await ReadZipEntryAsync(zip, prefix + "packs/" + item.Code + ".json.gz", length, cancellation).ConfigureAwait(false);
-                VerifyPack(packed, item.Code, hash, length);
+                packed = pack.Packed;
             }
             else
             {
@@ -171,6 +163,7 @@ internal static partial class DownloadedLanguagePacks
         bool keepInstalled = false)
     {
         string path = PackPath(code);
+        packed = await RemoveUnsafeTranslationsAsync(packed, code, cancellation).ConfigureAwait(false);
         var gate = Gates.GetOrAdd(code, static _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellation).ConfigureAwait(false);
         try
@@ -198,8 +191,52 @@ internal static partial class DownloadedLanguagePacks
 
     private static string? FindIndexPrefix(ZipArchive zip)
     {
-        if (zip.Entries.Count > 256) throw new InvalidDataException("Too many entries in language bundle.");
-        return Array.Find(BundlePrefixes, prefix => zip.GetEntry(prefix + "manifest.json") != null);
+        if (zip.Entries.Count > 4096) throw new InvalidDataException("语言压缩包条目过多。");
+        var indexes = zip.Entries.Where(entry => entry.Name == "manifest.json").ToArray();
+        foreach (var index in indexes) ValidateRepositoryPath(index.FullName);
+        if (indexes.Length > 1) throw new InvalidDataException("语言压缩包包含多个清单，无法确定版本。");
+        return indexes.Length == 0 ? null : indexes[0].FullName[..^"manifest.json".Length];
+    }
+
+    private static ZipArchiveEntry[] FindBundleLanguages(ZipArchive zip, string code)
+    {
+        var candidates = zip.Entries.Where(entry => entry.Name == code + ".json.gz" || entry.Name == code + ".json")
+            .OrderBy(entry => entry.FullName.Count(character => character == '/')).ThenBy(entry => entry.FullName, StringComparer.Ordinal).ToArray();
+        if (candidates.Length > 8) throw new InvalidDataException("同一语言的压缩包候选过多。");
+        foreach (var candidate in candidates) ValidateRepositoryPath(candidate.FullName);
+        return candidates;
+    }
+
+    private static async Task<(byte[] Packed, string SourceHash)> ReadBundleLanguageAsync(ZipArchive zip, string code, CancellationToken token)
+    {
+        var candidates = FindBundleLanguages(zip, code);
+        if (candidates.Length == 0) throw new InvalidDataException($"压缩包不包含所选语言：{code}");
+        var prefix = FindIndexPrefix(zip);
+        Dictionary<string, (string Hash, int Length)>? manifest = null;
+        if (prefix != null)
+            manifest = ReadManifest(await ReadZipEntryAsync(zip, prefix + "manifest.json", MaxManifest, token).ConfigureAwait(false));
+        byte[]? selected = null;
+        string? sourceHash = null;
+        bool plain = false;
+        foreach (var candidate in candidates)
+        {
+            var candidatePlain = IsPlainJson(candidate.FullName);
+            var bytes = await ReadZipEntryAsync(zip, candidate.FullName, candidatePlain ? MaxContent : MaxArchive, token).ConfigureAwait(false);
+            var hash = Convert.ToHexString(SHA256.HashData(bytes));
+            if (manifest != null && manifest.TryGetValue(code, out var expected) &&
+                (bytes.Length != expected.Length || !string.Equals(hash, expected.Hash, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException($"压缩包语言文件与清单不一致：{candidate.FullName}");
+            if (sourceHash != null && sourceHash != hash)
+                throw new InvalidDataException($"压缩包存在内容不同的同语言文件：{code}");
+            selected = bytes; sourceHash = hash; plain = candidatePlain;
+        }
+        using var data = new MemoryStream(selected!, writable: false);
+        if (!plain) { _ = ReadPack(data, code); return (selected!, sourceHash!); }
+        _ = ReadPackJson(data, code);
+        using var compressed = new MemoryStream();
+        using (var gzip = new GZipStream(compressed, CompressionLevel.Optimal, leaveOpen: true)) gzip.Write(selected!);
+        if (compressed.Length > MaxArchive) throw new InvalidDataException("压缩后的语言包超过大小限制。");
+        return (compressed.ToArray(), sourceHash!);
     }
 
     private static async Task<byte[]> ReadZipEntryAsync(ZipArchive zip, string name, int limit, CancellationToken token)
@@ -209,7 +246,9 @@ internal static partial class DownloadedLanguagePacks
             zip.Entries.Count(item => string.Equals(item.FullName, name, StringComparison.Ordinal)) != 1)
             throw new InvalidDataException("Missing, duplicated or oversized language bundle entry.");
         using var input = entry.Open();
-        return await ReadLimitedAsync(input, limit, token).ConfigureAwait(false);
+        var bytes = await ReadLimitedAsync(input, limit, token).ConfigureAwait(false);
+        if (bytes.LongLength != entry.Length) throw new InvalidDataException("语言压缩包条目被截断。");
+        return bytes;
     }
 
     private static async Task<byte[]> ReadFileAsync(string path, int limit, CancellationToken token)

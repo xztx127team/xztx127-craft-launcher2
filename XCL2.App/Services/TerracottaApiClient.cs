@@ -77,14 +77,26 @@ public sealed class TerracottaApiClient
     }
 
     /// <summary>退出全局陶瓦核心，会影响共用该核心的其他页面/启动器；页面卸载不得调用。</summary>
-    public async Task<TerracottaServiceStopResult> StopServiceAsync(Uri endpoint, CancellationToken token = default)
+    public async Task<TerracottaServiceStopResult> StopServiceAsync(Uri endpoint, CancellationToken token = default,
+        Func<bool>? ownsEndpoint = null)
     {
         var request = TerracottaProtocol.CreateApiUri(endpoint, TerracottaApiOperation.StopService);
         await CommandGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             // 先确认当前监听者确为兼容的陶瓦服务，禁止盲目向旧端口发退出命令。
-            await GetMetadataAsync(endpoint, token).ConfigureAwait(false);
+            if (ownsEndpoint != null && !ownsEndpoint())
+                return new(false, Loc.T("Str_Multiplayer_AttachedServiceHint", "当前陶瓦服务由其他程序启动；本启动器仅连接其房间接口，不会退出该外部服务。"));
+            try { await GetMetadataAsync(endpoint, token).ConfigureAwait(false); }
+            catch (HttpRequestException ex) when (IsConnectionRefused(ex))
+            {
+                await Task.Delay(200, token).ConfigureAwait(false);
+                try { await GetMetadataAsync(endpoint, token).ConfigureAwait(false); }
+                catch (HttpRequestException second) when (IsConnectionRefused(second))
+                { return new(true, Loc.T("Str_Multiplayer_ServiceExited", "联机服务已退出。")); }
+            }
+            if (ownsEndpoint != null && !ownsEndpoint())
+                return new(false, Loc.T("Str_Multiplayer_AttachedServiceHint", "当前陶瓦服务由其他程序启动；本启动器仅连接其房间接口，不会退出该外部服务。"));
             try
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -118,7 +130,7 @@ public sealed class TerracottaApiClient
         finally { CommandGate.Release(); }
     }
 
-    private static bool IsConnectionRefused(Exception error)
+    internal static bool IsConnectionRefused(Exception error)
     {
         for (Exception? current = error; current != null; current = current.InnerException)
             if (current is SocketException socket && socket.SocketErrorCode == SocketError.ConnectionRefused) return true;

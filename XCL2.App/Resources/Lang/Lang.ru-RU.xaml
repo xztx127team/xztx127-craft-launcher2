@@ -1123,7 +1123,7 @@
 <system:String x:Key="Str_Plugin_Permission_projects_read">Читать выбранные пользователем проекты, искать файлы и читать их по частям</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">Изменять только черновики проектов плагина в каталогах, защищённых основным приложением; внешние проекты доступны только для чтения, настройки запуска и исполняемые файлы нельзя перезаписывать</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">Сохранять, обновлять и восстанавливать шаги задач и контрольные точки этого плагина</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">Менять собственные карточки предпросмотра WinUI 3, заголовки, цвета и плотность</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">Менять собственные карточки предпросмотра WPF, заголовки, цвета и плотность</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">Читать настройки миров Java в заданных каталогах</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">Изменять сохранения миров после подтверждения пользователем каждой операции и автоматического резервного копирования</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">Читать имена учётных записей и UUID без данных для входа</system:String>

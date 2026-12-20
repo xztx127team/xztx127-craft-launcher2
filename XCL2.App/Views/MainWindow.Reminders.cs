@@ -12,6 +12,7 @@ public partial class MainWindow
 
     private void InitializeReminderCenter()
     {
+        InitializeNotificationButtonGestures();
         ReminderCenterService.Changed += RefreshReminderBadge;
         ConfigService.Saved += RefreshReminderBadge;
         Closed += (_, _) =>
@@ -44,10 +45,12 @@ public partial class MainWindow
         var scale = Math.Clamp(cfg.NotificationButtonScale, 65, 180) / 100d;
         ReminderBadgeButton.LayoutTransform = new System.Windows.Media.ScaleTransform(scale, scale);
         ReminderBadgeButton.Margin = new Thickness(inset, inset, inset + 64, inset);
+        ApplyNotificationButtonLayout();
         var gap = inset + 44 * scale;
         ReminderPanel.Margin = new Thickness(12, gap, 20, gap);
         NotificationToastStack.Margin = new Thickness(16, 44, 20,
             cfg.NotificationBubbleCorner == cfg.NotificationButtonCorner ? gap + 10 : 20);
+        PositionHolidayCard();
         if (ReminderPanel.Visibility == Visibility.Visible) RenderReminderCards();
     }
 

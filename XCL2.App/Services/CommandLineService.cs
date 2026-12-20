@@ -77,6 +77,7 @@ public static class CommandLineService
         /// <summary>--reduced-motion：仅本次关闭界面动效。</summary>
         public bool DisableAnimations;
         public bool DebugAprilFools;
+        public string? HolidayPreview;
         /// <summary>游戏启动时使用的显式 Java 路径；不存在时报告错误。</summary>
         public string? JavaPathOverride;
         public int? MinMemoryMb;
@@ -124,6 +125,7 @@ XCL2 启动器 · 命令行帮助
   --plugins / --ai / --toolbox        打开插件 / AI 助手 / 百宝箱
   --servers / --multiplayer          打开服务端管理 / 联机
   --bedrock / --about                打开基岩版 / 鸣谢与帮助
+  --preview-holiday=<节日>            all 打开全部节日试玩，单独预览（兼容 --holiday-preview）：christmas、new-year、spring-festival、lantern-festival、dragon-boat、qixi、mid-autumn、childrens-day、national-day、halloween、spring-eve、laba、double-ninth、valentine
   --guest / --preview                进入本次访客 / 界面预览会话
   --performance                      打开性能悬浮窗详细设置，不自动开启监控
   --window-size <宽>x<高>             指定启动器窗口尺寸，例如 1280x800
@@ -273,6 +275,14 @@ F3 显示类似 Minecraft 调试信息的实时面板；显示的是当前启动
                 case "-help": case "--help": case "-h": case "/?": case "--帮助": Flag(() => result.ShowHelp = true); break;
                 case "--debug": case "--调试": Flag(() => result.DebugMode = true); break;
                 case "--debug-panel": case "--调试面板": Flag(() => { result.DebugMode = true; result.ShowDebugPanel = true; }); break;
+                case "--preview-holiday": case "--holiday-preview":
+                    if (Value() is { } holiday)
+                    {
+                        var id = holiday.ToLowerInvariant();
+                        if (id == "all" || HolidayCalendar.Entries.Any(entry => entry.Id == id)) result.HolidayPreview = id;
+                        else result.Diagnostics.Add("可预览的节日：" + string.Join("、", HolidayCalendar.Entries.Select(entry => entry.Id)));
+                    }
+                    break;
                 case "-yrj": Flag(() => aprilFools = true); break;
                 case "-r": Flag(() => result.LaunchGame = true); break;
                 case "--play": case "--启动":

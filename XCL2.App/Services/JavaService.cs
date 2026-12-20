@@ -15,12 +15,12 @@ public record JavaCandidate(string JavawPath, string? Version);
 /// Java 运行时管理：
 /// - 探测系统已安装 / 已下载便携版 Java。
 /// - 支持按用户指定的版本（官方可用版本）、架构(x64/x86)、安装方式(便携zip/系统安装)下载。
-/// 下载优先走 Adoptium(Eclipse Temurin) 官方 API（有完整版本查询能力），
-/// 失败时回退 BMCLAPI 镜像（仅覆盖常见 LTS 版本 8/11/17/21）。
+/// 下载中心和自动安装共用 Adoptium 和官方 GitHub 发布信息；便携 JRE 保留 BMCLAPI 回退。
 /// </summary>
 public class JavaService
 {
-    private readonly HttpClient _http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(15));
+    // 清单请求不应沿用大文件的超长超时。实际传输另有逐次读取超时和断点续传。
+    private static readonly HttpClient _http = LauncherHttpClientFactory.Create(TimeSpan.FromSeconds(30), useCookies: false);
 
     public string RuntimeDir { get; } = Path.Combine(App.DataDir, "runtime");
 
@@ -72,7 +72,7 @@ public class JavaService
         => TryGetJavaMajorVersionSync(javawPath, CancellationToken.None);
 
     public static int? TryGetJavaMajorVersionSync(string javawPath, CancellationToken cancellationToken)
-        => JavaVersionOutputPolicy.ParseMajorValue(JavaProcessProbe.ReadVersionAsync(javawPath, cancellationToken).GetAwaiter().GetResult());
+        => JavaVersionOutputPolicy.ParseMajorValue(JavaProcessProbe.ReadVersionAsync(javawPath, cancellationToken, reuseRecent: true).GetAwaiter().GetResult());
 
     /// <summary>
     /// 解析 "java -version" 输出里的主版本号。兼容两种历史格式：
@@ -341,7 +341,10 @@ public class JavaService
         JavaDownloadSource source;
         try
         {
-            source = await ResolveAdoptiumDownloadAsync(request.MajorVersion, arch, request.InstallMode, request.PackageKind, ct);
+            using var catalog = new JavaCatalogService();
+            var assets = await catalog.GetAssetsAsync(request.MajorVersion, arch, request.PackageKind, request.InstallMode, ct);
+            source = assets.FirstOrDefault()?.Source ?? throw new InvalidOperationException(
+                $"没有找到可验证的 Java {request.MajorVersion} ({arch}) {request.PackageKind} 安装包。");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception primaryEx)
@@ -397,6 +400,7 @@ public class JavaService
                 {
                     ArchiveImportSafety.ValidateArchive(archive, staging);
                     var done = 0;
+                    var lastReport = System.Diagnostics.Stopwatch.GetTimestamp();
                     foreach (var entry in archive.Entries)
                     {
                         ct.ThrowIfCancellationRequested();
@@ -411,7 +415,12 @@ public class JavaService
                             await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                                 await input.CopyToAsync(output, ct);
                         }
-                        progress?.Report(new ProgressInfo("解压 Java 运行时", ++done, archive.Entries.Count, entry.Name));
+                        done++;
+                        if (done == archive.Entries.Count || System.Diagnostics.Stopwatch.GetElapsedTime(lastReport).TotalMilliseconds >= 100)
+                        {
+                            progress?.Report(new ProgressInfo("解压 Java 运行时", done, archive.Entries.Count, entry.Name));
+                            lastReport = System.Diagnostics.Stopwatch.GetTimestamp();
+                        }
                     }
                 }
                 ct.ThrowIfCancellationRequested();
@@ -532,28 +541,11 @@ public class JavaService
         {
             var config = ConfigService.Active?.Config;
             await JavaResumableDownloader.DownloadAsync(_http, source, destPath,
-                config?.EnableMultiThreadDownload != false ? config?.MaxDownloadThreads ?? 4 : 1, progress, ct);
+                config?.EnableMultiThreadDownload != false ? config?.MaxDownloadThreads ?? 8 : 1, progress, ct);
         }
         else
             await DownloadEndpoints.DownloadFileWithFallbackAsync(_http, source.DownloadUrl, DownloadEndpoints.PreferMirror,
                 destPath, "下载 Java 运行时失败", progress, ct, expectedSize: source.Size, expectedSha256: source.Sha256);
-    }
-
-    /// <summary>
-    /// Adoptium(Eclipse Temurin) 官方 API：
-    /// GET https://api.adoptium.net/v3/assets/latest/{majorVersion}/hotspot?os=windows&image_type={jdk|jre}&architecture={x64|x86}&vendor=eclipse
-    /// 返回数组，取第一个的 binary.package.link 作为下载地址（zip 格式）。
-    /// </summary>
-    private async Task<JavaDownloadSource> ResolveAdoptiumDownloadAsync(int majorVersion, string arch, JavaInstallMode installMode, JavaPackageKind packageKind, CancellationToken ct)
-    {
-        var url = JavaPackagePolicy.AdoptiumAssetsUrl(majorVersion, arch, packageKind);
-        var json = await _http.GetStringAsync(url, ct);
-        using var doc = JsonDocument.Parse(json);
-        var first = doc.RootElement.EnumerateArray().FirstOrDefault();
-        if (first.ValueKind != JsonValueKind.Object)
-            throw new InvalidOperationException($"Adoptium 未返回可用的 {JavaPackagePolicy.ImageType(packageKind).ToUpperInvariant()} {majorVersion} ({arch}) 版本信息");
-
-        return JavaDownloadSource.FromAdoptiumBinary(first.GetProperty("binary"), installMode == JavaInstallMode.System);
     }
 
     /// <summary>BMCLAPI 镜像回退方案（仅覆盖常见 LTS 版本，且仅支持 x64）。</summary>

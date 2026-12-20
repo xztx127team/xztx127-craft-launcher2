@@ -38,6 +38,9 @@ public partial class LanguageSelectDialog : OverlayDialogControl, IOverlayDialog
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _applyingLanguage;
     private CancellationTokenSource? _packRequest;
+    private readonly CancellationTokenSource _listLifetime = new();
+    private HashSet<string>? _installedPacks;
+    private int _packStatusGeneration;
 
     public LanguageSelectDialog(ConfigService configService)
     {
@@ -52,10 +55,41 @@ public partial class LanguageSelectDialog : OverlayDialogControl, IOverlayDialog
         OverlayClosed += (_, _) =>
         {
             _packRequest?.Cancel();
+            _listLifetime.Cancel();
+            _listLifetime.Dispose();
+            _packStatusGeneration++;
             _closed.TrySetResult();
         };
 
         RefreshLanguageList();
+        Loaded += async (_, _) => await RefreshPackStatusAsync();
+    }
+
+    private async Task RefreshPackStatusAsync()
+    {
+        if (_closed.Task.IsCompleted) return;
+        var generation = ++_packStatusGeneration;
+        var token = _listLifetime.Token;
+        var codes = LocalizationService.SupportedLanguages.Where(language => language.Downloadable)
+            .Select(language => language.Code).ToArray();
+        try
+        {
+            var installed = await Task.Run(() =>
+            {
+                var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var code in codes)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (DownloadedLanguagePacks.Exists(code)) result.Add(code);
+                }
+                return result;
+            }, token);
+            if (generation != _packStatusGeneration || _closed.Task.IsCompleted) return;
+            _installedPacks = installed;
+            RefreshLanguageList();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { ErrorPresenter.LogFallback("Read local language pack availability", ex); }
     }
 
     private void RefreshLanguageList()
@@ -65,13 +99,14 @@ public partial class LanguageSelectDialog : OverlayDialogControl, IOverlayDialog
         var query = LanguageSearchBox.Text?.Trim() ?? "";
         var options = LocalizationService.SupportedLanguages
             .Where(language => LanguageSearch.Matches(language.Code, language.NativeName, query)
-                || (language.IsOnlineBeta && ("测试版".Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (language.IsOnlineBeta && (LocalizationService.GetString("Str_Lang_OnlineBetaLabel").Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || "测试版".Contains(query, StringComparison.OrdinalIgnoreCase)
                     || "beta".Contains(query, StringComparison.OrdinalIgnoreCase)) && query.Length > 0))
             .ToArray();
         LanguageList.ItemsSource = options.Select(language =>
         {
             var status = language.Downloadable
-                ? LocalizationService.GetString(DownloadedLanguagePacks.Exists(language.Code)
+                ? _installedPacks == null ? "…" : LocalizationService.GetString(_installedPacks.Contains(language.Code)
                     && !(language.Code == current && LocalizationService.CurrentPackMissing)
                     ? "Str_Lang_PackReady" : "Str_Common_Download")
                 : null;
@@ -101,7 +136,11 @@ public partial class LanguageSelectDialog : OverlayDialogControl, IOverlayDialog
         catch (CultureNotFoundException) { return false; }
     }
 
-    private void LanguageSearch_Changed(object sender, System.Windows.Controls.TextChangedEventArgs e) => RefreshLanguageList();
+    private void LanguageSearch_Changed(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        RefreshLanguageList();
+        if (LanguageList?.Items.Count > 0) LanguageList.ScrollIntoView(LanguageList.Items[0]);
+    }
     private void ClearSearch_Click(object sender, RoutedEventArgs e)
     {
         LanguageSearchBox.Clear();
@@ -131,7 +170,19 @@ public partial class LanguageSelectDialog : OverlayDialogControl, IOverlayDialog
         if (_applyingLanguage) return;
         ManagePacks.IsEnabled = false;
         try { await OverlayDialogService.ShowModalAsync(new OfflineLanguagePacksDialog(_configService)); }
-        finally { ManagePacks.IsEnabled = true; RefreshLanguageList(); }
+        finally
+        {
+            ManagePacks.IsEnabled = true;
+            await RefreshPackStatusAsync();
+        }
+    }
+
+    private async void TranslationProviders_Click(object sender, RoutedEventArgs e)
+    {
+        if (_applyingLanguage || _closed.Task.IsCompleted) return;
+        TranslationProvidersButton.IsEnabled = false;
+        try { await OverlayDialogService.ShowModalAsync(new OnlineTranslationProvidersDialog(), forceVisible: true); }
+        finally { TranslationProvidersButton.IsEnabled = true; }
     }
 
     private async Task SelectLanguageAsync(string code)
@@ -147,6 +198,7 @@ public partial class LanguageSelectDialog : OverlayDialogControl, IOverlayDialog
             return;
         }
         _applyingLanguage = true;
+        TranslationProvidersButton.IsEnabled = false;
         ManagePacks.IsEnabled = false;
         LanguageList.IsEnabled = false;
         LanguageSearchBox.IsEnabled = false;
@@ -217,10 +269,14 @@ public partial class LanguageSelectDialog : OverlayDialogControl, IOverlayDialog
                 // saving the locale + its agreement automatically starts translation
                 // in LocalizationService.ApplyForCurrentState (no separate toggle).
                 // A No or host-close leaves the current locale/translation untouched.
-                var consent = await OverlayDialogService.ShowModalAsync(
-                    new OnlineBetaLanguageNoticeDialog(language.NativeName),
-                    dismissOnBackgroundClick: false, dismissOnEsc: false);
-                if (consent != true || _closed.Task.IsCompleted) return;
+                if (!current || !LocalizationService.CanRequestOnlineBeta(code, previousBetaConsent) ||
+                    !OnlineBetaLanguageNoticeDialog.HasEnabledCandidate(language))
+                {
+                    var consent = await OverlayDialogService.ShowModalAsync(
+                        new OnlineBetaLanguageNoticeDialog(language),
+                        dismissOnBackgroundClick: false, dismissOnEsc: false);
+                    if (consent != true || _closed.Task.IsCompleted) return;
+                }
                 var reachable = await OverlayDialogService.ShowModalAsync(
                     new OnlineBetaLanguageProbeDialog(language),
                     dismissOnBackgroundClick: false, dismissOnEsc: true);
@@ -234,8 +290,9 @@ public partial class LanguageSelectDialog : OverlayDialogControl, IOverlayDialog
             saved = true;
             // A view refresh failure must not undo a successfully persisted choice.
             // Restart still applies it to every page, which is the purpose of this prompt.
-            try { LocalizationService.ApplyForCurrentState(code); }
+            try { await LocalizationService.ApplyForCurrentStateAsync(code); }
             catch (Exception ex) { ErrorPresenter.LogFallback("Apply saved language before restart", ex); }
+            if (current) { CloseWith(true); return; }
             var restart = await OverlayDialogService.ShowModalAsync(new LanguageRestartDialog(language.NativeName));
             if (_closed.Task.IsCompleted) return; // The host may have closed while the child prompt was open.
             CloseWith(true);
@@ -258,11 +315,12 @@ public partial class LanguageSelectDialog : OverlayDialogControl, IOverlayDialog
         finally
         {
             _applyingLanguage = false;
+            TranslationProvidersButton.IsEnabled = true;
             ManagePacks.IsEnabled = true;
             LanguageList.IsEnabled = true;
             LanguageSearchBox.IsEnabled = true;
             CancelBtn.IsEnabled = true;
-            if (!_closed.Task.IsCompleted) RefreshLanguageList();
+            if (!_closed.Task.IsCompleted) await RefreshPackStatusAsync();
         }
     }
 

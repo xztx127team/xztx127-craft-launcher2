@@ -9,6 +9,8 @@ namespace XCL2.App.Views;
 public partial class SettingsPage
 {
     private bool _memorySettingsInitialized;
+    private bool _memoryPreviewLifecycleInitialized;
+    private readonly Dictionary<string, Task<int?>> _memoryJavaBitnessTasks = new(StringComparer.OrdinalIgnoreCase);
 
     private void InitializeMemorySettings(AppConfig cfg)
     {
@@ -21,6 +23,15 @@ public partial class SettingsPage
         DynamicMaxPercentBox.Text = cfg.DynamicMemoryMaximumPercent.ToString(CultureInfo.CurrentCulture);
         FixedMemoryMbBox.Text = cfg.FixedMemoryAllocationMb?.ToString() ?? "";
         SelectComboByTag(MemoryDisplayBasisCombo, cfg.MemoryDisplayBasis.ToString());
+        MemoryBudgetHintText.Text = Loc.T("Str_Memory_RuntimeBudgetHint",
+            "每次启动根据当前可用内存收紧分配，并为系统及 JVM 非堆内存预留空间。32 位 Java 自动分配最高 1520 MB；固定目标同样受这些限制。百分比目标以总物理内存为基数。");
+        DefaultJavaCombo.SelectionChanged -= MemoryOptions_Changed;
+        DefaultJavaCombo.SelectionChanged += MemoryOptions_Changed;
+        if (!_memoryPreviewLifecycleInitialized)
+        {
+            _memoryPreviewLifecycleInitialized = true;
+            Loaded += (_, _) => RefreshMemorySettingsPreview();
+        }
         _memorySettingsInitialized = true;
         RefreshMemorySettingsPreview();
     }
@@ -101,7 +112,45 @@ public partial class SettingsPage
         RefreshMemorySettingsPreview();
     }
 
-    private void RefreshMemoryPreview_Click(object sender, RoutedEventArgs e) => RefreshMemorySettingsPreview();
+    private void RefreshMemoryPreview_Click(object sender, RoutedEventArgs e)
+    {
+        if ((DefaultJavaCombo.SelectedItem as JavaListItem)?.Entry?.JavawPath is string path)
+            _memoryJavaBitnessTasks.Remove(path);
+        RefreshMemorySettingsPreview();
+    }
+
+    private int? MemoryPreviewJavaBitness()
+    {
+        var path = (DefaultJavaCombo.SelectedItem as JavaListItem)?.Entry?.JavawPath;
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        if (!_memoryJavaBitnessTasks.TryGetValue(path, out var probe))
+        {
+            // A Java entry can point to a slow disk or a disconnected network folder.
+            // Read its executable once in the background, never on each input event.
+            probe = Task.Run(() => JavaService.TryGetJavaBitness(path));
+            _memoryJavaBitnessTasks[path] = probe;
+            _ = RefreshMemoryAfterJavaProbeAsync(path, probe);
+        }
+        return probe.IsCompletedSuccessfully ? probe.Result : null;
+    }
+
+    private async Task RefreshMemoryAfterJavaProbeAsync(string path, Task<int?> probe)
+    {
+        try { await probe.ConfigureAwait(false); }
+        catch (Exception) { return; }
+        if (Dispatcher.HasShutdownStarted) return;
+        try
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (!IsLoaded || !_memoryJavaBitnessTasks.TryGetValue(path, out var current) || !ReferenceEquals(current, probe)) return;
+                if (string.Equals((DefaultJavaCombo.SelectedItem as JavaListItem)?.Entry?.JavawPath, path, StringComparison.OrdinalIgnoreCase))
+                    RefreshMemorySettingsPreview();
+            }, System.Windows.Threading.DispatcherPriority.Background);
+        }
+        catch (TaskCanceledException) { }
+        catch (InvalidOperationException) when (Dispatcher.HasShutdownStarted) { }
+    }
 
     private void RefreshMemorySettingsPreview()
     {
@@ -126,10 +175,23 @@ public partial class SettingsPage
             MemoryAllocationPreviewText.Text = XCL2.App.Services.Loc.F("Str_Legacy_968515c9189cc02e", "暂时无法读取物理内存；启动时采样失败会保留手动内存设置。{0}", (MemoryConversionSummary()));
             return;
         }
-        MemoryAllocationPreviewText.Text = enabled
-            ? MemoryOptimizerService.Calculate(options, memory, ReadMemoryDisplayBasis()).Explanation
-            : XCL2.App.Services.Loc.F("Str_Legacy_fb0286c805ce87cf", "{0}动态分配已关闭，使用手动内存值；实例单独设置优先。", ((ReadMemoryDisplayBasis() == MemoryDisplayBasis.Available
-                ? $"当前剩余内存 {memory.AvailableMb}MB。" : $"系统总内存 {memory.TotalMb}MB。")));
+        var javaBits = MemoryPreviewJavaBitness();
+        if (enabled)
+        {
+            var recommendation = MemoryOptimizerService.Calculate(options, memory, ReadMemoryDisplayBasis());
+            var allocation = MemoryOptimizerService.ConstrainForJava(_owner.ConfigService.Config,
+                new MemoryOptimizerService.LaunchMemory(recommendation.RecommendedMinMemoryMb,
+                    recommendation.RecommendedMaxMemoryMb, true, recommendation.Explanation), javaBits);
+            MemoryAllocationPreviewText.Text = allocation.Explanation;
+        }
+        else
+        {
+            MemoryAllocationPreviewText.Text = $"系统总内存 {memory.TotalMb}MB，当前可用 {memory.AvailableMb}MB。动态分配已关闭，使用手动内存；实例单独设置优先。";
+            if (javaBits == 32)
+                MemoryAllocationPreviewText.Text += $" 当前选择 32 位 Java，手动内存及自定义堆参数不得超过 {MemoryAllocationPolicy.Maximum32BitHeapMb}MB。";
+        }
+        if (javaBits == null)
+            MemoryAllocationPreviewText.Text += " 实际启动会按自动匹配的 Java 位数再次限制内存；32 位最高 1520MB。";
         MemoryAllocationPreviewText.Text += MemoryConversionSummary();
     }
 }

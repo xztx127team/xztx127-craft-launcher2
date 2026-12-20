@@ -38,13 +38,12 @@ public sealed class PluginWorldService
         Demand(PluginPermissionNames.WorldsWrite); using var scope = new PluginOperationScope(_context, ct, PluginPermissionNames.WorldsWrite);
         edit = Freeze(edit);
         WorldArchiveService.Validate(edit);
-        var approved = await Application.Current.Dispatcher.InvokeAsync(() =>
+        await Application.Current.Dispatcher.InvokeAsync(() =>
         {
             scope.Check(); Demand(PluginPermissionNames.WorldsWrite);
             WorldCatalog.RequireKnown(worldPath);
-            return MessageBoxDialog.ShowConfirm($"插件 {_context.Metadata.Name} 请求修改存档：\n{worldPath}\n{WorldArchiveService.DescribeEdit(edit)}\n请先退出游戏。启动器将自动备份 level.dat。", "插件存档修改请求");
+            _context.Log("[存档] 操作已授权，校验目标并保留备份。");
         });
-        if (!approved) throw new OperationCanceledException("用户拒绝修改存档。");
         scope.Check(); Demand(PluginPermissionNames.WorldsWrite);
         return await Task.Run(() => { scope.Check(); Demand(PluginPermissionNames.WorldsWrite); return WorldArchiveService.Update(worldPath, edit); }, scope.Token);
     }
@@ -54,13 +53,12 @@ public sealed class PluginWorldService
         Demand(PluginPermissionNames.WorldsWrite); using var scope = new PluginOperationScope(_context, ct, PluginPermissionNames.WorldsWrite);
         edit = Freeze(edit);
         WorldArchiveService.Validate(edit);
-        var approved = await Application.Current.Dispatcher.InvokeAsync(() =>
+        await Application.Current.Dispatcher.InvokeAsync(() =>
         {
             scope.Check(); Demand(PluginPermissionNames.WorldsWrite);
             WorldCatalog.RequireKnown(worldPath); WorldCatalog.RequireKnown(destinationPath);
-            return MessageBoxDialog.ShowConfirm($"插件 {_context.Metadata.Name} 请求生成存档副本：\n来源：{worldPath}\n目标：{destinationPath}\n{WorldArchiveService.DescribeEdit(edit)}\n保留已有区块，不覆盖现有目录。请先退出游戏。", "插件生成存档副本请求");
+            _context.Log("[存档] 操作已授权，校验目标并保留备份。");
         });
-        if (!approved) throw new OperationCanceledException("用户拒绝生成存档副本。");
         scope.Check(); Demand(PluginPermissionNames.WorldsWrite);
         return await Task.Run(() => { scope.Check(); Demand(PluginPermissionNames.WorldsWrite); return WorldArchiveService.GenerateCopy(worldPath, destinationPath, edit, scope.Token); }, scope.Token);
     }

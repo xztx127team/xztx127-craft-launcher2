@@ -80,7 +80,7 @@
                         <TextBlock Text="{DynamicResource Str_Ui_Bedrock_Client}" FontWeight="Bold" FontSize="14" VerticalAlignment="Center"/>
                     </DockPanel>
                     <TextBlock x:Name="BedrockStatusText" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10" Text="{DynamicResource Str_Ui_Detecting}"/>
-                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
                         <Button x:Name="BedrockLaunchBtn" Content="{DynamicResource Str_Ui_Launch_Bedrock}" Padding="14,7" Style="{StaticResource PrimaryButton}" Click="BedrockLaunch_Click" IsEnabled="False"/>
                         <!-- BedrockLaunchBtn 的可点击状态见 RefreshBedrockLaunchButtonState：
                              下面「已安装客户端实例」列表（cfg.BedrockClients）一个都没有时，
@@ -131,7 +131,7 @@
                         <Button Content="{DynamicResource Str_Ui_Refresh_Version_List}" Padding="14,7" Click="BedrockClientRefreshVersions_Click"/>
                     </StackPanel>
 
-                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
                         <Button x:Name="BedrockClientDownloadBtn" Style="{StaticResource PrimaryButton}" Content="{DynamicResource Str_Ui_Download_Bedrock_Client}" Padding="14,7" Click="BedrockClientDownload_Click"/>
                         <Button x:Name="BedrockClientLaunchDownloadedBtn" Content="{DynamicResource Str_Ui_Launch_Downloaded_Client}" Padding="14,7" Margin="10,0,0,0" Click="BedrockClientLaunchDownloaded_Click" IsEnabled="False"/>
                     </WrapPanel>
@@ -144,7 +144,7 @@
                     <ComboBox x:Name="ClientFavoriteCombo" DisplayMemberPath="Title" SelectionChanged="FavoriteVersion_SelectionChanged" HorizontalAlignment="Left" MinWidth="260" Margin="0,0,0,12"/>
                     <!-- 已下载客户端实例列表 -->
                     <TextBlock Text="{DynamicResource Str_Ui_Installed_Client_Instances}" FontWeight="Bold" FontSize="13" Margin="0,10,0,4"/>
-                    <ListBox x:Name="BedrockClientInstanceList" Height="90" SelectionChanged="BedrockClientInstanceList_SelectionChanged"/>
+                    <ListBox x:Name="BedrockClientInstanceList" Height="90" DisplayMemberPath="DisplayLabel" SelectedValuePath="Directory" TextSearch.TextPath="DisplayName" SelectionChanged="BedrockClientInstanceList_SelectionChanged"/>
 
                     <TextBlock x:Name="BedrockClientStatusText" FontSize="12" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
 
@@ -183,7 +183,7 @@
                     <TextBlock Text="{DynamicResource Str_Ui_Version_Select}" FontSize="12" Margin="0,0,0,4"/>
                     <ComboBox x:Name="BedrockServerVersionCombo" Width="280" HorizontalAlignment="Left" Margin="0,0,0,10" IsEnabled="False" ToolTip="{DynamicResource Str_Ui_Bedrock_Server_Version_Tip}"/>
 
-                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
                         <Button x:Name="BedrockServerDownloadBtn" Style="{StaticResource PrimaryButton}" Content="{DynamicResource Str_Ui_Download_Bedrock_Server}" Padding="14,7" Click="BedrockServerDownload_Click"/>
                         <Button x:Name="BedrockServerLaunchBtn" Content="{DynamicResource Str_Ui_Launch_Server}" Padding="14,7" Margin="10,0,0,0" Click="BedrockServerLaunch_Click" IsEnabled="False"/>
                     </WrapPanel>
@@ -197,7 +197,7 @@
                     <ComboBox x:Name="ServerFavoriteCombo" DisplayMemberPath="Title" SelectionChanged="FavoriteVersion_SelectionChanged" HorizontalAlignment="Left" MinWidth="260" Margin="0,0,0,12"/>
                     <!-- 已安装实例列表：下过不止一个版本时，选哪个启动一目了然。 -->
                     <TextBlock Text="{DynamicResource Str_Ui_Installed_Instances}" FontWeight="Bold" FontSize="13" Margin="0,14,0,4"/>
-                    <ListBox x:Name="BedrockServerInstanceList" Height="90" SelectionChanged="BedrockServerInstanceList_SelectionChanged"/>
+                    <ListBox x:Name="BedrockServerInstanceList" Height="90" DisplayMemberPath="DisplayLabel" SelectedValuePath="Directory" TextSearch.TextPath="DisplayName" SelectionChanged="BedrockServerInstanceList_SelectionChanged"/>
 
                     </StackPanel>
                 </StackPanel>

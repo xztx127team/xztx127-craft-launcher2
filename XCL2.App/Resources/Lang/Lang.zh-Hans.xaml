@@ -1,6 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:system="clr-namespace:System;assembly=mscorlib">
 
     <!-- ============ 语言选择弹窗自身 ============ -->
+    <system:String x:Key="Str_Animation_More">更多动画</system:String>
+    <system:String x:Key="Str_Animation_More_Hint">从明暗模式按钮展开新主题，并为标签、折叠区和一键开始向导添加动画。</system:String>
     <system:String x:Key="Str_Lang_DialogTitle">设置语言/Language</system:String>
     <system:String x:Key="Str_Lang_EntryButton">语言/Language</system:String>
     <system:String x:Key="Str_Lang_ExperimentalNotice">部分实验性功能仅对简体中文界面开放；切换到其它语言后，这些实验性功能会暂时隐藏（功能本身不受影响，只是尚未提供对应语言的界面翻译）。</system:String>
@@ -939,6 +941,8 @@
     <system:String x:Key="Str_Plugin_ModSourceMenu">插件 Mod 来源…</system:String>
     <system:String x:Key="Str_Plugin_BackToBuiltInSources">返回内置来源</system:String>
     <system:String x:Key="Str_Plugin_OpenModSourcesFailed">无法打开插件 Mod 来源：</system:String>
+<system:String x:Key="Str_Guest_RestartCountdown">启动器将在 {0} 秒后重启，使用临时访客账户。</system:String>
+<system:String x:Key="Str_Guest_RestartBusy">请先完成或取消下载任务，再重启进入访客模式。</system:String>
 <system:String x:Key="Str_Lang_RestartTitle">应用语言</system:String>
 <system:String x:Key="Str_Lang_RestartMessage">已选择“{0}”。需要重启启动器，才能完整应用此语言并刷新所有页面及状态栏。是否现在重启？</system:String>
 <system:String x:Key="Str_Lang_RestartLater">稍后重启</system:String>
@@ -1121,19 +1125,19 @@
 <system:String x:Key="Str_Plugin_AuthDestination" xml:space="preserve">将向以下认证服务器登录：{0}
 密码只由宿主处理。</system:String>
 <system:String x:Key="Str_Plugin_Permission_downloads_control">暂停、继续、取消和清理宿主通用下载队列中的任务</system:String>
-<system:String x:Key="Str_Plugin_Permission_instances_write">严格沙盒中禁用：不能改写、重命名、补全实例或切换游戏隔离目录</system:String>
-<system:String x:Key="Str_Plugin_Permission_mods_write">严格沙盒中禁用：不能启用或禁用沙盒外游戏中的可执行模组</system:String>
+<system:String x:Key="Str_Plugin_Permission_instances_write">仅设备运行：隐藏、重命名已登记实例或切换其隔离设置；补全文件需要另行授予安装权限。</system:String>
+<system:String x:Key="Str_Plugin_Permission_mods_write">仅设备运行：启用或禁用已登记实例中已有的 JAR 模组；不能安装新文件。</system:String>
 <system:String x:Key="Str_Plugin_Permission_resources_read">通过宿主查询原版游戏版本、Modrinth、CurseForge 和插件资源来源</system:String>
 <system:String x:Key="Str_Plugin_Permission_resources_install">严格沙盒中禁用：不能把模组、资源或游戏版本安装到沙盒外</system:String>
 <system:String x:Key="Str_Plugin_Permission_java_read">读取已登记 Java 的路径、版本和优先级</system:String>
-<system:String x:Key="Str_Plugin_Permission_java_select">严格沙盒中禁用：不能切换沙盒外的 Java 可执行程序</system:String>
+<system:String x:Key="Str_Plugin_Permission_java_select">仅设备运行：选择已登记的 Java 或恢复自动选择；不能设置任意可执行文件。</system:String>
 <system:String x:Key="Str_Plugin_Permission_launcher_control">查看状态、选择账户与实例、取消正在准备的启动；插件不得发起沙盒外游戏启动</system:String>
 <system:String x:Key="Str_Plugin_Permission_settings_write">修改外观、透明度、内存、内置下载源及回调等待；不能修改隔离目录、Java 路径、JVM 参数或运行环境</system:String>
 <system:String x:Key="Str_Plugin_Permission_ui_window">定制窗口标题、尺寸、置顶、侧栏和窗口状态</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_read">读取用户选择的项目，搜索与分段读取文件</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">仅修改宿主受保护目录中的插件项目草稿；外部项目只读，不能覆盖启动配置或可执行文件</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">保存、更新及恢复本插件的任务步骤和断点</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">修改原生 WinUI 3 预览卡片、标题、颜色和密度</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">修改新界面预览卡片、标题、颜色和密度</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">读取已配置目录中的 Java 存档设置</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">用户逐次确认并自动备份后修改存档</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">读取账户名称与 UUID，不含凭据</system:String>
@@ -1172,20 +1176,20 @@
     <system:String x:Key="Str_AiSettings_ToolFlowTitle">省 Token 模式：工具按需加载</system:String>
     <system:String x:Key="Str_AiSettings_ToolFlowHint">只提供工具名、用途和申请路径 → AI 选择工具 → 请求完整参数说明 → 获得授权后执行。JSON 格式不正确时会尝试修复，不执行不完整指令。</system:String>
     <system:String x:Key="Str_AiSettings_SaveHint">更改将在保存后生效。模式与工具权限独立控制。</system:String>
-    <system:String x:Key="Str_Lang_BetaPickerHint">在线测试版语言会在同意后进行约 3 秒的翻译测试；成功后切换并在后台翻译。每个界面翻译完成后自动缓存，全部语言缓存合计不超过 50MB。</system:String>
+    <system:String x:Key="Str_Lang_BetaPickerHint">在线测试版语言会在同意后进行最长 15 秒的翻译测试；成功后切换并在后台翻译。每个界面翻译完成后自动缓存，全部语言缓存合计不超过 50MB。</system:String>
     <system:String x:Key="Str_Lang_BetaNoticeTitle">实验性语言 · 在线翻译</system:String>
     <system:String x:Key="Str_Lang_BetaNoticeSelected">你选择的在线测试版语言：{0}。</system:String>
-    <system:String x:Key="Str_Lang_BetaNoticeBody">选择“是”后会发送一段固定的界面示例文本进行约 3 秒的网络翻译测试。测试成功才切换语言；失败或取消会保留当前语言。
+    <system:String x:Key="Str_Lang_BetaNoticeBody">选择“是”后会发送一段固定的界面示例文本进行最长 15 秒的网络翻译测试。测试成功才切换语言；失败或取消会保留当前语言。
 
 界面译文在后台逐步生成，仅发送内置英文界面文字，不发送账号、聊天、日志或个人文件。未翻译内容继续显示英文，不阻止启动器其他功能。
 
 每个界面翻译完成后自动保存缓存；同一种语言保存到同一个文件，全部语言缓存合计最多 50MB，空间不足时清理较早的缓存。网络服务可能不可用或返回不准确的译文；可随时切回内置语言。</system:String>
     <system:String x:Key="Str_Lang_BetaNoticeCancel">否</system:String>
     <system:String x:Key="Str_Lang_BetaNoticeConfirm">是</system:String>
-    <system:String x:Key="Str_Lang_BetaNoticeNetworkSummary">会联网：同意后先测试翻译，成功后启用后台翻译和本地缓存。</system:String>
+    <system:String x:Key="Str_Lang_BetaNoticeNetworkSummary">只尝试你启用的翻译服务。新增公共服务默认关闭，可在“翻译服务”查看适用范围、限额及实际发送样本。服务不可用时保留现有界面和本地缓存。</system:String>
     <system:String x:Key="Str_Lang_BetaProbeTitle">正在测试在线语言</system:String>
-    <system:String x:Key="Str_Lang_BetaProbeWaiting">正在为 {0} 测试实际文本翻译，预计约 3 秒…</system:String>
-    <system:String x:Key="Str_Lang_BetaProbeFailed">未能在约 3 秒内获得有效译文，可能是网络不可用或服务暂不支持此语言。已保留当前语言，可稍后重试。</system:String>
+    <system:String x:Key="Str_Lang_BetaProbeWaiting">正在为 {0} 测试实际文本翻译，最长等待 15 秒…</system:String>
+    <system:String x:Key="Str_Lang_BetaProbeFailed">本次测试未获得有效译文（时限 15 秒），可能是网络不可用或服务暂不支持此语言。已保留当前语言，可稍后重试。</system:String>
     <system:String x:Key="Str_Lang_BetaProbeCancel">取消测试</system:String>
     <system:String x:Key="Str_Lang_BetaProbeBack">返回语言列表</system:String>
     <system:String x:Key="Str_Lang_OnlineBetaLabel">在线测试版</system:String>
@@ -1316,8 +1320,17 @@
     <system:String x:Key="Str_LauncherHelp_Failed">无法打开“{0}”，请重新选择页面。</system:String>
 
     <!-- XCL2 BUILT-IN CATALOG: generated from the matching Strings JSON. -->
-    <system:String x:Key="__XclCatalogTotal" xml:space="preserve">7797</system:String>
-    <system:String x:Key="__XclCatalogSourceSha256" xml:space="preserve">0F2394F357BEEAD31E959775E1963018F41135D1D1B4D4FC507EF1C7B5C2C1F0</system:String>
+    <system:String x:Key="Str_Lang_OnlineProbeHint">在线测试版语言会在同意后进行最长 15 秒的翻译测试；成功后切换并在后台翻译。每个界面翻译完成后自动缓存，全部语言缓存合计不超过 50MB。</system:String>
+    <system:String x:Key="Str_Lang_OnlineProbeWaiting">正在为 {0} 测试实际文本翻译，最长等待 15 秒…</system:String>
+    <system:String x:Key="Str_Lang_OnlineProbeFailed">本次测试未获得有效译文（时限 15 秒），可能是网络不可用或服务暂不支持此语言。已保留当前语言，可稍后重试。</system:String>
+    <system:String x:Key="Str_Lang_OnlineConsentBody">选择“是”后会发送一段固定的界面示例文本进行最长 15 秒的网络翻译测试。测试成功才切换语言；失败或取消会保留当前语言。
+
+界面译文在后台逐步生成，仅发送内置英文界面文字，不发送账号、聊天、日志或个人文件。未翻译内容继续显示英文，不阻止启动器其他功能。
+
+每个界面翻译完成后自动保存缓存；同一种语言保存到同一个文件，全部语言缓存合计最多 50MB，空间不足时清理较早的缓存。网络服务可能不可用或返回不准确的译文；可随时切回内置语言。</system:String>
+    <system:String x:Key="Str_Lang_OnlineProviderNotice">只尝试你启用的翻译服务。新增公共服务默认关闭，可在“翻译服务”查看适用范围、限额及实际发送样本。服务不可用时保留现有界面和本地缓存。</system:String>
+    <system:String x:Key="__XclCatalogTotal" xml:space="preserve">7910</system:String>
+    <system:String x:Key="__XclCatalogSourceSha256" xml:space="preserve">2E7E71F667FBA5ED0B8D771DC0BE928D90326BDB09F164BBFE42370D460E93C1</system:String>
     <system:String x:Key="Str_Legacy_087731d69fa76220" xml:space="preserve">帮助</system:String>
     <system:String x:Key="Str_Legacy_396827b7d05617de" xml:space="preserve">鸣谢</system:String>
     <system:String x:Key="Str_Legacy_87f2fd5534b5908a" xml:space="preserve">查看帮助</system:String>
@@ -1422,7 +1435,7 @@
     <system:String x:Key="Str_Legacy_cf9d49a2163e31c6" xml:space="preserve">随意赞助一点金额即可上榜，感谢每一位支持者！目前榜单空缺，快来抢占第一个位置吧～</system:String>
     <system:String x:Key="Str_Legacy_6a9768af1a391262" xml:space="preserve">感谢我的哔哩哔哩粉丝们</system:String>
     <system:String x:Key="Str_Legacy_c71b61992dfae4c7" xml:space="preserve">感谢一直以来关注和支持的哔哩哔哩粉丝们，排名不分先后：</system:String>
-    <system:String x:Key="Str_Legacy_7fd11fbd59b4b024" xml:space="preserve">首次使用前，请逐一阅读并同意以下四步：用户协议 → 隐私协议 → 开源协议 → 基本模式（如适用）。前两份需要认真阅读满 5 秒后才能拖到页面最底部完成确认；第三份（开源协议）不强制。</system:String>
+    <system:String x:Key="Str_Legacy_7fd11fbd59b4b024" xml:space="preserve">请依次阅读用户协议、隐私协议和开源协议。前两页各阅读 3 秒并滚动到页面底部后即可确认。</system:String>
     <system:String x:Key="Str_Legacy_7346a2db28bbd4ca" xml:space="preserve">人话版</system:String>
     <system:String x:Key="Str_Legacy_9ab99d8d5b1b0636" xml:space="preserve">《用户协议》</system:String>
     <system:String x:Key="Str_Legacy_4d4f861085fdee72" xml:space="preserve">用人话说：</system:String>
@@ -1923,7 +1936,7 @@
     <system:String x:Key="Str_Legacy_5a2028a8e9881939" xml:space="preserve">跟随系统</system:String>
     <system:String x:Key="Str_Legacy_4f9af284546b227a" xml:space="preserve">开启后侧边栏只保留最常用的几个入口，其余功能收进「更多」</system:String>
     <system:String x:Key="Str_Legacy_e2934ecffdfad9b3" xml:space="preserve">简洁模式</system:String>
-    <system:String x:Key="Str_Legacy_154b1e662ae1b8bf" xml:space="preserve">将完整启动器切换为 WinUI 3 风格，所有页面继续使用现有功能</system:String>
+    <system:String x:Key="Str_Legacy_154b1e662ae1b8bf" xml:space="preserve">切换到 Fluent 风格，保留现有页面和功能</system:String>
     <system:String x:Key="Str_Legacy_53c303af1404da92" xml:space="preserve">新界面预览</system:String>
     <system:String x:Key="Str_Legacy_05d72e4679197194" xml:space="preserve">选择实例</system:String>
     <system:String x:Key="Str_Legacy_f9f38979188eaae3" xml:space="preserve">打开实例选择页面；不会自动下载或启动游戏</system:String>
@@ -2463,8 +2476,6 @@
     <system:String x:Key="Str_Legacy_b21418f848ce740a" xml:space="preserve">启动器在后台或最小化时，安装和权限确认可直接在 Windows 消息框中选择，无需恢复主界面。</system:String>
     <system:String x:Key="Str_Legacy_a20c682cc39859c6" xml:space="preserve">启用 Windows 11 新光效设计（云母材质背景 / 沉浸光感过渡，仅 Windows 11 生效）</system:String>
     <system:String x:Key="Str_Legacy_7f10ce554e36385c" xml:space="preserve">依赖 Windows 11 才有的 DWM 特性；在 Windows 10 或更早系统上会被自动忽略，不影响正常使用。</system:String>
-    <system:String x:Key="Str_Legacy_341f6b53c2d273d1" xml:space="preserve">启用 WinUI 3 新设计</system:String>
-    <system:String x:Key="Str_Legacy_d6ec0d64ed54f2dd" xml:space="preserve">Windows 11 才提供完整支持；Windows 10 仍可开启，但系统没有对应 API 时可能没有视觉变化。此功能不会联网或向 GitHub 报告。</system:String>
     <system:String x:Key="Str_Legacy_9a5e73ff33e78eb7" xml:space="preserve">背景材质</system:String>
     <system:String x:Key="Str_Legacy_3bdf02b5632a166c" xml:space="preserve">Mica：贴合桌面壁纸的柔和渐变（系统默认风格）。云母加深版：层次更明显。毛玻璃：真正的亚克力磨砂模糊，透感最强。</system:String>
     <system:String x:Key="Str_Legacy_c571122f252b96e4" xml:space="preserve">云母 Mica（默认）</system:String>
@@ -3246,7 +3257,7 @@ Java 目录已添加到版本列表；基岩版后续下载默认放入 Bedrock�
     <system:String x:Key="Str_Legacy_748b82345bb7a77f" xml:space="preserve">还没有选择要玩的实例。选择后，首页的启动入口会使用该实例。</system:String>
     <system:String x:Key="Str_Legacy_a2cb2f265a67ed1e" xml:space="preserve">跟随系统：已开启</system:String>
     <system:String x:Key="Str_Legacy_b9e397b065a80fc9" xml:space="preserve">关闭新界面预览，恢复原界面；现有页面与功能继续可用</system:String>
-    <system:String x:Key="Str_Legacy_83acdcb2ea89a637" xml:space="preserve">切换完整启动器为 WinUI 3 风格，使用自绘标题栏；所有页面继续使用现有功能</system:String>
+    <system:String x:Key="Str_Legacy_83acdcb2ea89a637" xml:space="preserve">切换到 Fluent 风格，保留现有页面和功能</system:String>
     <system:String x:Key="Str_Legacy_67c6a7c2b913e901" xml:space="preserve">这可能是实验性功能，可能导致不稳定。</system:String>
     <system:String x:Key="Str_Legacy_0c18fb12f3dc1e4a" xml:space="preserve">新界面预览（1/2）</system:String>
     <system:String x:Key="Str_Legacy_230bf49480e1fa58" xml:space="preserve">当前实验性的新界面预览打开后会增高内存占用，建议不要使用。</system:String>
@@ -5464,7 +5475,6 @@ Windows 命令：
     <system:String x:Key="Str_Legacy_3ec606bb24afa0e5" xml:space="preserve">只选择了一个配色，还不会轮换；再选择一个即可开始每天轮换。</system:String>
     <system:String x:Key="Str_Legacy_e9b17da9f45c789d" xml:space="preserve">共 {0} 个配色，每天按列表顺序自动换下一个。只换色系，不影响深浅色（深浅由下面的“自动循环 / 跟随系统”决定）。</system:String>
     <system:String x:Key="Str_Legacy_8fac2fcd1232a71c" xml:space="preserve">已勾选 {0} 个候选配色，但当前是“固定”模式，暂时不会自动切换。</system:String>
-    <system:String x:Key="Str_Legacy_20b15d8810866b23" xml:space="preserve">WinUI 3 新设计点击「保存设置」后立即生效，不需要重启启动器：窗口圆角在 Windows 11 (22000+) 上生效，Windows 10 上会静默跳过；界面字体切换为 Segoe UI Variable，在任意受支持的 Windows 版本上都会立即看到变化。</system:String>
     <system:String x:Key="Str_Legacy_ebd3492758062d41" xml:space="preserve">触屏按键窗口与下拉菜单从此不透明度渐入至 100%。范围 0%～70%，默认关闭，开启初值 30%；遵循动画总开关与减少动态效果。</system:String>
     <system:String x:Key="Str_Legacy_452fce8c391d91d0" xml:space="preserve">{0}强度（0% 等同关闭）</system:String>
     <system:String x:Key="Str_Legacy_7404007f73779737" xml:space="preserve">这会降低 CPU 以及内存的占用，但是可能会变得有视觉污染</system:String>
@@ -5783,7 +5793,7 @@ world 存档等其余文件不会被清空，但核心 jar/启动脚本会被替
     <system:String x:Key="Str_Legacy_c1e3090c9beadf34" xml:space="preserve">当前系统支持 64 位。32 位 Java 可能限制内存并造成游戏性能不佳；追求高质量游玩建议选择 64 位。</system:String>
     <system:String x:Key="Str_Legacy_ed1d5466eb2efbf0" xml:space="preserve">JRE 适合只运行原版；模组、整合包和编译工具建议使用 JDK。便携版适合大多数情况，安装版会启动官方 MSI 安装程序。</system:String>
     <system:String x:Key="Str_Legacy_ab63c3da943be32e" xml:space="preserve">扩展 API 2.1</system:String>
-    <system:String x:Key="Str_Legacy_175f183f1c36baaa" xml:space="preserve">允许原生预览扩展 API</system:String>
+    <system:String x:Key="Str_Legacy_175f183f1c36baaa" xml:space="preserve">允许新界面预览扩展 API</system:String>
     <system:String x:Key="Str_Legacy_6e95734fb13c7d52" xml:space="preserve">允许存档 API</system:String>
     <system:String x:Key="Str_Legacy_061eaec427623e00" xml:space="preserve">插件可以注册和更新预览卡片、标题、强调色与布局密度。需要 ui.preview 授权。</system:String>
     <system:String x:Key="Str_Legacy_2307cc4096854c54" xml:space="preserve">读取及编辑存档、游戏规则和玩家数据。每次写入均显示具体改动，确认后自动备份；关闭开关后新调用立即被拒绝。</system:String>
@@ -7729,12 +7739,12 @@ AI 一旦误解指令、或被文件里夹带的恶意文字诱导，就可能�
     <system:String x:Key="Str_Experience_AprilFoolsLaunchRefusal_Label" xml:space="preserve">允许拒绝启动台词</system:String>
     <system:String x:Key="Str_Experience_AprilFoolsLaunchRefusal_Description" xml:space="preserve">视觉整蛊中成功触发启动时始终结束整蛊。</system:String>
     <system:String x:Key="Str_Experience_AprilFoolsMoveIntervalMs_Label" xml:space="preserve">移动间隔</system:String>
-    <system:String x:Key="Str_Experience_AprilFoolsMoveIntervalMs_Description" xml:space="preserve">强力模式最多间隔 35 毫秒；F1 随时恢复。</system:String>
+    <system:String x:Key="Str_Experience_AprilFoolsMoveIntervalMs_Description" xml:space="preserve">16–1000 毫秒，保存后立即生效。F1 恢复。</system:String>
     <system:String x:Key="Str_Experience_AprilFoolsMoveIntervalMs_Unit" xml:space="preserve">毫秒</system:String>
     <system:String x:Key="Str_Experience_AprilFoolsMouseAvoidanceDistance_Label" xml:space="preserve">鼠标避让距离</system:String>
     <system:String x:Key="Str_Experience_AprilFoolsMouseAvoidanceDistance_Unit" xml:space="preserve">逻辑像素</system:String>
-    <system:String x:Key="Str_Experience_AprilFoolsExtraEffects_Label" xml:space="preserve">允许新增十五种视觉彩蛋</system:String>
-    <system:String x:Key="Str_Experience_AprilFoolsExtraEffects_Description" xml:space="preserve">上浮、下坠、旋转、环绕、彩纸雨等效果；F1 随时恢复。</system:String>
+    <system:String x:Key="Str_Experience_AprilFoolsExtraEffects_Label" xml:space="preserve">允许互动挑战</system:String>
+    <system:String x:Key="Str_Experience_AprilFoolsExtraEffects_Description" xml:space="preserve">快递调包、反向密码和捣蛋熔炉。F1 随时恢复。</system:String>
     <system:String x:Key="Str_Experience_Group_Logs" xml:space="preserve">日志与辅助</system:String>
     <system:String x:Key="Str_Experience_Ux50LogSmartFollow_Label" xml:space="preserve">查看历史日志时暂停跟随，滚到底部后恢复</system:String>
     <system:String x:Key="Str_Experience_Ux50LogCopyLineNumbers_Label" xml:space="preserve">复制选中日志时附带原始行号</system:String>
@@ -7868,7 +7878,7 @@ AI 一旦误解指令、或被文件里夹带的恶意文字诱导，就可能�
     <system:String x:Key="Str_Preview_Open" xml:space="preserve">打开</system:String>
     <system:String x:Key="Str_Preview_SettingsTitle" xml:space="preserve">设置与扩展 API</system:String>
     <system:String x:Key="Str_Preview_SettingsSubtitle" xml:space="preserve">这些权限开关由你控制。插件还需要独立的声明与授权。</system:String>
-    <system:String x:Key="Str_Preview_PreviewApi" xml:space="preserve">允许插件修改 WinUI 3 预览</system:String>
+    <system:String x:Key="Str_Preview_PreviewApi" xml:space="preserve">允许插件修改新界面预览</system:String>
     <system:String x:Key="Str_Preview_WorldApi" xml:space="preserve">允许存档 API</system:String>
     <system:String x:Key="Str_Preview_PreviewApiHint" xml:space="preserve">ui.preview：注册 / 更新卡片、标题、强调色和布局密度，仅作用于新预览。</system:String>
     <system:String x:Key="Str_Preview_WorldApiHint" xml:space="preserve">worlds.read / worlds.write：读取已配置游戏目录的存档，修改前仍需你确认并自动备份。</system:String>
@@ -7977,9 +7987,6 @@ AI 一旦误解指令、或被文件里夹带的恶意文字诱导，就可能�
     <system:String x:Key="Str_Preview_Note_seed" xml:space="preserve">只影响以后生成的区块，不会重建已有地形</system:String>
     <system:String x:Key="Str_Preview_Note_mapFeatures" xml:space="preserve">已有区块不变</system:String>
     <system:String x:Key="Str_Preview_Note_gameRules" xml:space="preserve">规则名称区分大小写，值为 true/false 或非负 32 位整数；未提交的规则保留</system:String>
-    <system:String x:Key="Str_Preview_UnsupportedPlatform" xml:space="preserve">当前系统或兼容模式不支持原生 WinUI 预览；请继续使用启动器的主界面。</system:String>
-    <system:String x:Key="Str_Preview_ProgramMissing" xml:space="preserve">未找到原生预览组件。请重新安装或解压完整启动器发布包（包含 WinUI.Preview 文件夹）后重试。</system:String>
-    <system:String x:Key="Str_Preview_StartFailed" xml:space="preserve">无法启动 WinUI 3 预览。</system:String>
     <system:String x:Key="Str_Theme_White" xml:space="preserve">白色（默认）</system:String>
     <system:String x:Key="Str_Theme_Custom" xml:space="preserve">自定义…</system:String>
     <system:String x:Key="Str_Theme_Silver" xml:space="preserve">银色</system:String>
@@ -8154,6 +8161,8 @@ AI 一旦误解指令、或被文件里夹带的恶意文字诱导，就可能�
     <system:String x:Key="Str_TitleBar_CompactTools" xml:space="preserve">标题栏工具仅显示图标</system:String>
     <system:String x:Key="Str_Settings_ChooseResult" xml:space="preserve">选择要跳转到的设置</system:String>
     <system:String x:Key="Str_Preview_DraftHint" xml:space="preserve">切换风格会保留本次微调；恢复预设只会重置当前风格。</system:String>
+    <system:String x:Key="Str_Settings_FontLoadRetry" xml:space="preserve">字体加载失败，重新展开可重试</system:String>
+    <system:String x:Key="Str_Preview_SettingsSaveHint" xml:space="preserve">风格调整会随“保存设置”或自动保存一起保存；也可只点“保存风格”。</system:String>
     <system:String x:Key="Str_Preview_LiveSummary" xml:space="preserve">当前实例与启动状态</system:String>
     <system:String x:Key="Str_Download_MoreGroupsLoading" xml:space="preserve">正在加载更多版本分组…</system:String>
     <system:String x:Key="Str_Download_MoreGroupsScroll" xml:space="preserve">继续向下滚动加载更多版本分组</system:String>
@@ -8451,4 +8460,121 @@ AI 一旦误解指令、或被文件里夹带的恶意文字诱导，就可能�
     <system:String x:Key="Str_AiGroup_Denied" xml:space="preserve">{0} 项未获授权</system:String>
     <system:String x:Key="Str_AiGroup_Cancelled" xml:space="preserve">{0} 项已停止</system:String>
     <system:String x:Key="Str_AiGroup_Count" xml:space="preserve">{0} 项</system:String>
+    <system:String x:Key="Str_Lang_TranslationProviders" xml:space="preserve">翻译服务…</system:String>
+    <system:String x:Key="Str_Lang_ConfiguredProviderNotice" xml:space="preserve">本次测试和后台界面翻译按顺序尝试以下已启用且支持目标语言的服务：
+{0}
+只向所选服务发送内置英文界面文本。服务不可用、额度用尽或不支持目标语言时，会保留现有界面和缓存。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousSettings" xml:space="preserve">翻译服务…</system:String>
+    <system:String x:Key="Str_Lang_AnonymousSettingsHint" xml:space="preserve">选择在线界面翻译服务和顺序，查看适用范围、限额及将发送的固定英文样本。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousTitle" xml:space="preserve">在线界面翻译服务</system:String>
+    <system:String x:Key="Str_Lang_AnonymousIntro" xml:space="preserve">选择实验语言并同意在线翻译后，按下列顺序尝试已启用且支持目标语言的服务。只发送启动器内置的英文界面文字，不发送账号、聊天、路径或输入框内容。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousDefaults" xml:space="preserve">新安装默认启用 Google；其他服务默认关闭。已保存的开关和顺序会保留。启用的服务均参与语言选择测试和后台自动补译，无需账户或密钥。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousApplyHint" xml:space="preserve">保存后应用所选服务和顺序，并取消旧配置的请求。若当前已同意实验语言在线翻译，所选服务会立即用于后台补译；否则会等待选择语言并同意。已有有效译文会保留。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousSave" xml:space="preserve">保存并使用所选服务</system:String>
+    <system:String x:Key="Str_Lang_AnonymousGoogleName" xml:space="preserve">Google 公共翻译</system:String>
+    <system:String x:Key="Str_Lang_AnonymousLibreName" xml:space="preserve">LibreTranslate（匿名自托管）</system:String>
+    <system:String x:Key="Str_Lang_AnonymousMoveUp" xml:space="preserve">提高优先级</system:String>
+    <system:String x:Key="Str_Lang_AnonymousMoveDown" xml:space="preserve">降低优先级</system:String>
+    <system:String x:Key="Str_Lang_AnonymousGoogleHint" xml:space="preserve">无需配置，可直接使用。使用 Google 公共接口；服务可用性取决于当前网络，可能限流。暂时不可用时保留现有界面和本地译文。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousLibreHint" xml:space="preserve">可选：连接你自己的、允许匿名请求的 LibreTranslate 实例。远程实例使用 HTTPS，本机可用 http://localhost:5000。使用公共服务无需填写此项；实例的语言覆盖和限额由你部署的服务决定。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousLibreAddress" xml:space="preserve">自托管实例地址</system:String>
+    <system:String x:Key="Str_Lang_AnonymousNotSaved" xml:space="preserve">未保存：{0}</system:String>
+    <system:String x:Key="Str_Lang_AnonymousNetworkNotice" xml:space="preserve">本次测试和后台界面翻译按顺序尝试以下已启用且支持目标语言的服务：
+{0}
+只向所选服务发送内置英文界面文本。服务不可用、额度用尽或不支持目标语言时，会保留现有界面和缓存。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousNoServices" xml:space="preserve">当前未启用在线翻译服务。请点击“翻译服务”，查看适用范围和限额后启用所需服务。当前语言会保留。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousProbeHint" xml:space="preserve">选择实验语言并同意后先测试实际译文，成功才切换语言并自动补译。可在“翻译服务”选择提供方；新增公共服务默认关闭，部分服务有额度或语言限制。已完成的界面缓存合计最多 50MB。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousProbeWaiting" xml:space="preserve">正在为 {0} 测试实际文本翻译…</system:String>
+    <system:String x:Key="Str_Lang_AnonymousProbeFailed" xml:space="preserve">未取得有效译文，可能是网络不可用、服务额度用尽或不支持此语言。当前语言会保留；请返回“翻译服务”查看状态、适用范围和限额，再调整已启用的服务。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousSettingsChanged" xml:space="preserve">翻译服务设置已更改，请返回后重新选择语言。当前语言会保留。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousConsentBody" xml:space="preserve">选择“是”后会发送一段固定的界面示例文本进行翻译测试。仅在测试成功后切换语言，失败或取消会保留当前语言。
+
+之后在后台逐步翻译内置英文界面文字；不发送账号、聊天、日志、个人文件或输入框内容。尚未翻译的内容继续显示英文，不妨碍启动器其他功能。
+
+每个界面完成后自动保存缓存；同一种语言使用同一个文件，全部语言缓存合计最多 50MB，空间不足时清理较早的缓存。在线服务可能不可用，译文也可能不准确。你可随时切回内置语言。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousSampleTitle" xml:space="preserve">查看实际测试样本与发送范围</system:String>
+    <system:String x:Key="Str_Lang_AnonymousSampleHint" xml:space="preserve">测试只发送以下固定英文句子；随后只发送内置英文界面模板。占位符不会填入实例名、账户、聊天、路径或你输入的内容。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousMyMemoryName" xml:space="preserve">MyMemory（匿名公共服务）</system:String>
+    <system:String x:Key="Str_Lang_AnonymousApertiumName" xml:space="preserve">Apertium（公共服务）</system:String>
+    <system:String x:Key="Str_Lang_AnonymousMyMemoryScope" xml:space="preserve">测试与自动补译 · 界面翻译最多 3,000 字符/24 小时</system:String>
+    <system:String x:Key="Str_Lang_AnonymousApertiumScope" xml:space="preserve">测试与自动补译 · Valencià 等部分英文目标语言对</system:String>
+    <system:String x:Key="Str_Lang_AnonymousLibreScope" xml:space="preserve">测试与自动补译 · 自己的匿名实例</system:String>
+    <system:String x:Key="Str_Lang_AnonymousGoogleScope" xml:space="preserve">测试与自动补译 · 无需设置</system:String>
+    <system:String x:Key="Str_Lang_AnonymousMyMemoryHint" xml:space="preserve">默认关闭。提供方匿名额度为每日 5,000 字符，共享 IP 可能提前耗尽。启动器的界面、简介与搜索翻译共享本地 24 小时 5,000 字符预算；界面补译另限 3,000 字符，为手动简介与搜索保留额度。本地余额不代表提供方仍有可用额度。每次请求最多 500 个 UTF-8 字节并按段落拆分，适合少量补译。额度用尽会暂停，不会持续重试。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousApertiumHint" xml:space="preserve">默认关闭。可用于 Valencià 实验语言。仅使用服务实际公布的英文到目标语言对；不支持的语言会跳过，不会绕经其他语言。公共服务不保证可用性，也不覆盖全部语言。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousReceiver" xml:space="preserve">接收地址：{0}</system:String>
+    <system:String x:Key="Str_Lang_AnonymousMyMemoryConsent" xml:space="preserve">MyMemory 匿名额度为每日 5,000 字符，共享 IP 可能提前耗尽。界面补译最多使用本地 24 小时预算中的 3,000 字符，为手动简介与搜索保留额度；本地余额不保证服务仍可用，耗尽即暂停。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousProbeSample" xml:space="preserve">本次实际测试发送的固定英文句子：</system:String>
+    <system:String x:Key="Str_Lang_AnonymousValencianHint" xml:space="preserve">Valencià 是独立的实验语言变体。请主动在“翻译服务”中启用 Apertium；新服务默认关闭。自己的 LibreTranslate 实例也必须明确提供这一变体，普通 Català 翻译不能代替。</system:String>
+    <system:String x:Key="Str_Lang_AnonymousValencianDisabled" xml:space="preserve">尚未启用可提供 Valencià 的服务。点击下方“翻译服务”，主动启用 Apertium 后即可继续；现在不会发送测试请求。</system:String>
+    <system:String x:Key="Str_Multiplayer_StopSoftware" xml:space="preserve">停止联机软件</system:String>
+    <system:String x:Key="Str_Multiplayer_StopSoftwareHint" xml:space="preserve">停止本启动器启动的陶瓦服务和程序窗口，并断开其联机；不会退出仅附着连接的外部服务。</system:String>
+    <system:String x:Key="Str_Multiplayer_Stopping" xml:space="preserve">正在停止联机软件…</system:String>
+    <system:String x:Key="Str_Multiplayer_Stopped" xml:space="preserve">本启动器管理的联机软件已停止。</system:String>
+    <system:String x:Key="Str_Multiplayer_StopIncomplete" xml:space="preserve">部分联机软件尚未停止：
+{0}</system:String>
+    <system:String x:Key="Str_Multiplayer_AttachedService" xml:space="preserve">已连接外部服务</system:String>
+    <system:String x:Key="Str_Multiplayer_AttachedServiceHint" xml:space="preserve">当前陶瓦服务由其他程序启动；本启动器仅连接其房间接口，不会退出该外部服务。</system:String>
+    <system:String x:Key="Str_Multiplayer_StopUnavailable" xml:space="preserve">没有可停止的自有联机服务或程序窗口。</system:String>
+    <system:String x:Key="Str_Multiplayer_ProgramOnly" xml:space="preserve">已打开陶瓦程序，但尚未连接房间接口：{0}</system:String>
+    <system:String x:Key="Str_Multiplayer_ServiceExited" xml:space="preserve">联机服务已退出。</system:String>
+    <system:String x:Key="Str_Multiplayer_StopFailed" xml:space="preserve">停止联机软件失败：{0}</system:String>
+    <system:String x:Key="Str_Multiplayer_StopBusy" xml:space="preserve">联机软件正在停止，请稍候。</system:String>
+    <system:String x:Key="Str_Plugin_Review_CurrentModeUnavailable" xml:space="preserve">所选运行方式中不可用</system:String>
+    <system:String x:Key="Str_Plugin_Review_HostBoundary" xml:space="preserve">权限勾选控制启动器提供的接口。直接运行仍不开放已禁止的宿主代码执行能力；插件自身的系统访问不受这些勾选限制。</system:String>
+    <system:String x:Key="Str_Plugin_Review_HostCapabilityBlocked" xml:space="preserve">宿主接口已禁止此能力</system:String>
+    <system:String x:Key="Str_Plugin_Review_DeviceOnly" xml:space="preserve">仅在设备运行模式中可授权</system:String>
+    <system:String x:Key="Str_Holiday_Christmas">圣诞快乐</system:String>
+    <system:String x:Key="Str_Holiday_ChristmasGreeting">给出生点的云杉挂上一盏灯，今晚它就是圣诞树。</system:String>
+    <system:String x:Key="Str_Holiday_NewYear">元旦快乐</system:String>
+    <system:String x:Key="Str_Holiday_NewYearGreeting">带上一组烟花吧。新一年的第一声，留给你的世界。</system:String>
+    <system:String x:Key="Str_Holiday_SpringFestival">新春快乐</system:String>
+    <system:String x:Key="Str_Holiday_SpringFestivalGreeting">村口挂起了红灯笼。愿你新岁仓里有粮，回家有光。</system:String>
+    <system:String x:Key="Str_Pranks_Disabled">请先在「趣味与彩蛋」中启用至少一种整蛊效果。</system:String>
+    <system:String x:Key="Str_Pranks_Tiles">首页磁贴开始跳舞了。按 F1 恢复。</system:String>
+    <system:String x:Key="Str_Pranks_Dodge">试试看，你还能点到启动按钮吗？按 F1 恢复。</system:String>
+    <system:String x:Key="Str_Pranks_Window">窗口要溜走了！按 F1 恢复。</system:String>
+    <system:String x:Key="Str_Pranks_Tooltip">抽一个愚人节整蛊。按 F1 或点小白旗结束。</system:String>
+    <system:String x:Key="Str_Refresh_ProfileChanged">账户已更新，请重新启动游戏。</system:String>
+    <system:String x:Key="Str_Refresh_ServiceFailure">登录服务暂时无法完成验证。请稍后重试，或检查 Xbox 和 Minecraft 账户状态。</system:String>
+    <system:String x:Key="Str_Refresh_LoginRequired">缺少有效的登录凭据，请重新登录微软账户。</system:String>
+    <system:String x:Key="Str_Festive_Settings">节日彩蛋设置</system:String>
+    <system:String x:Key="Str_Festive_Hide">暂时关闭</system:String>
+    <system:String x:Key="Str_Festive_Help">彩蛋说明</system:String>
+    <system:String x:Key="Str_Festive_OpenSettings">去设置关闭</system:String>
+    <system:String x:Key="Str_Festive_Save">保存</system:String>
+    <system:String x:Key="Str_Festive_AllLanguages">全部彩蛋（所有语言均可触发中国节日）</system:String>
+    <system:String x:Key="Str_Festive_Notice">如果这个彩蛋让您感到冒犯，或与您的宗教信仰相悖，您可以在设置中关闭它。如果影响使用，也可以右键选择“暂时关闭”。</system:String>
+    <system:String x:Key="Str_Festive_Riddle1">千条线，万条线，落入水中看不见。猜一自然现象</system:String>
+    <system:String x:Key="Str_Festive_Answer1">谜底：雨。点击猜下一题</system:String>
+    <system:String x:Key="Str_Festive_Riddle2">白日看不见，夜晚眨着眼。猜一天体</system:String>
+    <system:String x:Key="Str_Festive_Answer2">谜底：星星。点击猜下一题</system:String>
+    <system:String x:Key="Str_Festive_Riddle3">小时弯弯像小船，长大圆圆像玉盘。猜一天体</system:String>
+    <system:String x:Key="Str_Festive_Answer3">谜底：月亮。点击再猜</system:String>
+    <system:String x:Key="Str_Festive_Name_christmas">圣诞节</system:String>
+    <system:String x:Key="Str_Festive_Play_christmas">点亮圣诞树</system:String>
+    <system:String x:Key="Str_Festive_Name_new-year">元旦</system:String>
+    <system:String x:Key="Str_Festive_Play_new-year">放烟花</system:String>
+    <system:String x:Key="Str_Festive_Name_spring-festival">春节</system:String>
+    <system:String x:Key="Str_Festive_Play_spring-festival">点亮花灯</system:String>
+    <system:String x:Key="Str_Festive_Name_lantern-festival">元宵节</system:String>
+    <system:String x:Key="Str_Festive_Play_lantern-festival">猜灯谜</system:String>
+    <system:String x:Key="Str_Festive_Name_dragon-boat">端午节</system:String>
+    <system:String x:Key="Str_Festive_Play_dragon-boat">划龙舟</system:String>
+    <system:String x:Key="Str_Festive_Name_qixi">七夕</system:String>
+    <system:String x:Key="Str_Festive_Play_qixi">搭起鹊桥</system:String>
+    <system:String x:Key="Str_Festive_Name_mid-autumn">中秋节</system:String>
+    <system:String x:Key="Str_Festive_Play_mid-autumn">拨云赏月</system:String>
+    <system:String x:Key="Str_Festive_Name_childrens-day">儿童节</system:String>
+    <system:String x:Key="Str_Festive_Play_childrens-day">转动变色风车</system:String>
+    <system:String x:Key="Str_Festive_Name_national-day">国庆节</system:String>
+    <system:String x:Key="Str_Festive_Play_national-day">绽放多色礼花</system:String>
+    <system:String x:Key="Str_Festive_Name_halloween">万圣节</system:String>
+    <system:String x:Key="Str_Festive_Play_halloween">点亮南瓜灯</system:String>
+    <system:String x:Key="Str_DesktopPin_RiskTitle">确认窗口置顶</system:String>
+    <system:String x:Key="Str_DesktopPin_Continue">继续置顶</system:String>
+    <system:String x:Key="Str_DesktopPin_Risk">置顶可能遮住其他窗口或确认按钮。可在窗口置顶工具中取消。强制置顶仅作用于当前 Windows 桌面，锁屏、安全屏保和 UAC 安全桌面由系统控制。</system:String>
+    <system:String x:Key="Str_Experience_AprilFoolsIntensity_Label">整蛊强度</system:String>
+    <system:String x:Key="Str_Experience_AprilFoolsIntensity_Description">控制移动幅度和挑战难度。</system:String>
+    <system:String x:Key="Str_Experience_AprilFoolsIntensity_Unit">%</system:String>
 </ResourceDictionary>

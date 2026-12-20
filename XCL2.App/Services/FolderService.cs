@@ -1,5 +1,7 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using XCL2.App.Models;
 
 namespace XCL2.App.Services;
@@ -12,56 +14,143 @@ public class FolderService
 {
     public List<GameVersion> ScanVersions(string minecraftDir, CancellationToken cancellationToken = default)
     {
+        var result = EnumerateVersions(minecraftDir, cancellationToken).ToList();
         cancellationToken.ThrowIfCancellationRequested();
-        var result = new List<GameVersion>();
-        var versionsDir = Path.Combine(minecraftDir, "versions");
-        if (!Directory.Exists(versionsDir)) return result;
+        result.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Id, b.Id));
+        return result;
+    }
 
+    internal IEnumerable<GameVersion> EnumerateVersions(string minecraftDir, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var versionsDir = Path.Combine(minecraftDir, "versions");
+        if (!Directory.Exists(versionsDir)) yield break;
+        var scan = new InstanceScan(minecraftDir, cancellationToken);
         foreach (var dir in Directory.EnumerateDirectories(versionsDir))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var id = Path.GetFileName(dir);
-            // 以点开头的文件夹（如 .instance_backups）是启动器/系统的内部目录，不是实例，不放进版本列表。
-            if (string.IsNullOrEmpty(id) || id.StartsWith('.')) continue;
-            
-            if (!HasAnyJsonFile(dir)) continue;
-            // 其余文件夹本身就是列表入口。json 损坏/缺 jar 的实例也保留，供用户修复或删除。
-            var version = new GameVersion { Id = id, McVersion = id, FolderPath = dir };
+            if (!string.IsNullOrEmpty(id) && !id.StartsWith('.')) yield return scan.Inspect(dir, id);
+        }
+    }
 
+    internal GameVersion? ScanVersion(string minecraftDir, string id)
+    {
+        VersionInheritanceResolver.ValidateId(id);
+        var dir = ResourceDownloadPath.ResolveChild(Path.Combine(minecraftDir, "versions"), id);
+        return !id.StartsWith('.') && Directory.Exists(dir) ? new InstanceScan(minecraftDir, default).Inspect(dir, id) : null;
+    }
+
+    private sealed class InstanceScan(string root, CancellationToken cancellationToken)
+    {
+        // The list needs library coordinates for loader detection, never arguments, native
+        // rules, artifact URLs or the merged launch classpath for each installed profile.
+        private static readonly JsonSerializerOptions ListFields = CreateOptions(includeLibraries: true);
+        private static readonly JsonSerializerOptions ParentFields = CreateOptions(includeLibraries: false);
+        private readonly Dictionary<string, (long Length, DateTime Modified, VersionDetail? Detail)> _parents = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, (long Length, DateTime Modified, long Expected, bool Usable)> _jars = new(StringComparer.OrdinalIgnoreCase);
+
+        private static JsonSerializerOptions CreateOptions(bool includeLibraries)
+        {
+            var resolver = new DefaultJsonTypeInfoResolver();
+            resolver.Modifiers.Add(type =>
+            {
+                if (type.Type != typeof(VersionDetail) && type.Type != typeof(LibraryEntry) && type.Type != typeof(DownloadArtifact)) return;
+                for (var i = type.Properties.Count - 1; i >= 0; i--)
+                {
+                    var name = type.Properties[i].Name;
+                    var keep = type.Type == typeof(VersionDetail)
+                        ? name is "id" or "mainClass" or "jar" or "inheritsFrom" or "downloads" ||
+                            includeLibraries && name is ("libraries" or "clientVersion" or "xclMinecraftVersion" or "xclComponentLoader" or "xclComponentLoaderVersion")
+                        : type.Type == typeof(LibraryEntry) ? name == "name" : name == "size";
+                    if (!keep) type.Properties.RemoveAt(i);
+                }
+            });
+            return new JsonSerializerOptions { TypeInfoResolver = resolver };
+        }
+
+        private VersionDetail? ReadParent(string path)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var file = new FileInfo(path);
+            if (_parents.TryGetValue(path, out var previous) && previous.Length == file.Length && previous.Modified == file.LastWriteTimeUtc)
+                return previous.Detail;
+            var detail = ReadJson<VersionDetail>(path, ParentFields);
+            if (_parents.Count >= 32) _parents.Clear();
+            if (file.Length <= 512 * 1024) _parents[path] = (file.Length, file.LastWriteTimeUtc, detail);
+            return detail;
+        }
+
+        private bool HasUsableClient(string path, long expected)
+        {
+            ArchiveImportSafety.CheckLinks(path);
+            var file = new FileInfo(path);
+            if (!file.Exists) return false;
+            var length = file.Length;
+            var modified = file.LastWriteTimeUtc;
+            if (_jars.TryGetValue(path, out var previous) && previous.Length == length &&
+                previous.Modified == modified && previous.Expected == expected) return previous.Usable;
+            var usable = RequiredFileProbe.IsUsable(path, expected, inspectArchive: true, cancellationToken: cancellationToken);
+            if (_jars.Count >= 256) _jars.Clear();
+            _jars[path] = (length, modified, expected, usable);
+            return usable;
+        }
+
+        internal GameVersion Inspect(string dir, string id)
+        {
+            var version = new GameVersion { Id = id, McVersion = id, FolderPath = dir };
             try
             {
                 var jsonPath = ResolveVersionJson(dir, id);
-                var detail = jsonPath == null ? null : JsonSerializer.Deserialize<VersionDetail>(File.ReadAllText(jsonPath));
-
-                var info = VersionInfoResolver.Resolve(dir, id, detail);
+                if (jsonPath != null) ArchiveImportSafety.CheckLinks(jsonPath);
+                var detail = jsonPath == null ? null : ReadJson<VersionDetail>(jsonPath, ListFields);
+                var info = VersionInfoResolver.Resolve(dir, id, detail ?? new VersionDetail());
                 version.McVersion = info.McVersion;
                 version.ModLoader = info.ModLoader;
                 version.ModLoaderVersion = info.ModLoaderVersion;
-
                 if (detail == null)
                 {
-                    result.Add(version);
-                    continue;
+                    version.HealthIssue = "缺少有效的版本 JSON 描述";
+                    return version;
                 }
 
-                // Use exactly the same inherited client owner as argument construction and preflight checks.
-                var inheritance = VersionInheritanceResolver.Load(minecraftDir, id, ResolveVersionJson);
-                var client = inheritance.ClientLayer;
-                var jarBaseName = string.IsNullOrEmpty(client.Detail.Id) ? client.VersionId : client.Detail.Id;
-                var jar = LauncherService.ResolveVersionFile(client.Directory, jarBaseName, "jar");
-                version.IsInstalled = !string.IsNullOrWhiteSpace(inheritance.Effective.MainClass) && jar != null && new FileInfo(jar).Length > 0;
+                var layers = VersionInheritanceResolver.ReadLayers(root, id, ResolveVersionJson, ReadParent, new(id, dir, detail));
+                var client = VersionInheritanceResolver.ResolveClientLayer(root, layers, ResolveVersionJson, ReadParent);
+                var jar = LauncherService.ResolveClientJar(client);
+                if (!layers.Any(layer => !string.IsNullOrWhiteSpace(layer.Detail.MainClass)))
+                    version.HealthIssue = "版本描述缺少启动入口 mainClass";
+                else if (jar == null)
+                    version.HealthIssue = "找不到可确定的客户端 JAR";
+                else if (!HasUsableClient(jar, client.Detail.Downloads?.GetValueOrDefault("client")?.Size ?? 0))
+                    version.HealthIssue = "客户端 JAR 缺失、截断或损坏";
+                else version.IsInstalled = true;
             }
-            catch { /* 单个实例正在复制或元数据损坏时仍显示为未完成，不影响其他实例。 */ }
-            result.Add(version);
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException or InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException)
+            { version.HealthIssue = ex.Message; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                version.HealthUnknown = true;
+                version.HealthIssue = "文件暂时无法读取，请检查目录权限或占用情况：" + ex.Message;
+            }
+            return version;
         }
-        return result.OrderBy(v => v.Id, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>目录顶层是否至少有一个 .json 文件；目录正在被复制/无法访问时视为有，避免列表闪烁。</summary>
-    private static bool HasAnyJsonFile(string dir)
+    private static T? ReadJson<T>(string path, JsonSerializerOptions? options = null)
     {
-        try { return Directory.EnumerateFiles(dir, "*.json", SearchOption.TopDirectoryOnly).Any(); }
-        catch { return true; }
+        using var stream = File.OpenRead(path);
+        Span<byte> prefix = stackalloc byte[4];
+        var count = stream.ReadAtLeast(prefix, 4, throwOnEndOfStream: false);
+        stream.Position = 0;
+        // Retain support for user-edited UTF-16 and UTF-32 manifests with a BOM.
+        if (count >= 2 && (prefix[0] == 0xff && prefix[1] == 0xfe || prefix[0] == 0xfe && prefix[1] == 0xff)
+            || count == 4 && prefix[0] == 0 && prefix[1] == 0 && prefix[2] == 0xfe && prefix[3] == 0xff)
+        {
+            using var reader = new StreamReader(stream);
+            return JsonSerializer.Deserialize<T>(reader.ReadToEnd(), options);
+        }
+        return JsonSerializer.Deserialize<T>(stream, options);
     }
 
     internal static string? ResolveVersionJson(string dir, string folderId)
@@ -70,29 +159,33 @@ public class FolderService
         var exact = Path.Combine(dir, $"{folderId}.json");
         if (File.Exists(exact)) return exact;
 
-        var jsonFiles = Directory.GetFiles(dir, "*.json");
-        var candidates = new List<string>();
-        foreach (var path in jsonFiles.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        string? candidate = null;
+        string? matchingId = null;
+        var ambiguous = false;
+        foreach (var path in Directory.EnumerateFiles(dir, "*.json"))
         {
             try
             {
-                using var json = JsonDocument.Parse(File.ReadAllText(path));
-                var root = json.RootElement;
-                if (root.ValueKind != JsonValueKind.Object ||
-                    !root.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String ||
-                    string.IsNullOrWhiteSpace(id.GetString())) continue;
-                var hasMainClass = root.TryGetProperty("mainClass", out var mainClass) &&
-                    mainClass.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(mainClass.GetString());
-                var hasParent = root.TryGetProperty("inheritsFrom", out var parent) &&
-                    parent.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(parent.GetString());
-                if (!hasMainClass && !hasParent) continue;
-                if (string.Equals(id.GetString(), folderId, StringComparison.OrdinalIgnoreCase)) return path;
-                candidates.Add(path);
+                ArchiveImportSafety.CheckLinks(path);
+                var identity = ReadJson<ProfileIdentity>(path);
+                if (string.IsNullOrWhiteSpace(identity?.Id) ||
+                    string.IsNullOrWhiteSpace(identity.MainClass) && string.IsNullOrWhiteSpace(identity.InheritsFrom)) continue;
+                if (string.Equals(identity.Id, folderId, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (matchingId == null || StringComparer.OrdinalIgnoreCase.Compare(path, matchingId) < 0) matchingId = path;
+                }
+                else if (candidate == null) candidate = path;
+                else ambiguous = true;
             }
-            catch { /* 忽略无关或尚未写完的 json，继续寻找版本描述文件。 */ }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or UnauthorizedAccessException) { }
         }
-        return candidates.Count == 1 ? candidates[0] : null;
+        return matchingId ?? (ambiguous ? null : candidate);
     }
+
+    private sealed record ProfileIdentity(
+        [property: JsonPropertyName("id")] string? Id,
+        [property: JsonPropertyName("mainClass")] string? MainClass,
+        [property: JsonPropertyName("inheritsFrom")] string? InheritsFrom);
 
     /// <summary>扫描 &lt;minecraftDir&gt;/saves/ 下的存档名（用于数据包安装时选择目标存档）。</summary>
     public List<string> ScanSaves(string minecraftDir)

@@ -47,28 +47,30 @@ public static class ThemeReadabilityPolicy
         }
         return 100;
     }
-    public static IReadOnlyDictionary<string,uint> Resolve(IReadOnlyDictionary<string,uint> seed)
+    public static IReadOnlyDictionary<string,uint> Resolve(IReadOnlyDictionary<string,uint> seed, bool? darkMode = null)
     {
         uint Read(string key)=>seed[key]&0xFFFFFF;
         var panel=Read("PanelBrush");var side=Read("SideBrush");var surfaces=new[]{panel,side};
-        var primary=Ensure(Read("TextPrimaryBrush"),surfaces,7);
-        var secondary=Ensure(Read("TextSecondaryBrush"),surfaces,5.5);
+        // Theme text has a stable neutral color; brand colors belong to surfaces and status indicators.
+        var dark = darkMode ?? (Contrast(0xFFFFFF, panel) > Contrast(0, panel));
+        var primary = dark ? 0xFFFFFFu : 0u;
+        var secondary = primary;
         var accent=Ensure(Read("AccentBrush"),surfaces,5.5);
         var accentText=Ensure(primary,new[]{accent},5.5);
         var accentHover=Ensure(Read("AccentHoverBrush"),new[]{panel,side,accentText},5.5);
         var hover=Mix(side,accent,.10);var selection=Mix(side,accent,.18);
-        var inputText=Ensure(primary,new[]{panel,side,hover,selection},7);
+        var inputText=primary;
         // Preserve material hue while making both interaction states readable with the same foreground.
         hover=Ensure(hover,new[]{inputText},7);selection=Ensure(selection,new[]{inputText},7);
-        primary=inputText;secondary=Ensure(secondary,new[]{panel,side,hover,selection},5.5);
+        primary=inputText;
         var button=Read("ButtonBackgroundBrush");var buttonHover=Read("ButtonHoverBackgroundBrush");
-        var buttonText=Ensure(Read("ButtonForegroundBrush"),new[]{button,buttonHover},5.5);
+        var buttonText=primary;
         button=Ensure(button,new[]{buttonText},5.5);buttonHover=Ensure(buttonHover,new[]{buttonText},5.5);
         var warningBanner=Read("WarningBannerBrush");
         var warning=Ensure(Read("WarningTextBrush"),new[]{panel,side,warningBanner},5.5);
         var danger=Ensure(Read("DangerBrush"),surfaces,5.5);
         var dangerText=Ensure(primary,new[]{danger},5.5);var dangerHover=Ensure(Mix(danger,dangerText,.12),new[]{dangerText},5.5);
-        var disabled=Mix(side,panel,.5);var disabledText=Ensure(secondary,new[]{disabled},5.5);
+        var disabled=Mix(side,panel,.5);var disabledText=primary;
         return new Dictionary<string,uint>(StringComparer.Ordinal)
         {
             ["TextPrimaryBrush"]=primary,["TextSecondaryBrush"]=secondary,["AccentBrush"]=accent,["AccentHoverBrush"]=accentHover,
@@ -79,7 +81,7 @@ public static class ThemeReadabilityPolicy
             ["SoftHeaderBrush"]=button,["SoftHeaderForegroundBrush"]=buttonText,
             ["InputBackgroundBrush"]=side,["InputForegroundBrush"]=inputText,["InputPlaceholderBrush"]=Ensure(secondary,new[]{side},5.5),
             ["InputBorderBrush"]=Ensure(Read("BorderBrush2"),new[]{side},3),["InputFocusBrush"]=Ensure(accent,new[]{side},4.5),
-            ["PopupSurfaceBrush"]=panel,["HoverBackgroundBrush"]=hover,["HoverForegroundBrush"]=inputText,
+            ["PopupSurfaceBrush"]=panel,["PopupForegroundBrush"]=primary,["HoverBackgroundBrush"]=hover,["HoverForegroundBrush"]=inputText,
             ["SelectionBackgroundBrush"]=selection,["SelectionForegroundBrush"]=inputText,
             ["DisabledBackgroundBrush"]=disabled,["DisabledForegroundBrush"]=disabledText
         };

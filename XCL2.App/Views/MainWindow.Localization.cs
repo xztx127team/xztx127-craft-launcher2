@@ -8,19 +8,28 @@ namespace XCL2.App.Views;
 
 public partial class MainWindow
 {
-    private bool _languageRestartInProgress;
+    private bool _launcherRestartInProgress;
 
-    /// <summary>Use the same guarded close path as updates: save edits, finish backups and preserve detached games.</summary>
-    public async Task<bool> RestartLauncherForLanguageAsync()
+    public Task<bool> RestartLauncherForLanguageAsync() => RestartLauncherAsync(enterGuest: false);
+
+    /// <summary>Save edits, finish backups and preserve detached games through the normal close path.</summary>
+    private async Task<bool> RestartLauncherAsync(bool enterGuest)
     {
         Dispatcher.VerifyAccess();
-        if (_languageRestartInProgress) return false;
-        _languageRestartInProgress = true;
+        if (_launcherRestartInProgress || _updateExitCompletion != null || _isWindowClosed) return false;
+        _launcherRestartInProgress = true;
+        string title = enterGuest ? Loc.T("Str_Home_Toggle_GuestMode", "访客模式")
+            : LocalizationService.GetString("Str_Lang_RestartTitle");
+        string Failure(Exception ex) => enterGuest
+            ? Loc.F("Str_Legacy_f88f1f3da525cc9b", "访客模式需要重启启动器，但重启失败：{0}", ex.Message)
+            : LocalizationService.GetString("Str_Lang_RestartFailed");
         try
         {
             if (DownloadQueueService.Instance.HasActive)
             {
-                ToastService.ShowWarning(LocalizationService.GetString("Str_Lang_RestartBusy"));
+                ToastService.ShowWarning(enterGuest
+                    ? Loc.T("Str_Guest_RestartBusy", "请先完成或取消下载任务，再重启进入访客模式。")
+                    : LocalizationService.GetString("Str_Lang_RestartBusy"));
                 return false;
             }
             var executable = Environment.ProcessPath;
@@ -29,9 +38,12 @@ public partial class MainWindow
                 || LauncherRestartCommand.IsDotnetHost(executable) && (string.IsNullOrWhiteSpace(assembly) || !File.Exists(assembly)))
                 throw new FileNotFoundException("The launcher restart executable or entry assembly is unavailable.");
             var start = LauncherRestartCommand.Create(executable, assembly, AppContext.BaseDirectory,
-                ConfigService.Config.GuestModeEnabled, Environment.ProcessId);
-            // Language was saved by the selector. Do not persist unrelated unsaved settings
-            // here, before the normal close path offers Save / Discard / Cancel.
+                enterGuest || ConfigService.Config.GuestModeEnabled, Environment.ProcessId);
+            if (enterGuest && await OverlayDialogService.ShowModalAsync(new GuestRestartDialog(),
+                    dismissOnBackgroundClick: false, dismissOnEsc: false, forceVisible: true) != true)
+                return false;
+
+            if (_updateExitCompletion != null || _isWindowClosed) return false;
             return await RequestExitForUpdateAsync(() =>
             {
                 try
@@ -41,22 +53,20 @@ public partial class MainWindow
                 }
                 catch (Exception ex)
                 {
-                    ErrorPresenter.LogFallback("Language restart failed", ex);
-                    // The owner has already closed; a native message is the remaining error surface.
-                    MessageBox.Show(LocalizationService.GetString("Str_Lang_RestartFailed"),
-                        LocalizationService.GetString("Str_Lang_RestartTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ErrorPresenter.LogFallback("Launcher restart failed", ex);
+                    // The main window has already closed.
+                    MessageBox.Show(Failure(ex), title, MessageBoxButton.OK, MessageBoxImage.Warning);
                     throw;
                 }
             });
         }
         catch (Exception ex)
         {
-            ErrorPresenter.LogFallback("Prepare language restart", ex);
+            ErrorPresenter.LogFallback("Prepare launcher restart", ex);
             if (!_isWindowClosed && !Dispatcher.HasShutdownStarted)
-                await MessageBoxDialog.ShowWarningAsync(LocalizationService.GetString("Str_Lang_RestartFailed"),
-                    LocalizationService.GetString("Str_Lang_RestartTitle"));
+                await MessageBoxDialog.ShowWarningAsync(Failure(ex), title);
             return false;
         }
-        finally { _languageRestartInProgress = false; }
+        finally { _launcherRestartInProgress = false; }
     }
 }

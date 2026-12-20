@@ -44,6 +44,7 @@ public sealed class GlobalInstanceDefaultsEditor : UserControl
         var jvm = Group(panel, XCL2.App.Services.Loc.T("Str_Legacy_b43fa737fb5a5264", "3 · JVM 参数")); Toggle(jvm, _advanced, XCL2.App.Services.Loc.T("Str_Legacy_42aff9bb389837cd", "启用高级模式（自定义 JVM 参数在此模式生效）"));
         _jvm.AcceptsReturn = true; _jvm.TextWrapping = TextWrapping.Wrap; _jvm.MinHeight = 72;
         Field(jvm, XCL2.App.Services.Loc.T("Str_Legacy_8a2c3b735dd54fdc", "全局自定义 JVM 参数"), _jvm);
+        JvmHelp.Attach(_jvm, _advanced);
         jvm.Children.Add(Note(XCL2.App.Services.Loc.T("Str_Legacy_87120d5a3cc7f089", "请保留正确的参数引号；每个实例仍可覆盖这些参数。安全参数整理在启动前执行。")));
         var display = Group(panel, XCL2.App.Services.Loc.T("Str_Legacy_4bdaf010316c51b6", "4 · 显卡与游戏窗口")); Toggle(display, _gpu, XCL2.App.Services.Loc.T("Str_Legacy_bd94d0c88ed97157", "优先使用高性能独立显卡"));
         Field(display, XCL2.App.Services.Loc.T("Str_Legacy_cd40deb83f739782", "默认游戏窗口宽度"), _width); Field(display, XCL2.App.Services.Loc.T("Str_Legacy_9d7d8b4571b5a992", "默认游戏窗口高度"), _height);

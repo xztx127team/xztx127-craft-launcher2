@@ -25,7 +25,7 @@ internal static class BuiltInLocaleSmoke
                 if (baseline.Count < 7797 || expected.Any(p => baseline.GetValueOrDefault(p.Key) != p.Value))
                     throw new InvalidOperationException("Compiled Chinese interface catalogue is incomplete.");
                 var bundled = LocalizationService.SupportedLanguages.Where(l => !l.Downloadable && !l.IsOnlineBeta).ToArray();
-                if (bundled.Length != 54) throw new InvalidOperationException("Built-in locale count changed.");
+                if (bundled.Length != 34) throw new InvalidOperationException("Built-in locale count changed.");
                 foreach (var locale in bundled)
                 {
                     var strings = LocalizationJsonCatalog.ReadBuiltIn(locale.Code);

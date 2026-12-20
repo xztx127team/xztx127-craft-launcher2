@@ -2,6 +2,9 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:services="clr-namespace:XCL2.App.Services">
+    <UserControl.Resources>
+        <services:InstanceIconPreviewConverter x:Key="InstanceIconPreview"/>
+    </UserControl.Resources>
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="220"/>
@@ -49,7 +52,7 @@
                                     <Button Grid.Column="1" Content="⚙️" Padding="6,2" VerticalAlignment="Center" Margin="8,0,0,0"
                                             Tag="{Binding}" Click="FolderSettingsMenu_Click">
                                         <Button.ContextMenu>
-                                            <ContextMenu>
+                                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                                 <MenuItem Header="{DynamicResource Str_Ui_Open_Folder}" Tag="{Binding}" Click="OpenFolder_Click"/>
                                                 <MenuItem Header="{DynamicResource Str_Legacy_233fcb6906b001e1}" Tag="{Binding}" Click="RenameFolder_Click"/>
                                                 <MenuItem Header="{DynamicResource Str_Legacy_b25769d1232bc6d7}" Tag="{Binding}" Click="SetDefaultFolder_Click"/>
@@ -120,7 +123,7 @@
                                 Padding="12,6" Click="InstallNewVersion_Click"/>
                     </Grid>
 
-                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,12">
                         <Button Content="{DynamicResource Str_Legacy_da3aaa9d024a08c8}" Padding="12,7" Margin="0,0,8,4" Click="ManageComponents_Click" ToolTip="{DynamicResource Str_Legacy_d49b81f606074f90}"/>
                         <Button Content="{DynamicResource Str_Legacy_55a5fa37ed44356f}" Padding="12,7" Margin="0,0,0,4" Click="GlobalInstanceDefaults_Click" ToolTip="{DynamicResource Str_Legacy_55542d650d5eda2a}"/>
                         <Button Padding="12,7" Margin="8,0,0,4" Click="OpenDirectJar_Click" ToolTip="{DynamicResource Str_Legacy_bfea39745bf0ce64}">
@@ -173,7 +176,7 @@
                                         <!-- 右键菜单：查看 Wiki / 重命名 / 删除。
                                              Tag="{Binding}" 把当前行绑定的 GameVersion 传给菜单项，
                                              点击时从 Tag 里取回对应实例，见 .xaml.cs 里对应处理方法。 -->
-                                        <ContextMenu Opened="PluginInstanceMenu_Opened">
+                                        <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}" Opened="PluginInstanceMenu_Opened">
                                             <MenuItem Header="{DynamicResource Str_Ui_Open_On_The_Chinese_Minecraft_Wiki}"
                                                       Tag="{Binding}" Click="ViewOnWiki_Click"/>
                                             <Separator/>
@@ -190,12 +193,12 @@
                                     <Grid Grid.Column="0" VerticalAlignment="Center" ToolTip="{Binding FullDisplayToolTip}" services:LongPressToolTipBehavior.Enabled="True">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                         <Grid Width="28" Height="28" Margin="0,0,8,0">
+                                            <Image x:Name="IconPreview" Source="{Binding CustomIconPath, Converter={StaticResource InstanceIconPreview}}" Stretch="UniformToFill"/>
                                             <TextBlock Text="🧊" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Style.Triggers>
-                                                    <DataTrigger Binding="{Binding HasCustomIcon}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Source, ElementName=IconPreview}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
                                                 </Style.Triggers></Style></TextBlock.Style>
                                             </TextBlock>
-                                            <Image Source="{Binding CustomIconPath}" Stretch="UniformToFill"/>
                                         </Grid>
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" FontSize="15" Foreground="{DynamicResource TextPrimaryBrush}"/>
@@ -210,8 +213,8 @@
                                                     <DataTrigger Binding="{Binding MetadataSummary}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                                                 </Style.Triggers></Style></TextBlock.Style>
                                             </TextBlock>
-                                            <TextBlock Text="{DynamicResource Str_Legacy_b07350e02c5eb58f}" FontSize="12"
-                                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0">
+                                            <TextBlock Text="{Binding HealthSummary}" FontSize="12" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource WarningTextBrush}" Margin="0,3,0,0">
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -230,11 +233,22 @@
                                         不再直接进入设置——版本设置统一从菜单进。
                                         Tag="{Binding}" 把这一行对应的 GameVersion 传给菜单项，
                                         点击时从 Tag 取回对应实例，见 .xaml.cs 里对应处理方法。 -->
-                                    <Button Grid.Column="1" Content="⚙️" ToolTip="{DynamicResource Str_Ui_Instance_Settings}"
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="补全文件" Tag="{Binding}" Click="RepairInstance_Click" Margin="8,0,0,0" Padding="8,4">
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsInstalled}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    <Button Content="⚙️" ToolTip="{DynamicResource Str_Ui_Instance_Settings}"
                                             Padding="8,4" VerticalAlignment="Center" Margin="8,0,0,0"
                                             Tag="{Binding}" Click="OpenInstanceSettingsMenu_Click">
                                         <Button.ContextMenu>
-                                            <ContextMenu Opened="PluginInstanceMenu_Opened">
+                                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}" Opened="PluginInstanceMenu_Opened">
                                                 <MenuItem Header="{DynamicResource Str_Ui_Instance_Settings}" Tag="{Binding}" Click="OpenInstanceSettings_Click"/>
                                                 <MenuItem Header="{DynamicResource Str_Legacy_3f2a06bafc6aeaf8}" Tag="{Binding}" Click="ManageComponents_Click"/>
                                                 <Separator/>
@@ -255,6 +269,7 @@
                                             </ContextMenu>
                                         </Button.ContextMenu>
                                     </Button>
+                                    </StackPanel>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>

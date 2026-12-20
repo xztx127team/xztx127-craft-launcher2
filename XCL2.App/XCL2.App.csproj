@@ -6,17 +6,20 @@
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
+    <!-- Include native dependencies such as SQLite in single-file builds. -->
+    <IncludeNativeLibrariesForSelfExtract Condition="'$(PublishSingleFile)' == 'true'">true</IncludeNativeLibrariesForSelfExtract>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>XCL2</AssemblyName>
+    <StartupObject>XCL2.App.DesktopEntry</StartupObject>
     <RuntimeIdentifier Condition="'$(_IsPublishing)' == 'true' and '$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' == '' and ('$(Platform)' == 'x86' or '$(PublishProfile)' == 'Compact-x86') and '$(SelfContained)' != 'true'">win-x86</RuntimeIdentifier>
     <RuntimeIdentifier Condition="'$(_IsPublishing)' == 'true' and '$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' == '' and ('$(Platform)' == '' or '$(Platform)' == 'AnyCPU' or '$(Platform)' == 'x64') and '$(SelfContained)' != 'true'">win-x64</RuntimeIdentifier>
     <XclCompactPublish Condition="'$(XclCompactPublish)' == '' and ('$(PublishProfile)' == 'Compact-x64' or '$(PublishProfile)' == 'Compact-x86' or ('$(_IsPublishing)' == 'true' and '$(Configuration)' == 'Release' and ('$(RuntimeIdentifier)' == 'win-x64' or '$(RuntimeIdentifier)' == 'win-x86') and '$(SelfContained)' != 'true' and '$(PublishSingleFile)' != 'false'))">true</XclCompactPublish>
     <RootNamespace>XCL2.App</RootNamespace>
-    <Version>2.3.0</Version>
-    <AssemblyVersion>2.3.0.0</AssemblyVersion>
-    <FileVersion>2.3.0.0</FileVersion>
+    <Version>2.3.1</Version>
+    <AssemblyVersion>2.3.1.0</AssemblyVersion>
+    <FileVersion>2.3.1.0</FileVersion>
     <Platforms>AnyCPU;x86;x64;ARM64</Platforms>
     <PlatformTarget Condition="'$(RuntimeIdentifier)' == 'win-x86' or '$(Platform)' == 'x86'">x86</PlatformTarget>
     <PlatformTarget Condition="('$(PlatformTarget)' == '' or '$(PlatformTarget)' == 'AnyCPU') and ('$(Platform)' == '' or '$(Platform)' == 'AnyCPU') and '$(RuntimeIdentifier)' == ''">x64</PlatformTarget>
@@ -28,8 +31,7 @@
     <RollForward>LatestMinor</RollForward>
     <!-- 将 NuGet 运行依赖复制到构建目录，避免只产生可编译但不能运行的 WPF 程序。 -->
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-    <!-- Keep developer tools, tests, publish outputs and obsolete standalone WinUI preview files outside the WPF compilation. The current preview is implemented inside WPF. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**;Tests\**;tools\**;artifacts\**;dist\**;WinUI.Preview/**;WinUI.Preview\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**;Tests\**;tools\**;artifacts\**;dist\**</DefaultItemExcludes>
     <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
   </PropertyGroup>
 
@@ -44,15 +46,6 @@
     <Compile Remove="Views\InstalledVersionComponentsDialog.cs" />
     <!-- Ignore the obsolete pre-V5 language loader left by an in-place upgrade. -->
     <Compile Remove="Services\PackedLanguageDictionary.cs" />
-    <!-- Also remove any explicit/default items from an old in-place WinUI.Preview checkout.
-         WinUI XAML uses a different compiler; WPF must never compile XamlControlsResources. -->
-    <Compile Remove="WinUI.Preview\**" />
-    <Page Remove="WinUI.Preview\**" />
-    <ApplicationDefinition Remove="WinUI.Preview\**" />
-    <Resource Remove="WinUI.Preview\**" />
-    <EmbeddedResource Remove="WinUI.Preview\**" />
-    <Content Remove="WinUI.Preview\**" />
-    <None Remove="WinUI.Preview\**" />
   </ItemGroup>
 
   <ItemGroup>
@@ -156,28 +149,28 @@
     <EmbeddedResource Include="Resources\Avatars\alex-default.png">
       <LogicalName>XCL2.App.Resources.Avatars.alex-default.png</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Resources\Docs\PLUGIN_GUIDE.md">
+    <EmbeddedResource Include="Resources\Docs\PLUGIN_GUIDE.txt">
       <LogicalName>XCL2.App.PLUGIN_GUIDE.md</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Resources\Docs\API_REFERENCE.md">
+    <EmbeddedResource Include="Resources\Docs\API_REFERENCE.txt">
       <LogicalName>XCL2.App.Docs.API_REFERENCE.md</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Resources\Docs\API_LAUNCHER_CONTROL.md">
+    <EmbeddedResource Include="Resources\Docs\API_LAUNCHER_CONTROL.txt">
       <LogicalName>XCL2.App.Docs.API_LAUNCHER_CONTROL.md</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Resources\Docs\API_LAUNCHER_COMPOSITION.md">
+    <EmbeddedResource Include="Resources\Docs\API_LAUNCHER_COMPOSITION.txt">
       <LogicalName>XCL2.App.Docs.API_LAUNCHER_COMPOSITION.md</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Resources\Docs\API_WORLDS.md">
+    <EmbeddedResource Include="Resources\Docs\API_WORLDS.txt">
       <LogicalName>XCL2.App.Docs.API_WORLDS.md</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Resources\Docs\API_EXAMPLES.md">
+    <EmbeddedResource Include="Resources\Docs\API_EXAMPLES.txt">
       <LogicalName>XCL2.App.Docs.API_EXAMPLES.md</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Resources\Docs\PLUGIN_EXE_PROTOCOL.md">
+    <EmbeddedResource Include="Resources\Docs\PLUGIN_EXE_PROTOCOL.txt">
       <LogicalName>XCL2.App.Docs.PLUGIN_EXE_PROTOCOL.md</LogicalName>
     </EmbeddedResource>
-    <EmbeddedResource Include="Resources\Docs\PLUGIN_ISOLATED_API.md">
+    <EmbeddedResource Include="Resources\Docs\PLUGIN_ISOLATED_API.txt">
       <LogicalName>XCL2.App.Docs.PLUGIN_ISOLATED_API.md</LogicalName>
     </EmbeddedResource>
   </ItemGroup>

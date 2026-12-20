@@ -263,9 +263,11 @@ public static class DownloadTransferPolicy
     {
         Observation.Value?.Received(bytes);
         ReportReceived(bytes);
-        SharedLimiter.BytesPerSecond = EffectiveBytesPerSecond;
-        using var phase = EffectiveBytesPerSecond > 0 ? BeginPhase("限速等待") : null;
-        await SharedLimiter.ConsumeAsync(bytes, ct);
+        ct.ThrowIfCancellationRequested();
+        // 不限速时无需让每个网络缓冲区竞争令牌桶锁；下一次读取仍重新检查实时设置。
+        if (EffectiveBytesPerSecond <= 0) return;
+        using var phase = BeginPhase("限速等待");
+        await SharedLimiter.ConsumeAsync(bytes, ct).ConfigureAwait(false);
     }
     public static void EnsureDiskSpace(string targetPath, long additionalBytes)
     {

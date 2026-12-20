@@ -15,6 +15,7 @@ internal static class ExperiencePreferenceTextCatalog
         [nameof(AppConfig.AprilFoolsExternalVideos)] = new("Str_Experience_Group_Fun", "Str_Experience_AprilFoolsExternalVideos_Label", "Str_Experience_AprilFoolsExternalVideos_Description", ""),
         [nameof(AppConfig.AprilFoolsFakeErrors)] = new("Str_Experience_Group_Fun", "Str_Experience_AprilFoolsFakeErrors_Label", "Str_Experience_AprilFoolsFakeErrors_Description", ""),
         [nameof(AppConfig.AprilFoolsLaunchRefusal)] = new("Str_Experience_Group_Fun", "Str_Experience_AprilFoolsLaunchRefusal_Label", "Str_Experience_AprilFoolsLaunchRefusal_Description", ""),
+        [nameof(AppConfig.AprilFoolsIntensity)] = new("Str_Experience_Group_Fun", "Str_Experience_AprilFoolsIntensity_Label", "Str_Experience_AprilFoolsIntensity_Description", "Str_Experience_AprilFoolsIntensity_Unit"),
         [nameof(AppConfig.AprilFoolsMoveIntervalMs)] = new("Str_Experience_Group_Fun", "Str_Experience_AprilFoolsMoveIntervalMs_Label", "Str_Experience_AprilFoolsMoveIntervalMs_Description", "Str_Experience_AprilFoolsMoveIntervalMs_Unit"),
         [nameof(AppConfig.AprilFoolsMouseAvoidanceDistance)] = new("Str_Experience_Group_Fun", "Str_Experience_AprilFoolsMouseAvoidanceDistance_Label", "", "Str_Experience_AprilFoolsMouseAvoidanceDistance_Unit"),
         [nameof(AppConfig.AprilFoolsExtraEffects)] = new("Str_Experience_Group_Fun", "Str_Experience_AprilFoolsExtraEffects_Label", "Str_Experience_AprilFoolsExtraEffects_Description", ""),

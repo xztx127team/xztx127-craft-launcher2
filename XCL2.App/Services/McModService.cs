@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.IO;
 using System.Text.RegularExpressions;
 using XCL2.App.Models;
 
@@ -18,13 +19,22 @@ namespace XCL2.App.Services;
 public class McModService
 {
     private const string SearchUrl = "https://search.mcmod.cn/s?key={0}&filter=1";
-    private readonly HttpClient _http;
-
-    public McModService()
+    private static readonly HttpClient Http = Create();
+    private static HttpClient Create()
     {
-        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) XCL2-Launcher/1.0");
+        var http = LauncherHttpClientFactory.Create(TimeSpan.FromSeconds(15));
+        http.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) XCL2-Launcher/2.3");
+        return http;
+    }
+    internal static string SearchUri(string query) => string.Format(SearchUrl, Uri.EscapeDataString(query));
+    internal static async Task<List<McModSearchHit>> SearchDetailedAsync(string query, CancellationToken ct)
+    {
+        using var response = await Http.GetAsync(SearchUri(query), ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        var html = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (html.Contains("验证码") && !html.Contains("/class/")) throw new InvalidDataException("请在浏览器完成站点验证。");
+        return ParseSearchResults(html);
     }
 
     /// <summary>
@@ -38,13 +48,9 @@ public class McModService
 
         try
         {
-            var url = string.Format(SearchUrl, Uri.EscapeDataString(query));
-            using var resp = await _http.GetAsync(url, ct);
-            if (!resp.IsSuccessStatusCode) return result;
-
-            var html = await resp.Content.ReadAsStringAsync(ct);
-            result = ParseSearchResults(html);
+            result = await SearchDetailedAsync(query, ct).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch
         {
             // 网络失败/HTML 改版解析失败：静默返回空列表，交给上层展示"没有结果"，
@@ -54,26 +60,25 @@ public class McModService
         return result;
     }
 
-    private static List<McModSearchHit> ParseSearchResults(string html)
+    internal static List<McModSearchHit> ParseSearchResults(string html)
     {
         var hits = new List<McModSearchHit>();
         if (string.IsNullOrEmpty(html)) return hits;
 
+        var limit = TimeSpan.FromMilliseconds(500);
         var matches = Regex.Matches(html,
-            "<a[^>]+href=\"(https?://www\\.mcmod\\.cn/class/\\d+\\.html)\"[^>]*>\\s*(?:<[^>]+>\\s*)*([^<]{2,60})",
-            RegexOptions.IgnoreCase);
-
+            """<a\b[^>]*?\bhref\s*=\s*["'](?:(?:https?:)?//(?:www\.)?mcmod\.cn)?/class/(\d{1,10})\.html(?:[?#][^"']*)?["'][^>]*>(.*?)</a\s*>""",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline, limit);
         var seen = new HashSet<string>();
-        foreach (Match m in matches)
+        foreach (Match match in matches)
         {
-            var link = m.Groups[1].Value.Trim();
-            var title = System.Net.WebUtility.HtmlDecode(m.Groups[2].Value).Trim();
-            if (title.Length == 0 || !seen.Add(link)) continue;
-
+            string link = $"https://www.mcmod.cn/class/{match.Groups[1].Value}.html";
+            var title = System.Net.WebUtility.HtmlDecode(Regex.Replace(match.Groups[2].Value, "<[^>]*>", "", RegexOptions.None, limit));
+            title = Regex.Replace(title, @"\s+", " ").Trim();
+            if (title.Length is 0 or > 180 || !seen.Add(link)) continue;
             hits.Add(new McModSearchHit { Title = title, PageUrl = link });
-            if (hits.Count >= 20) break; // 避免正则在异常 HTML 上跑出过多噪音条目
+            if (hits.Count >= 50) break;
         }
-
         return hits;
     }
 }

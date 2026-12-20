@@ -25,19 +25,18 @@ public partial class PreviewWorkspacePage : UserControl
         private set => SetValue(StackedRowsProperty, value);
     }
 
-    private const int BatchSize = 24;
+    private const int PageSize = 24;
     private readonly MainWindow _owner;
     private readonly PreviewStyleResources _workspaceStyle = new();
     private PreviewStylePreferences? _appliedStyle;
     private (bool Dark, bool HighContrast, bool LowPerformance, bool Compatibility, int WallpaperOpacity) _appliedEnvironment;
     private readonly DispatcherTimer _searchDelay = new() { Interval = TimeSpan.FromMilliseconds(140) };
-    private readonly DispatcherTimer _pluginRefresh = new() { Interval = TimeSpan.FromSeconds(3) };
     private CancellationTokenSource? _scan;
-    private PreviewInstance[] _instances = Array.Empty<PreviewInstance>();
+    private PreviewLibraryQuery _library = PreviewLibraryQuery.Empty;
     private string[] _roots = Array.Empty<string>();
     private PreviewCard[] _cards = Array.Empty<PreviewCard>();
     private PreviewAppearance? _appearance;
-    private int _limit = BatchSize;
+    private int _pageIndex;
     private bool _resettingFilters, _checkingInstance;
     private string? _scanStatus;
 
@@ -66,11 +65,11 @@ public partial class PreviewWorkspacePage : UserControl
         AddShortcut("Str_Preview_SettingsTitle", "IconSettings", () => OverlayDialogService.ShowModal(new PluginApiSettingsDialog()));
 
         _searchDelay.Tick += (_, _) => { _searchDelay.Stop(); RenderRows(); };
-        _pluginRefresh.Tick += (_, _) => RefreshPluginCards();
         SizeChanged += (_, _) => ArrangeColumns();
         PreviewKeyDown += HandleShortcuts;
         Loaded += PageLoaded;
         Unloaded += PageUnloaded;
+        IsVisibleChanged += (_, _) => { if (IsVisible && IsLoaded) QueueWorkspaceRefresh(style: true, plugins: true); };
     }
 
     private void BindOwnerText(TextBlock target, string name)
@@ -141,30 +140,38 @@ public partial class PreviewWorkspacePage : UserControl
 
     private void PageLoaded(object sender, RoutedEventArgs e)
     {
+        if (_workspaceSubscribed) return;
+        _workspaceSubscribed = true;
         _owner.NativePreviewStateChanged += ApplyWorkspaceStyle;
         _owner.ConfigService.Saved += ConfigurationSaved;
         ThemeService.AppearanceChanged += AppearanceChanged;
         SystemParameters.StaticPropertyChanged += SystemAppearanceChanged;
+        PluginPreviewService.Changed += PluginPreviewChanged;
+        _owner.Plugins.Changed += PluginPreviewChanged;
         ApplyWorkspaceStyle();
         LocalizationService.LanguageChanged += LanguageChanged;
         ArrangeColumns();
         UpdateAccess();
-        RefreshPluginCards();
-        _pluginRefresh.Start();
+        QueueWorkspaceRefresh(plugins: true);
         _ = RefreshLibraryAsync();
     }
 
     private void PageUnloaded(object sender, RoutedEventArgs e)
     {
+        if (!_workspaceSubscribed) return;
+        _workspaceSubscribed = false;
         _owner.NativePreviewStateChanged -= ApplyWorkspaceStyle;
         _owner.ConfigService.Saved -= ConfigurationSaved;
         ThemeService.AppearanceChanged -= AppearanceChanged;
         SystemParameters.StaticPropertyChanged -= SystemAppearanceChanged;
+        PluginPreviewService.Changed -= PluginPreviewChanged;
+        _owner.Plugins.Changed -= PluginPreviewChanged;
         _workspaceStyle.Restore();
         _appliedStyle = null;
         LocalizationService.LanguageChanged -= LanguageChanged;
         _searchDelay.Stop();
-        _pluginRefresh.Stop();
+        CancelWorkspaceRefresh();
+        CancelLibraryFilter();
         _scan?.Cancel();
     }
 
@@ -183,41 +190,16 @@ public partial class PreviewWorkspacePage : UserControl
         _appliedEnvironment = environment;
     }
 
-    private void AppearanceChanged() => _ = Dispatcher.BeginInvoke(new Action(() =>
-    {
-        if (IsLoaded) ApplyWorkspaceStyle();
-    }));
+    private void AppearanceChanged() => QueueWorkspaceRefresh(style: true, plugins: true);
 
     private void SystemAppearanceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(SystemParameters.HighContrast)) AppearanceChanged();
     }
 
-    private void ConfigurationSaved()
-    {
-        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-        {
-            if (!IsLoaded) return;
-            ApplyWorkspaceStyle();
-            UpdateAccess();
-            RefreshPluginCards();
-            if (!_roots.SequenceEqual(ConfiguredRoots(), StringComparer.OrdinalIgnoreCase))
-                _ = RefreshLibraryAsync();
-            else RenderRows();
-        }));
-    }
+    private void ConfigurationSaved() => QueueWorkspaceRefresh(configuration: true);
 
-    private void LanguageChanged()
-    {
-        _ = Dispatcher.BeginInvoke(new Action(() =>
-        {
-            if (!IsLoaded) return;
-            BuildLoaderOptions();
-            RenderRows();
-            _appearance = null;
-            RefreshPluginCards();
-        }));
-    }
+    private void LanguageChanged() => QueueWorkspaceRefresh(language: true);
 
     private void UpdateAccess()
     {
@@ -237,15 +219,24 @@ public partial class PreviewWorkspacePage : UserControl
         using var scan = new CancellationTokenSource();
         _scan = scan;
         var roots = ConfiguredRoots();
+        if (!_roots.SequenceEqual(roots, StringComparer.OrdinalIgnoreCase))
+        {
+            CancelLibraryFilter();
+            _library = PreviewLibraryQuery.Empty;
+            _pageIndex = 0;
+            RenderRows();
+        }
         _roots = roots;
         Refresh.IsEnabled = false;
         _scanStatus = Loc.T("Str_Legacy_117928b47f6c5ddd", "正在加载…");
+        if (_publishedView is { } view) _publishedView = view with { ScanStatus = _scanStatus };
         ShowMessage(_scanStatus);
         // A single requested scan traverses every game directory in the background.
         // Plugin/launcher state updates and typing do not trigger more disk reads.
         try
         {
             string unknownVersion = Loc.T("Str_Preview_UnknownVersion", "未知版本");
+            var culture = System.Globalization.CultureInfo.CurrentCulture;
             var result = await Task.Run(() =>
             {
                 var folders = new FolderService();
@@ -262,17 +253,20 @@ public partial class PreviewWorkspacePage : UserControl
                             continue;
                         }
                         foreach (var item in folders.ScanVersions(root, scan.Token))
-                            instances.Add(new(item.Id, root, item.McVersion ?? unknownVersion, item.ModLoader ?? "Vanilla", item.IsInstalled, false));
+                            instances.Add(new(item.Id, root, item.McVersion ?? unknownVersion, item.ModLoader ?? "Vanilla", item.IsInstalled, false)
+                            {
+                                HealthSummary = item.HealthSummary, HealthUnknown = item.HealthUnknown
+                            });
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
                     {
                         errors.Add(root + " — " + ex.Message);
                     }
                 }
-                return (Rows: instances.ToArray(), Errors: errors);
+                return (Index: PreviewLibraryQuery.Create(instances, culture, scan.Token), Errors: errors);
             }, scan.Token);
             if (scan.IsCancellationRequested || !IsLoaded) return;
-            _instances = result.Rows;
+            _library = result.Index;
             _scanStatus = result.Errors.Count == 0 ? null : string.Join(Environment.NewLine, result.Errors);
             BuildLoaderOptions();
             RenderRows();
@@ -303,41 +297,12 @@ public partial class PreviewWorkspacePage : UserControl
         _resettingFilters = true;
         try
         {
-            var choices = _instances.Select(i => i.Loader).Distinct(StringComparer.CurrentCultureIgnoreCase)
-                .OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            var choices = _library.Loaders.ToList();
             choices.Insert(0, Loc.T("Str_Preview_AllLoaders", "全部加载器"));
             Loader.ItemsSource = choices;
             Loader.SelectedIndex = previous == null ? 0 : Math.Max(0, choices.IndexOf(previous));
         }
         finally { _resettingFilters = false; }
-    }
-
-    private void RenderRows()
-    {
-        if (!IsLoaded || _resettingFilters) return;
-        var config = _owner.ConfigService.Config;
-        var hidden = config.HiddenInstanceKeys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var all = _instances.Where(i => !hidden.Contains(InstanceDeletionService.BuildKey(i.Root, i.Name)));
-        var filtered = PreviewLibraryQuery.Filter(all, Search.Text,
-            Loader.SelectedIndex > 0 ? Loader.SelectedItem as string : null, Sort.SelectedIndex == 1, InstalledOnly.IsChecked == true);
-        var visible = filtered.Take(_limit).Select(i => i with
-        {
-            ActionEnabled = i.Installed || !config.RestrictedMode,
-            Selected = string.Equals(config.SelectedFolderPath, i.Root, StringComparison.OrdinalIgnoreCase)
-                       && string.Equals(config.SelectedVersionId, i.Name, StringComparison.OrdinalIgnoreCase)
-        }).ToArray();
-        // Avoid replacing active/focused row controls on unrelated config saves.
-        if (Rows.ItemsSource is not PreviewInstance[] previous || !previous.SequenceEqual(visible))
-            Rows.ItemsSource = visible;
-        Count.Text = Loc.F("Str_Preview_LibraryCount", "{0} 个实例 · 已显示 {1}", filtered.Length, visible.Length);
-        bool filteredView = Search.Text.Trim().Length != 0 || Loader.SelectedIndex > 0 || InstalledOnly.IsChecked == true;
-        ResetFilters.Visibility = filteredView || Sort.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
-        int remaining = filtered.Length - visible.Length;
-        ShowMore.Visibility = remaining > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ShowMore.Content = Loc.F("Str_Preview_ShowMore", "显示更多（剩余 {0}）", remaining);
-        var emptyMessage = filteredView ? Loc.T("Str_Preview_NoMatches", "没有匹配的实例，请更换筛选条件。")
-            : Loc.T("Str_Preview_NoInstances", "还没有实例。可以创建实例或添加已有游戏目录。");
-        ShowMessage(_scanStatus ?? (filtered.Length == 0 ? emptyMessage : null));
     }
 
     private void ShowMessage(string? text)
@@ -349,7 +314,9 @@ public partial class PreviewWorkspacePage : UserControl
     private void FiltersChanged()
     {
         if (!IsLoaded || _resettingFilters) return;
-        _limit = BatchSize;
+        _pageIndex = 0;
+        LibraryPager.IsEnabled = false;
+        CancelLibraryFilter();
         _searchDelay.Stop();
         _searchDelay.Start();
     }
@@ -359,14 +326,26 @@ public partial class PreviewWorkspacePage : UserControl
     private void Installed_Changed(object sender, RoutedEventArgs e) => FiltersChanged();
     private void Refresh_Click(object sender, RoutedEventArgs e) => _ = RefreshLibraryAsync();
     private void Create_Click(object sender, RoutedEventArgs e) { if (!_owner.ConfigService.Config.RestrictedMode) _owner.NavigateToDownloadCenter(); }
-    private void More_Click(object sender, RoutedEventArgs e) { _limit += BatchSize; RenderRows(); }
+    private void ChangeLibraryPage_Click(object sender, RoutedEventArgs e)
+    {
+        if (!LibraryPager.IsEnabled || _completedFilter == null || sender is not Button button) return;
+        var next = Math.Clamp(_pageIndex + (button == NextPage ? 1 : -1), 0, LastLibraryPage);
+        if (next == _pageIndex) return;
+        var hadFocus = button.IsKeyboardFocusWithin;
+        _pageIndex = next;
+        PublishRows(_completedFilter);
+        if (hadFocus && !button.IsEnabled) (button == NextPage ? PreviousPage : NextPage).Focus();
+        LibraryScroll.ScrollToTop();
+        LibraryPager.BringIntoView();
+    }
 
     private void Clear_Click(object sender, RoutedEventArgs e)
     {
         _resettingFilters = true;
         try { Search.Clear(); Loader.SelectedIndex = 0; Sort.SelectedIndex = 0; InstalledOnly.IsChecked = false; }
         finally { _resettingFilters = false; }
-        _limit = BatchSize;
+        _pageIndex = 0;
+        _searchDelay.Stop();
         RenderRows();
         Search.Focus();
     }
@@ -394,7 +373,7 @@ public partial class PreviewWorkspacePage : UserControl
 
     private async void Instance_Click(object sender, RoutedEventArgs e)
     {
-        if (_checkingInstance || sender is not Button { DataContext: PreviewInstance instance }) return;
+        if (_checkingInstance || sender is not Button { DataContext: PreviewInstance instance } || instance.HealthUnknown) return;
         _checkingInstance = true;
         try
         {
@@ -440,49 +419,7 @@ public partial class PreviewWorkspacePage : UserControl
         finally { _checkingInstance = false; }
     }
 
-    private void RefreshPluginCards()
-    {
-        var snapshot = PluginPreviewService.Snapshot();
-        if (_appearance == snapshot.Appearance && _cards.SequenceEqual(snapshot.Cards)) return;
-        _appearance = snapshot.Appearance;
-        _cards = snapshot.Cards;
-        Brand.Text = _appearance.Title;
-        Brand.Visibility = _appearance.Title == "XCL2" ? Visibility.Collapsed : Visibility.Visible;
-        if (!SystemParameters.HighContrast && _appearance != new PreviewAppearance())
-            BrandAccent.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_appearance.Accent)!);
-        else BrandAccent.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
-        ArrangeColumns();
-        PluginSection.Visibility = _cards.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        PluginSection.Header = _appearance.Title == "XCL2"
-            ? Loc.T("Str_Preview_Plugins", "扩展") : _appearance.Title;
-        var accent = (Color)ColorConverter.ConvertFromString(_appearance.Accent)!;
-        if (!SystemParameters.HighContrast && _cards.Length > 0)
-            PluginSection.BorderBrush = new SolidColorBrush(accent);
-        else PluginSection.ClearValue(Control.BorderBrushProperty);
-        var oldFocus = PluginLinks.Children.OfType<Button>().FirstOrDefault(b => b.IsKeyboardFocusWithin)?.Uid;
-        PluginLinks.Children.Clear();
-        foreach (var card in _cards)
-        {
-            var panel = new StackPanel();
-            panel.Children.Add(new TextBlock { Text = card.Title, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold });
-            var details = new TextBlock { Text = card.Description, TextWrapping = TextWrapping.Wrap };
-            details.SetResourceReference(StyleProperty, "WorkspaceDetail");
-            if (!string.IsNullOrWhiteSpace(card.Description)) panel.Children.Add(details);
-            var button = new Button
-            {
-                Uid = card.Id, Tag = card.Destination, Content = panel, ToolTip = card.Plugin,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 0, 0, 5),
-                Padding = new Thickness(_appearance.Compact ? 7 : 11),
-            };
-            if (!SystemParameters.HighContrast)
-                button.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(card.Accent)!);
-            AutomationProperties.SetName(button, card.Title);
-            button.Click += (_, _) => OpenCardDestination(card.Destination);
-            PluginLinks.Children.Add(button);
-        }
-        UpdateAccess();
-        if (oldFocus != null) PluginLinks.Children.OfType<Button>().FirstOrDefault(b => b.Uid == oldFocus)?.Focus();
-    }
+    private void RefreshPluginCards() => RefreshWorkspacePluginCards();
 
     private void OpenCardDestination(string destination)
     {

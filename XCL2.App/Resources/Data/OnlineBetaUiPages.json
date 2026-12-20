@@ -2873,7 +2873,7 @@
   "LanguageSelectDialog": [
     "Str_Common_Search",
     "Str_Cs_Save_Failed",
-    "Str_Lang_BetaPickerHint",
+    "Str_Lang_OnlineProbeHint",
     "Str_Lang_Cancel",
     "Str_Lang_DialogTitle",
     "Str_Lang_RestartFailed",
@@ -3625,7 +3625,6 @@
     "Str_Plugin_Canceled",
     "Str_Plugin_PageFailed",
     "Str_Preview_LiveSummary",
-    "Str_Preview_StartFailed",
     "Str_Status_CurrentAccount",
     "Str_Status_CurrentVersion",
     "Str_Status_Failed",
@@ -4399,19 +4398,19 @@
     "Str_Ui_This_Modpack_Requires"
   ],
   "OnlineBetaLanguageNoticeDialog": [
-    "Str_Lang_BetaNoticeBody",
+    "Str_Lang_OnlineConsentBody",
     "Str_Lang_BetaNoticeCancel",
     "Str_Lang_BetaNoticeConfirm",
-    "Str_Lang_BetaNoticeNetworkSummary",
+    "Str_Lang_OnlineProviderNotice",
     "Str_Lang_BetaNoticeSelected",
     "Str_Lang_BetaNoticeTitle"
   ],
   "OnlineBetaLanguageProbeDialog": [
     "Str_Lang_BetaProbeBack",
     "Str_Lang_BetaProbeCancel",
-    "Str_Lang_BetaProbeFailed",
+    "Str_Lang_OnlineProbeFailed",
     "Str_Lang_BetaProbeTitle",
-    "Str_Lang_BetaProbeWaiting"
+    "Str_Lang_OnlineProbeWaiting"
   ],
   "OpenGlDownloadOptionsDialog": [
     "Str_Common_Cancel",
@@ -5614,7 +5613,6 @@
     "Str_Legacy_1f41de4bed9289bb",
     "Str_Legacy_1f8335050c973b51",
     "Str_Legacy_204885eb714b4986",
-    "Str_Legacy_20b15d8810866b23",
     "Str_Legacy_20ce525bed3c5fa9",
     "Str_Legacy_21389f736c18b1d1",
     "Str_Legacy_2146e958119f993c",
@@ -5678,7 +5676,6 @@
     "Str_Legacy_3230a617e895785e",
     "Str_Legacy_3242d099031d5adc",
     "Str_Legacy_332588a82c1025ad",
-    "Str_Legacy_341f6b53c2d273d1",
     "Str_Legacy_3444571bb81c686a",
     "Str_Legacy_34b1e8477ca01258",
     "Str_Legacy_35796b1732f1eb4c",
@@ -6144,7 +6141,6 @@
     "Str_Legacy_d67b55f9a34bc7ba",
     "Str_Legacy_d67d788f53a43916",
     "Str_Legacy_d6952109e8c26a11",
-    "Str_Legacy_d6ec0d64ed54f2dd",
     "Str_Legacy_d752158cf7f9d037",
     "Str_Legacy_d7552c7a81d42e4c",
     "Str_Legacy_d7579b55b34d2680",

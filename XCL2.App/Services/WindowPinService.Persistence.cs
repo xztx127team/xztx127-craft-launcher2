@@ -84,12 +84,6 @@ internal static partial class WindowPinService
         var config = ConfigService.Active;
         if (config == null) return;
         var rules = config.Config.SavedWindowPins ??= new();
-        if (choice is { Existing: true } && !rules.Contains(choice.Rule))
-        {
-            // A removal made while this manual operation was awaiting HWND validation wins.
-            if (Pins.TryGetValue(window.Handle, out var pin)) Release(pin);
-            return;
-        }
         var newRule = choice?.Rule;
         Bindings.TryGetValue(window.Handle, out var oldRule);
         if (newRule != null && oldRule != null && rules.Contains(oldRule)) newRule = oldRule;
@@ -159,7 +153,7 @@ internal static partial class WindowPinService
         var classes = missing.Select(r => SavedWindowPin.StableClass(r.WindowClass)).ToHashSet(StringComparer.Ordinal);
         // Include minimized documents when counting candidates, so minimizing one
         // window cannot make a different document appear uniquely identifiable.
-        var candidates = KnownWindowCatalog.Read(includeUntitledApps: true)
+        var candidates = KnownWindowCatalog.Read(includeUntitledApps: true, allApplicationWindows: true)
             .Where(w => !KnownWindowCatalog.IsShellWindowClass(w.WindowClass) && classes.Contains(SavedWindowPin.StableClass(w.WindowClass)))
             .Select(w => (Window: w, Identity: RuleFor(w, identities))).Where(p => p.Identity != null).ToArray();
         var unique = new List<(SavedWindowPin Rule, KnownWindowInfo Window, int Rank)>();

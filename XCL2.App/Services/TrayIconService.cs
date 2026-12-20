@@ -141,7 +141,7 @@ public sealed class TrayIconService : IDisposable
         try
         {
             Color panel = ReadColor("PopupSurfaceBrush", System.Drawing.Color.FromArgb(255, 255, 255, 255));
-            Color text = ReadColor("TextPrimaryBrush", System.Drawing.Color.FromArgb(255, 21, 27, 38));
+            Color text = ReadColor("PopupForegroundBrush", ThemeService.CurrentIsDarkMode ? Color.White : Color.Black);
             Color accent = ReadColor("SelectionBackgroundBrush", System.Drawing.Color.FromArgb(255, 24, 104, 232));
             Color border = ReadColor("BorderBrush2", System.Drawing.Color.FromArgb(255, 214, 226, 240));
 

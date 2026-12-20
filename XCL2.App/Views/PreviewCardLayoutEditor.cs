@@ -9,31 +9,36 @@ namespace XCL2.App.Views;
 internal sealed class PreviewCardLayoutEditor : StackPanel
 {
     private readonly PreviewCardBoard _board;
+    private readonly bool _compactAppearance;
     private readonly Button _edit = Button();
     private readonly Button _undo = Button();
     private readonly Button _reset = Button();
     private readonly ComboBox _cards = new() { MinWidth = 110, MaxWidth = 240, MinHeight = 32, Margin = new Thickness(0, 0, 6, 5) };
     private readonly ComboBox _action = new() { MinWidth = 80, MaxWidth = 150, MinHeight = 32, Margin = new Thickness(0, 0, 6, 5) };
+    private readonly WrapPanel _bar = new();
     private readonly WrapPanel _tools = new();
     private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 0, 0, 6) };
     private readonly List<(Button Button, string Key, string Zh, string En)> _steps = new();
     private bool _updating;
     private sealed record Choice(FrameworkElement Card, string Name);
 
-    internal PreviewCardLayoutEditor(PreviewCardBoard board)
+    internal PreviewCardLayoutEditor(PreviewCardBoard board, bool compactAppearance = true)
     {
         _board = board;
-        var bar = new WrapPanel();
-        bar.Children.Add(_edit);
-        bar.Children.Add(_undo);
-        bar.Children.Add(_reset);
-        Children.Add(bar);
+        _compactAppearance = compactAppearance;
+        _bar.Children.Add(_edit);
+        _bar.Children.Add(_undo);
+        _bar.Children.Add(_reset);
+        Children.Add(_bar);
         _tools.Children.Add(_cards);
         _tools.Children.Add(_action);
         AddStep("←", -1, 0, "Left", "左", "Left");
         AddStep("↑", 0, -1, "Up", "上", "Up");
         AddStep("↓", 0, 1, "Down", "下", "Down");
         AddStep("→", 1, 0, "Right", "右", "Right");
+        if (_compactAppearance)
+            foreach (var button in _bar.Children.OfType<Button>().Concat(_tools.Children.OfType<Button>()))
+                button.SetResourceReference(StyleProperty, "SecondaryButton");
         Children.Add(_tools);
         _hint.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         Children.Add(_hint);
@@ -84,6 +89,12 @@ internal sealed class PreviewCardLayoutEditor : StackPanel
         try
         {
             _edit.Content = _board.Editing ? T("Done", "完成布局", "Done") : T("Edit", "调整卡片布局", "Arrange cards");
+            if (_compactAppearance)
+            {
+                _edit.SetResourceReference(StyleProperty, _board.Editing ? "PrimaryButton" : "SecondaryButton");
+                _bar.HorizontalAlignment = _board.Editing ? HorizontalAlignment.Stretch
+                    : FlowDirection == FlowDirection.RightToLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            }
             _undo.Content = T("Undo", "撤销", "Undo");
             _undo.IsEnabled = _board.CanUndo;
             _reset.Content = T("Reset", "恢复默认位置和大小", "Reset layout");

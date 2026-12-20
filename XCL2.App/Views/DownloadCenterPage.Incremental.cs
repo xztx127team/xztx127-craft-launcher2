@@ -179,6 +179,7 @@ public partial class DownloadCenterPage
 
     private async Task LoadContinuousModsAsync(bool reset, bool showHints = false)
     {
+        if (WikiOnly) return;
         var keyword = ModSearchBox.Text?.Trim() ?? "";
         var gameVersion = NullIfEmpty(ModGameVersionBox.Text);
         var loader = NullIfEmpty(ComboTag(ModLoaderCombo));

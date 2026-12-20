@@ -127,7 +127,7 @@
                 <ControlTemplate TargetType="TextBox">
                     <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}">
-                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>
@@ -135,8 +135,8 @@
     </Style>
 
     <Style x:Key="TouchGridComboItem" TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
-        <Setter Property="Background" Value="{DynamicResource TouchEditorBackgroundBrush}"/>
-        <Setter Property="Foreground" Value="{DynamicResource TouchEditorTextBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource PopupSurfaceBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource PopupForegroundBrush}"/>
         <Setter Property="Padding" Value="8,6"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -146,12 +146,12 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter Property="Background" Value="{StaticResource TouchGridSelectionBrush}"/>
-                            <Setter Property="Foreground" Value="White"/>
+                            <Setter Property="Background" Value="{DynamicResource HoverBackgroundBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource HoverForegroundBrush}"/>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter Property="Background" Value="{StaticResource TouchGridSelectionBrush}"/>
-                            <Setter Property="Foreground" Value="White"/>
+                            <Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -164,8 +164,8 @@
         <Setter Property="MaxDropDownHeight" Value="280"/>
         <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
-        <Setter Property="Foreground" Value="White"/>
-        <Setter Property="Background" Value="{StaticResource TouchGridSelectionBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource SelectionBackgroundBrush}"/>
         <Setter Property="ItemContainerStyle" Value="{StaticResource TouchGridComboItem}"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -175,18 +175,18 @@
                                       Focusable="False" ClickMode="Press">
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
-                                    <Border Background="{StaticResource TouchGridSelectionBrush}" Padding="8,6">
-                                        <TextBlock Text="▾" Foreground="White" HorizontalAlignment="Right"/>
+                                    <Border Background="{DynamicResource SelectionBackgroundBrush}" Padding="8,6">
+                                        <TextBlock Text="▾" Foreground="{DynamicResource SelectionForegroundBrush}" HorizontalAlignment="Right"/>
                                     </Border>
                                 </ControlTemplate>
                             </ToggleButton.Template>
                         </ToggleButton>
-                        <TextBlock Margin="8,6,22,6" IsHitTestVisible="False" Foreground="White"
+                        <TextBlock Margin="8,6,22,6" IsHitTestVisible="False" Foreground="{DynamicResource SelectionForegroundBrush}"
                                    Text="{Binding SelectedItem.Label, RelativeSource={RelativeSource TemplatedParent}}"/>
                         <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom"
                                AllowsTransparency="True" Focusable="False"
                                PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}">
-                            <Border Background="{DynamicResource TouchEditorBackgroundBrush}"
+                            <Border Background="{DynamicResource PopupSurfaceBrush}"
                                     BorderBrush="{DynamicResource TouchEditorBorderBrush}" BorderThickness="1"
                                     MinWidth="{TemplateBinding ActualWidth}">
                                 <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}"

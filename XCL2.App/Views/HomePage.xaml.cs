@@ -32,31 +32,16 @@ public partial class HomePage : UserControl
     {
         _owner = owner;
         InitializeComponent();
+        Loaded += (_,_) => ApplyTileVisibility();
         InitializePreviewHome();
 
-        // 从配置里同步访客模式的当前状态；用 _guestToggleInitializing 避免这一步触发
-        // GuestModeToggle_Changed（那里会去改配置+清理会话文件，只有用户手动点击才应该触发）。
-        _guestToggleInitializing = true;
-        GuestModeToggle.IsChecked = _owner.ConfigService.Config.GuestModeEnabled;
-        UpdateGuestModeToggleText();
-        _guestToggleInitializing = false;
-
-        _simplifiedToggleInitializing = true;
-        SimplifiedModeToggle.IsChecked = _owner.ConfigService.Config.SimplifiedModeEnabled;
-        _simplifiedToggleInitializing = false;
-
-        RefreshModeToggle();
-        RefreshThemeToggles();
-        ApplyRestrictedModeGating(_owner.ConfigService.Config.RestrictedMode);
-
-        UpdateLanguageEntryButtonText();
-        ApplyCapsuleBarMargin();
         SizeChanged += (_, _) => RefreshForSizeChange();
         // 页面确认进入可视化树后才订阅静态事件，避免导航被取消时，未显示的实例仍被引用。
         // 重新加载同一实例时先解绑再订阅，并刷新离开期间可能变化的语言。
         _onLanguageChanged = () => UpdateLanguageEntryButtonText();
         Loaded += (_, _) =>
         {
+            RefreshHomePreferences();
             RefreshForSizeChange();
             RefreshContextHint();
             LocalizationService.LanguageChanged -= _onLanguageChanged;
@@ -73,11 +58,28 @@ public partial class HomePage : UserControl
             LocalizationService.LanguageChanged -= _onLanguageChanged;
             LocalizationService.OnlineBetaProgressChanged -= _onLanguageChanged;
             _owner.NativePreviewStateChanged -= SyncNativePreview;
-            _previewCardsTimer.Stop();
         };
 
         AprilFoolsUi.AttachHomeTileEffects(TileGrid, LaunchTile, QuickStartTile);
 
+    }
+
+    private void RefreshHomePreferences()
+    {
+        // 从配置里同步访客模式的当前状态；用 _guestToggleInitializing 避免这一步触发
+        // GuestModeToggle_Changed（那里会去改配置+清理会话文件，只有用户手动点击才应该触发）。
+        _guestToggleInitializing = true;
+        GuestModeToggle.IsChecked = _owner.ConfigService.Config.GuestModeEnabled;
+        UpdateGuestModeToggleText();
+        _guestToggleInitializing = false;
+
+        _simplifiedToggleInitializing = true;
+        SimplifiedModeToggle.IsChecked = _owner.ConfigService.Config.SimplifiedModeEnabled;
+        _simplifiedToggleInitializing = false;
+
+        RefreshModeToggle();
+        RefreshThemeToggles();
+        ApplyRestrictedModeGating(_owner.ConfigService.Config.RestrictedMode);
     }
 
     private void RefreshContextHint()
@@ -124,8 +126,19 @@ public partial class HomePage : UserControl
         HomeBodyPanel.VerticalAlignment = compact ? VerticalAlignment.Top : VerticalAlignment.Center;
         var innerWidth = Math.Max(120, ActualWidth - HomeSurface.Padding.Left - HomeSurface.Padding.Right);
         TileGrid.Columns = compact ? (innerWidth < 380 ? 1 : 2) : 3;
-        TileGrid.Rows = compact ? 0 : 2;
-        TileGrid.MinHeight = compact ? 0 : Math.Clamp(HomeScroll.ActualHeight * .5, 0, 560);
+        TileGrid.Rows = 0;
+        TileGrid.MinHeight = compact || TileGrid.Children.OfType<Button>().Count(b => b.Visibility != Visibility.Collapsed) < 4
+            ? 0 : Math.Clamp(HomeScroll.ActualHeight * .46, 0, 440);
+        if (!_owner.IsNativePreviewOpen)
+        {
+            double gap = innerWidth < 520 ? 8 : innerWidth < 900 ? 12 : 16;
+            TileGrid.Margin = new Thickness(-gap / 2);
+            foreach (var tile in TileGrid.Children.OfType<Button>())
+            {
+                tile.Margin = new Thickness(gap / 2);
+                tile.Padding = compact ? new Thickness(14,12,14,12) : new Thickness(20,18,20,18);
+            }
+        }
         LanguageEntryButtonText.MaxWidth = compact ? Math.Max(80, Math.Min(220, innerWidth - 60)) : double.PositiveInfinity;
         LanguageEntryButtonText.TextTrimming = TextTrimming.CharacterEllipsis;
         // 让 WPF 合并下一帧的布局；SizeChanged 内不再强制 UpdateLayout。
@@ -157,9 +170,12 @@ public partial class HomePage : UserControl
         {
             var consented = LocalizationService.CanRequestOnlineBeta(
                 LocalizationService.CurrentLanguageCode, _owner.ConfigService.Config.BetaOnlineTranslationConsentCode);
-            LanguageEntryButtonText.Text += consented
-                ? $" · 测试版 {LocalizationService.OnlineBetaCompleted}/{LocalizationService.OnlineBetaTotal}"
-                : " · 测试版（需在语言列表中确认联网翻译协议）";
+            var badge = LocalizationService.GetString("Str_Lang_OnlineBetaLabel");
+            LanguageEntryButtonText.Text += !consented
+                ? $" · {badge} ({LocalizationService.GetString("Str_Lang_BetaNoticeTitle")})"
+                : LocalizationService.OnlineBetaTotal > 0
+                ? $" · {badge} {LocalizationService.OnlineBetaCompleted}/{LocalizationService.OnlineBetaTotal}"
+                : $" · {badge}";
         }
         LanguageEntryButtonText.ToolTip = LanguageEntryButtonText.Text;
     }
@@ -304,9 +320,8 @@ public partial class HomePage : UserControl
         var cfg = _owner.ConfigService.Config;
         cfg.IsDarkMode = DarkModeToggle.IsChecked == true;
         _owner.ConfigService.Save();
+        _owner.ApplyManualTheme(DarkModeToggle);
         UpdateDarkModeToggleText();
-
-        ThemeService.ApplyForCurrentState(cfg.GuestModeEnabled, cfg.UiSkin, cfg.IsDarkMode, cfg.CustomAccentColor);
     }
 
     private void UpdateAutoThemeCycleToggleText()
@@ -394,14 +409,14 @@ public partial class HomePage : UserControl
         GuestModeToggleText.Text = GuestModeToggle.IsChecked == true ? XCL2.App.Services.Loc.T("Str_Home_Toggle_GuestModeOn", "访客模式：已开启") : XCL2.App.Services.Loc.T("Str_Home_Toggle_GuestMode", "访客模式");
     }
 
-    private void GuestModeToggle_Changed(object sender, RoutedEventArgs e)
+    private async void GuestModeToggle_Changed(object sender, RoutedEventArgs e)
     {
         if (_guestToggleInitializing) return;
 
         if (GuestModeToggle.IsChecked == true && !_owner.ConfigService.Config.GuestModeEnabled)
         {
             // 开启访客模式一定通过一次重启进入，当前进程不做半途切换。
-            if (!_owner.RequestGuestModeRestart())
+            if (!await _owner.RequestGuestModeRestartAsync())
             {
                 _guestToggleInitializing = true;
                 GuestModeToggle.IsChecked = false;
@@ -434,20 +449,18 @@ public partial class HomePage : UserControl
             PreviewToggle.IsEnabled = true;
             PreviewToggle.ToolTip = PreviewToggle.IsChecked == true
                 ? XCL2.App.Services.Loc.T("Str_Legacy_b9e397b065a80fc9", "关闭新界面预览，恢复原界面；现有页面与功能继续可用")
-                : XCL2.App.Services.Loc.T("Str_Legacy_83acdcb2ea89a637", "切换完整启动器为 WinUI 3 风格，使用自绘标题栏；所有页面继续使用现有功能");
+                : XCL2.App.Services.Loc.T("Str_Legacy_83acdcb2ea89a637", "切换到 Fluent 风格，保留现有页面和功能");
         }
         finally { _previewToggleSyncing = false; }
         ApplyPreviewHomeStyles();
         RefreshPreviewCards();
-        if (IsLoaded && _owner.IsNativePreviewOpen) _previewCardsTimer.Start();
-        else _previewCardsTimer.Stop();
     }
 
     private void OpenExperimentalPreview_Checked(object sender, RoutedEventArgs e)
     {
         if (_previewToggleSyncing) return;
 
-        _owner.OpenWinUiPreview();
+        _owner.OpenPreviewVisualMode();
         // 以窗口实际完成的切换状态为准；失败时不会留下亮着的按钮。
         SyncNativePreview();
     }
@@ -508,5 +521,14 @@ public partial class HomePage : UserControl
     {
         var dlg = new LanguageSelectDialog(_owner.ConfigService);
         OverlayDialogService.ShowModal(dlg);
+    }
+
+    internal void ApplyTileVisibility()
+    {
+        var config = _owner.ConfigService.Config;
+        DownloadTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavDownload) ? Visibility.Visible : Visibility.Collapsed;
+        SettingsTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavSettings) ? Visibility.Visible : Visibility.Collapsed;
+        AccountsTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavAccounts) ? Visibility.Visible : Visibility.Collapsed;
+        ServerManagerTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavServerManager) ? Visibility.Visible : Visibility.Collapsed;
     }
 }

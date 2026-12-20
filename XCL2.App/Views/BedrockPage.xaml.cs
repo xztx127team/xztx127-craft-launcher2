@@ -45,6 +45,12 @@ public partial class BedrockPage : UserControl
     // 防止用户连点导致同一个 UWP/GDK 包被重复注册/重复唤起。
     private DateTime _bedrockLaunchCooldownUntilUtc = DateTime.MinValue;
     private bool _bedrockStoreLaunchAvailable;
+    private BedrockClientRecord[] _installedClients = Array.Empty<BedrockClientRecord>();
+    private string? _launchableLocalClientDir;
+    private CancellationTokenSource? _localProbeCancellation;
+    private Task<string?> _localClientProbe = Task.FromResult<string?>(null);
+    private int _bedrockDetectionRevision;
+    private bool _refreshBedrockOnLoad;
 
     private sealed record RunningBedrockProcessChoice(
         int ProcessId, string Label, string? ExecutablePath);
@@ -91,6 +97,9 @@ public partial class BedrockPage : UserControl
         InitializePreviewBedrock();
         Unloaded += (_, _) =>
         {
+            _refreshBedrockOnLoad = true;
+            _bedrockDetectionRevision++;
+            _localProbeCancellation?.Cancel();
             _clientVersionsRevision++;
             _clientVersionsCts?.Cancel();
             _clientVersionsCts?.Dispose();
@@ -98,6 +107,12 @@ public partial class BedrockPage : UserControl
         };
         Loaded += (_, _) =>
         {
+            if (_refreshBedrockOnLoad && _clientSectionReady)
+            {
+                _refreshBedrockOnLoad = false;
+                StartLocalClientProbe();
+                RefreshBedrockStatusAsync();
+            }
             if (_clientSectionReady && _clientVersionsCts == null) _ = LoadClientVersionsAsync();
         };
 
@@ -115,8 +130,8 @@ public partial class BedrockPage : UserControl
         }
 
         // 基岩版检测是异步的（要跑一次 PowerShell），不阻塞页面构造。
-        RefreshBedrockStatusAsync();
         InitBedrockClientSection();
+        RefreshBedrockStatusAsync();
         InitBedrockServerSection();
         CheckDeveloperModeAsync();
     }
@@ -165,37 +180,71 @@ public partial class BedrockPage : UserControl
     /// 返回一个当前确实可启动的本地基岩版客户端目录。优先使用列表当前选中的实例，
     /// 否则按安装时间从新到旧找第一个仍然存在客户端 exe 的实例。
     /// </summary>
-    private string? GetLaunchableLocalClientDir()
+    private static string? FindLaunchableClient(BedrockClientRecord[] records, string? selected, CancellationToken ct)
     {
-        try
+        bool CanLaunch(string? dir)
         {
-            if (!string.IsNullOrWhiteSpace(_selectedBedrockClientDir) &&
-                BedrockClientDownloadService.FindClientExe(_selectedBedrockClientDir) != null)
-            {
-                return _selectedBedrockClientDir;
-            }
-
-            return _owner.ConfigService.Config.BedrockClients
-                .OrderByDescending(r => r.InstalledAtUtc)
-                .Select(r => r.Directory)
-                .FirstOrDefault(dir => !string.IsNullOrWhiteSpace(dir) &&
-                    BedrockClientDownloadService.FindClientExe(dir) != null);
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(dir)) return false;
+            try { return BedrockClientDownloadService.IsClientInstallationComplete(dir, ct); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            { return false; }
         }
-        catch (Exception ex)
+        if (CanLaunch(selected)) return selected;
+        foreach (var record in records)
         {
-            ErrorPresenter.LogFallback("检查本地基岩版客户端失败", ex);
-            return null;
+            if (!string.Equals(selected, record.Directory, StringComparison.OrdinalIgnoreCase) && CanLaunch(record.Directory))
+                return record.Directory;
+        }
+        return null;
+    }
+
+    private void StartLocalClientProbe()
+    {
+        _localProbeCancellation?.Cancel();
+        _launchableLocalClientDir = null;
+        if (_refreshBedrockOnLoad) return;
+        var source = new CancellationTokenSource();
+        _localProbeCancellation = source;
+        _localClientProbe = ProbeLocalClientsAsync(_installedClients, _selectedBedrockClientDir, source);
+    }
+
+    private async Task<string?> ProbeLocalClientsAsync(BedrockClientRecord[] records, string? selected, CancellationTokenSource source)
+    {
+        using (source)
+        {
+            try
+            {
+                var dir = await Task.Run(() => FindLaunchableClient(records, selected, source.Token), source.Token);
+                if (source.IsCancellationRequested) return null;
+                _launchableLocalClientDir = dir;
+                RefreshBedrockLaunchButtonState();
+                return dir;
+            }
+            catch (OperationCanceledException) when (source.IsCancellationRequested) { return null; }
+            catch (Exception ex)
+            {
+                ErrorPresenter.LogFallback("检查本地基岩版客户端失败", ex);
+                return null;
+            }
+            finally
+            {
+                if (ReferenceEquals(source, _localProbeCancellation)) _localProbeCancellation = null;
+            }
         }
     }
 
     /// <summary>检测基岩版是否已安装并更新界面状态。构造时和用户点"重新检测"时都会调。</summary>
     private async void RefreshBedrockStatusAsync()
     {
-        var localClientDir = GetLaunchableLocalClientDir();
+        var revision = ++_bedrockDetectionRevision;
+        string? localClientDir = null;
         try
         {
             BedrockStatusText.Text = Loc.T("Str_Cs_Detecting_Ellipsis", "正在检测...");
             var installed = await BedrockLaunchService.IsInstalledAsync();
+            localClientDir = await _localClientProbe;
+            if (revision != _bedrockDetectionRevision) return;
             _bedrockStoreLaunchAvailable = installed;
             RefreshBedrockLaunchButtonState();
 
@@ -215,6 +264,8 @@ public partial class BedrockPage : UserControl
         }
         catch
         {
+            localClientDir = await _localClientProbe;
+            if (revision != _bedrockDetectionRevision) return;
             BedrockStatusText.Text = localClientDir != null
                 ? XCL2.App.Services.Loc.F("Str_Legacy_ef6de77e4c645141", "Microsoft Store 版检测失败，但已找到可启动的本地客户端：{0}", (localClientDir))
                 : Loc.T("Str_Cs_Bedrock_Detect_Failed",
@@ -228,7 +279,11 @@ public partial class BedrockPage : UserControl
         RefreshRunningBedrockProcesses();
     }
 
-    private void BedrockDetect_Click(object sender, RoutedEventArgs e) => RefreshBedrockStatusAsync();
+    private void BedrockDetect_Click(object sender, RoutedEventArgs e)
+    {
+        StartLocalClientProbe();
+        RefreshBedrockStatusAsync();
+    }
 
     // ============================================================
     // 基岩版客户端：启动冷却 / 启动确认 / 运行进程管理
@@ -242,7 +297,7 @@ public partial class BedrockPage : UserControl
         try
         {
             var cooling = IsBedrockLaunchCoolingDown;
-            var hasLocal = GetLaunchableLocalClientDir() != null;
+            var hasLocal = _launchableLocalClientDir != null;
 
             // 顶部「启动基岩版」按钮：只有「已安装客户端实例」列表（cfg.BedrockClients，
             // 即用户手动导入或通过本页下载安装过的基岩版）里确实有至少一个时才允许点亮。
@@ -479,7 +534,9 @@ public partial class BedrockPage : UserControl
         // 顶部按钮与下方“启动已安装在本地的客户端”走同一套可靠启动路径：
         // 有可用本地实例时优先启动它，而不是无条件走 Microsoft Store 包唤起。
         Exception? localLaunchError = null;
-        var localClientDir = GetLaunchableLocalClientDir();
+        var records = _installedClients;
+        var selected = _selectedBedrockClientDir;
+        var localClientDir = await Task.Run(() => FindLaunchableClient(records, selected, CancellationToken.None));
         if (localClientDir != null)
         {
             try
@@ -597,7 +654,7 @@ public partial class BedrockPage : UserControl
         }
     }
 
-    private void BedrockImportExisting_Click(object sender, RoutedEventArgs e)
+    private async void BedrockImportExisting_Click(object sender, RoutedEventArgs e)
     {
         var choice = MessageBoxDialog.ShowThreeChoice(
             XCL2.App.Services.Loc.T("Str_Legacy_f98d25852db953bc", "选择要导入的内容：\n\n• 「选择文件夹」：选中包含 Minecraft.Windows.exe 的整个安装文件夹（推荐，文件夹里通常还有 AppxManifest.xml 等应用包信息，正版登录更可能完整生效）。\n\n• 「选择 exe 文件」：直接选中 Minecraft.Windows.exe 本身。\n\n不管选哪种，如果目录里缺少完整的应用包信息，导入后正版登录都可能无法完整生效，只能进入离线/Demo（试用）模式——这取决于该安装本身是否完整，不是本启动器能决定的。"),
@@ -640,7 +697,22 @@ public partial class BedrockPage : UserControl
             }
         }
 
-        var exe = BedrockClientDownloadService.FindClientExe(installDir);
+        string? exe;
+        bool hasManifest;
+        try
+        {
+            (exe, hasManifest) = await Task.Run(() =>
+            {
+                var clientExe = BedrockClientDownloadService.FindClientExe(installDir);
+                return (clientExe, clientExe != null && BedrockPackageRegistrationHelper.FindAppxManifest(installDir) != null);
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            MessageBoxDialog.ShowError(ex.Message);
+            return;
+        }
+        if (!IsLoaded) return;
         if (exe == null)
         {
             MessageBoxDialog.ShowError(
@@ -652,7 +724,7 @@ public partial class BedrockPage : UserControl
 
         // 已经导入过同一个目录就不用重复添加，只刷新一下时间/直接复用现有记录。
         var existing = cfg.BedrockClients.FirstOrDefault(r =>
-            r.Directory.Equals(installDir, StringComparison.OrdinalIgnoreCase));
+            r != null && string.Equals(r.Directory, installDir, StringComparison.OrdinalIgnoreCase));
         if (existing != null)
         {
             MessageBoxDialog.ShowInfo(
@@ -661,8 +733,6 @@ public partial class BedrockPage : UserControl
             RefreshBedrockClientInstanceList();
             return;
         }
-
-        var hasManifest = BedrockPackageRegistrationHelper.FindAppxManifest(installDir) != null;
 
         var record = new BedrockClientRecord
         {
@@ -809,22 +879,10 @@ public partial class BedrockPage : UserControl
     private void RefreshBedrockClientInstanceList()
     {
         var cfg = _owner.ConfigService.Config;
-        BedrockClientInstanceList.ItemsSource = null;
-        BedrockClientInstanceList.ItemsSource = cfg.BedrockClients
-            .OrderByDescending(r => r.InstalledAtUtc)
-            .Select(r => new
-            {
-                r.Id,
-                r.Directory,
-                Label = r.IsManuallyImported
-                    ? $"[手动导入] {r.DisplayName} — {r.Directory}"
-                    : $"{r.DisplayName} — {r.Directory}",
-            })
-            .ToList();
-        BedrockClientInstanceList.DisplayMemberPath = "Label";
-        BedrockClientInstanceList.SelectedValuePath = "Directory";
+        _installedClients = cfg.BedrockClients.OfType<BedrockClientRecord>().OrderByDescending(r => r.InstalledAtUtc).ToArray();
+        BedrockClientInstanceList.ItemsSource = _installedClients;
 
-        if (cfg.BedrockClients.Count > 0)
+        if (_installedClients.Length > 0)
         {
             BedrockClientInstanceList.SelectedIndex = 0;
         }
@@ -836,6 +894,7 @@ public partial class BedrockPage : UserControl
 
         // 顶部“启动基岩版”也应认识通过本页下载/手动导入的客户端；
         // 同时统一遵守 10 秒启动冷却。
+        StartLocalClientProbe();
         RefreshBedrockLaunchButtonState();
     }
 
@@ -1227,21 +1286,11 @@ public partial class BedrockPage : UserControl
     private void RefreshBedrockServerInstanceList()
     {
         var cfg = _owner.ConfigService.Config;
-        BedrockServerInstanceList.ItemsSource = null;
-        BedrockServerInstanceList.ItemsSource = cfg.BedrockServers
-            .OrderByDescending(r => r.InstalledAtUtc)
-            .Select(r => new
-            {
-                r.Id,
-                r.Directory,
-                Label = $"{r.DisplayName} — {r.Directory}",
-            })
-            .ToList();
-        BedrockServerInstanceList.DisplayMemberPath = "Label";
-        BedrockServerInstanceList.SelectedValuePath = "Directory";
+        var installed = cfg.BedrockServers.OfType<BedrockServerRecord>().OrderByDescending(r => r.InstalledAtUtc).ToArray();
+        BedrockServerInstanceList.ItemsSource = installed;
 
         // 默认选中最近装的那个（列表已按时间倒序），方便刚下载完直接点启动。
-        if (cfg.BedrockServers.Count > 0)
+        if (installed.Length > 0)
         {
             BedrockServerInstanceList.SelectedIndex = 0;
         }

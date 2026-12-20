@@ -78,9 +78,9 @@ internal static class PreviewStylePolicy
     // three preview styles share the same interruptible animation implementation.
     internal static PreviewEntranceMotion PageMotion(PreviewBrandStyle brand) => brand switch
     {
-        PreviewBrandStyle.Microsoft => new(220, 16, 8, .55),
-        PreviewBrandStyle.Apple => new(240, 14, 8, .65),
-        _ => new(280, 18, 12, .35)
+        PreviewBrandStyle.Microsoft => new(175, 14, 7, .72),
+        PreviewBrandStyle.Apple => new(205, 12, 8, .76),
+        _ => new(195, 15, 9, .64)
     };
 
     internal static PreviewEntranceMotion PageMotion(PreviewStylePreferences? preferences)
@@ -92,9 +92,9 @@ internal static class PreviewStylePolicy
         var distance = p.PageTransitionDistancePercent / 100d;
         return p.PageTransition switch
         {
-            PreviewPageTransition.Fade => new(milliseconds, 0, 0, .28),
-            PreviewPageTransition.Slide => new(milliseconds, 36 * distance, 0, .58),
-            PreviewPageTransition.Rise => new(milliseconds, 0, 26 * distance, .55),
+            PreviewPageTransition.Fade => new(milliseconds, 0, 0, .46),
+            PreviewPageTransition.Slide => new(milliseconds, 24 * distance, 0, .68),
+            PreviewPageTransition.Rise => new(milliseconds, 0, 18 * distance, .66),
             _ => new(milliseconds, preset.HorizontalDistance * distance, preset.VerticalDistance * distance, preset.InitialOpacity)
         };
     }

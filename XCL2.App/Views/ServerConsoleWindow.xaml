@@ -42,7 +42,7 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBox x:Name="CommandBox" Grid.Column="0" Style="{StaticResource SearchTextBox}" Height="36"
+            <TextBox x:Name="CommandBox" Grid.Column="0" Style="{StaticResource SearchTextBox}" MinHeight="36"
                      Margin="0,0,8,0" KeyDown="CommandBox_KeyDown"
                      ToolTip="{DynamicResource Str_Ui_Type_A_Command_And_Press_Enter_E_G_Say_H}"/>
             <Button Grid.Column="1" Content="{DynamicResource Str_Ui_Send}" Style="{StaticResource PrimaryButton}" Click="SendCommand_Click"/>

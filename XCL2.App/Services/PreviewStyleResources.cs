@@ -28,7 +28,7 @@ internal sealed class PreviewStyleResources
             ["AccentBrush"]=palette.Accent,["AccentHoverBrush"]=palette.Accent,["GlowSoftBrush"]=palette.Hover,["BorderBrush2"]=palette.Border,
             ["ButtonBackgroundBrush"]=palette.Action,["ButtonHoverBackgroundBrush"]=PreviewStylePolicy.Composite(palette.Action,ThemeService.CurrentIsDarkMode?0xFFFFFFu:0u,.92),["ButtonForegroundBrush"]=palette.ActionText,
             ["SuccessTextBrush"]=AppRgb("SuccessTextBrush",palette.Primary),["WarningTextBrush"]=AppRgb("WarningTextBrush",palette.Primary),["WarningBannerBrush"]=AppRgb("WarningBannerBrush",palette.Card),["DangerBrush"]=AppRgb("DangerBrush",palette.Primary)
-        });
+        }, ThemeService.CurrentIsDarkMode);
         var highlight=PreviewStylePolicy.Composite(palette.Card,0xFFFFFF,ThemeService.CurrentIsDarkMode ? .94 : .55);
         // Keep the chosen card alpha. Protect standalone labels with a local backing when
         // the same text would be illegible against a bright or dark frame of the wallpaper.
@@ -41,10 +41,12 @@ internal sealed class PreviewStyleResources
         if (p.Waterdrop && effects)
         {
             // Subtle lighting on the material only; text and interaction surfaces stay crisp.
+            var cool = PreviewStylePolicy.Composite(palette.Card, palette.Accent, ThemeService.CurrentIsDarkMode ? .935 : .957);
             card = new LinearGradientBrush(new GradientStopCollection
             {
-                new(Color(highlight, opacity), 0), new(Color(palette.Card, opacity), .24), new(Color(palette.Card, opacity), 1)
-            }, new Point(0, 0), new Point(.8, 1));
+                new(Color(highlight, opacity), 0), new(Color(palette.Card, opacity), .29),
+                new(Color(palette.Card, opacity), .62), new(Color(cool, opacity), 1)
+            }, new Point(.08, 0), new Point(.87, 1));
             card.Freeze();
         }
         double radius = PreviewStylePolicy.CardRadius(p);
@@ -53,8 +55,8 @@ internal sealed class PreviewStyleResources
         var shadow = new DropShadowEffect
         {
             Color = Colors.Black,
-            BlurRadius = elevation == PreviewCardElevation.Flat ? 0 : raised ? 20 : 14,
-            ShadowDepth = elevation == PreviewCardElevation.Flat ? 0 : raised ? 5 : 2,
+            BlurRadius = elevation == PreviewCardElevation.Flat ? 0 : raised ? 24 : 13,
+            ShadowDepth = elevation == PreviewCardElevation.Flat ? 0 : raised ? 4 : 2,
             Opacity = elevation switch
             {
                 PreviewCardElevation.Raised => ThemeService.CurrentIsDarkMode ? .29 : .16,
@@ -102,7 +104,7 @@ internal sealed class PreviewStyleResources
         if(highContrast)
         {
             foreach(var key in new[]{"InputBackgroundBrush","PopupSurfaceBrush","HoverBackgroundBrush","DisabledBackgroundBrush","WarningBannerBrush"})Put(root.Resources,key,SystemColors.WindowBrush);
-            foreach(var key in new[]{"InputForegroundBrush","InputPlaceholderBrush","HoverForegroundBrush","DisabledForegroundBrush","SuccessTextBrush","WarningTextBrush","DangerBrush","DangerHoverBrush","InputBorderBrush"})Put(root.Resources,key,SystemColors.WindowTextBrush);
+            foreach(var key in new[]{"PopupForegroundBrush","InputForegroundBrush","InputPlaceholderBrush","HoverForegroundBrush","DisabledForegroundBrush","SuccessTextBrush","WarningTextBrush","DangerBrush","DangerHoverBrush","InputBorderBrush"})Put(root.Resources,key,SystemColors.WindowTextBrush);
             foreach(var key in new[]{"InputFocusBrush","SelectionBackgroundBrush","AccentBrush","AccentHoverBrush"})Put(root.Resources,key,SystemColors.HighlightBrush);
             foreach(var key in new[]{"SelectionForegroundBrush","AccentTextBrush"})Put(root.Resources,key,SystemColors.HighlightTextBrush);
             Put(root.Resources,"DangerForegroundBrush",SystemColors.WindowBrush);

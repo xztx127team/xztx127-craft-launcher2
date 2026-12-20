@@ -6,11 +6,11 @@ using XCL2.App.Views;
 namespace XCL2.App.Services;
 
 /// <summary>
-/// 完全无动画模式的资源策略：仅复用无后台任务的展示页，不持有账户、下载、设置或实例页面。
-/// 正常模式恢复原背景缓存，并释放本策略额外持有的页面和缓存对象。
+/// 按资源偏好复用展示页；位图缓存只用于静态背景。
 /// </summary>
 public sealed class UiPerformancePolicy : IDisposable
 {
+    public const string HomePageKey = "home";
     public const string MorePageKey = "more";
     public const string AboutHelpPageKey = "about-help";
 
@@ -35,7 +35,9 @@ public sealed class UiPerformancePolicy : IDisposable
         ApplyCurrentPolicy();
     }
 
-    private int PageCapacity => !AnimationSettingsService.NoAnimationModeEnabled ? 0
+    internal bool CanPrefetch => !_disposed && PageCapacity > 0;
+    private int PageCapacity => !AnimationSettingsService.NoAnimationModeEnabled
+        ? (ConfigService.Active?.Config.LowPerformanceMode == true ? 0 : 3)
         : AnimationSettingsService.OptimizationPreference switch
         {
             NoAnimationOptimization.Cpu => 2,
@@ -65,7 +67,7 @@ public sealed class UiPerformancePolicy : IDisposable
 
     public bool TryGetPage(string? key, out UIElement? page)
     {
-        ApplyCurrentPolicy();
+        TrimPages(PageCapacity);
         page = null;
         if (_disposed || PageCapacity == 0 || key == null || !_pages.TryGetValue(key, out var entry))
             return false;
@@ -77,10 +79,10 @@ public sealed class UiPerformancePolicy : IDisposable
 
     public void RememberPage(string? key, UIElement page)
     {
-        ApplyCurrentPolicy();
         // 明确白名单同时检查实际类型，未来其他入口不能误把业务页面加入缓存。
         var safe = key switch
         {
+            HomePageKey => page is HomePage,
             MorePageKey => page is MorePage,
             AboutHelpPageKey => page is AboutHelpPage,
             _ => false
@@ -113,7 +115,8 @@ public sealed class UiPerformancePolicy : IDisposable
         TrimPages(PageCapacity);
         if (!AnimationSettingsService.NoAnimationModeEnabled)
         {
-            _background.SetCurrentValue(UIElement.CacheModeProperty, _originalBackgroundCache);
+            var cache = _backgroundIsStatic ? _originalBackgroundCache : null;
+            if (!ReferenceEquals(_background.CacheMode, cache)) _background.SetCurrentValue(UIElement.CacheModeProperty, cache);
             _managedBackgroundCache = null;
             _managedCacheScale = 0;
             return;

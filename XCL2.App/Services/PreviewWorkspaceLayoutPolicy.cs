@@ -17,11 +17,11 @@ internal static class PreviewWorkspaceLayoutPolicy
         return brand switch
         {
             PreviewBrandStyle.Microsoft => new(narrow ? 1 : width >= 820 ? 3 : 2, compact ? 126 : 142,
-                10, compact ? 16 : 20, double.PositiveInfinity, false, width < 600, 38),
+                compact ? 10 : 14, compact ? 16 : 20, double.PositiveInfinity, false, width < 600, 38),
             PreviewBrandStyle.Apple => new(narrow ? 1 : width >= 920 ? 3 : 2, compact ? 140 : 168,
-                16, compact ? 18 : 28, 1040, true, width < 720, 42),
+                compact ? 12 : 16, compact ? 18 : 28, 1040, true, width < 720, 42),
             _ => new(narrow ? 1 : width >= 820 ? 3 : 2, compact ? 132 : 156,
-                10, compact ? 16 : 20, double.PositiveInfinity, false, width < 600, 38)
+                compact ? 10 : 14, compact ? 16 : 20, double.PositiveInfinity, false, width < 600, 38)
         };
     }
 }

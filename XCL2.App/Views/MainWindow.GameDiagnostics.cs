@@ -28,7 +28,14 @@ public partial class MainWindow
             }
             if (observe != null) process.OutputReceived -= observe;
             if (exited != null) process.Exited -= exited;
-            if (closed != null) Closed -= closed;
+            if (closed != null)
+            {
+                // Process.Exited normally runs on a worker thread; Window events
+                // must be detached on the owning dispatcher even during cleanup.
+                if (Dispatcher.CheckAccess()) Closed -= closed;
+                else if (!Dispatcher.HasShutdownStarted)
+                    _ = Dispatcher.BeginInvoke(new Action(() => Closed -= closed));
+            }
         }
         observe = line =>
         {

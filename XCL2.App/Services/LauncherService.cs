@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -178,7 +179,12 @@ public partial class LauncherService
     }
 
     public static int? GetRequiredJavaMajorVersion(string minecraftDir, string versionId, bool isolateVersion = true, string? physicalModsDirectory = null)
+        => GetRequiredJavaMajorVersion(minecraftDir, versionId, isolateVersion, physicalModsDirectory, CancellationToken.None);
+
+    internal static int? GetRequiredJavaMajorVersion(string minecraftDir, string versionId, bool isolateVersion,
+        string? physicalModsDirectory, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         int? fromVersionJson = null;
         int? metadataFallback = null;
         try
@@ -211,8 +217,9 @@ public partial class LauncherService
         int? fromMods = null;
         try
         {
-            fromMods = GetMaxRequiredJavaMajorFromMods(minecraftDir, versionId, isolateVersion, physicalModsDirectory);
+            fromMods = GetMaxRequiredJavaMajorFromMods(minecraftDir, versionId, isolateVersion, physicalModsDirectory, ct);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             ErrorPresenter.LogFallback($"扫描 Mod Java 要求失败，已尝试其它来源：{versionId}", ex);
@@ -289,17 +296,31 @@ public partial class LauncherService
     /// 关闭时是 .minecraft 根目录下的 mods（这里传入的 isolateVersion 需要和实际启动时
     /// 使用的隔离设置保持一致，否则会扫到错误的 mods 目录）。
     /// </summary>
-    private static int? GetMaxRequiredJavaMajorFromMods(string minecraftDir, string versionId, bool isolateVersion, string? physicalModsDirectory = null)
+    private static int? GetMaxRequiredJavaMajorFromMods(string minecraftDir, string versionId, bool isolateVersion, string? physicalModsDirectory, CancellationToken ct)
     {
         var gameDir = isolateVersion ? ResourceDownloadPath.ResolveChild(Path.Combine(minecraftDir, "versions"), versionId) : minecraftDir;
         var modsDir = physicalModsDirectory ?? Path.Combine(gameDir, "mods");
         if (!Directory.Exists(modsDir)) return null;
 
         int? max = null;
-        foreach (var jarPath in Directory.GetFiles(modsDir, "*.jar", SearchOption.TopDirectoryOnly))
+        foreach (var jar in new DirectoryInfo(modsDir).EnumerateFiles("*.jar", SearchOption.TopDirectoryOnly))
         {
+            ct.ThrowIfCancellationRequested();
+            var jarPath = jar.FullName;
             int? require;
-            try { require = ReadFabricModJavaRequirement(jarPath); }
+            try
+            {
+                // 枚举已经获得文件元数据。启动摘要与实际启动可复用同一份解析结果，包括无声明的模组。
+                var stamp = (jar.Length, jar.LastWriteTimeUtc, jar.CreationTimeUtc);
+                if (ModJavaCache.TryGetValue(jarPath, out var cached) && cached.Stamp == stamp)
+                    require = cached.Major;
+                else
+                {
+                    require = ReadFabricModJavaRequirement(jarPath);
+                    if (ModJavaCache.Count >= 8192) ModJavaCache.Clear();
+                    ModJavaCache[jarPath] = new ModRequirement(stamp, require);
+                }
+            }
             catch (Exception ex)
             {
                 ErrorPresenter.LogFallback($"读取单个 Mod 的 Java 要求失败，已跳过：{jarPath}", ex);
@@ -321,6 +342,9 @@ public partial class LauncherService
 
         return VersionInfoResolver.ExtractAnyVersion(versionId);
     }
+
+    private sealed record ModRequirement((long Size, DateTime Modified, DateTime Created) Stamp, int? Major);
+    private static readonly ConcurrentDictionary<string, ModRequirement> ModJavaCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>从单个 mod jar 里读取 fabric.mod.json 的 depends.java (或 requires.java) 字段，
     /// 解析出其中声明的最低 Java 主版本号。字段值形如 ">=25"、"&gt;=17"、"25" 等，
@@ -435,6 +459,9 @@ public partial class LauncherService
         opts.LaunchCancellationToken.ThrowIfCancellationRequested();
         args = ApplyPluginLaunchPlan(opts, args);
         opts.SoftwareRenderer?.Apply(args);
+        // Plug-ins can change the finalized JVM arguments. Enforce the actual Java
+        // heap limits again after all argument transformations and before process creation.
+        MemoryLaunchPreviewPolicy.ValidateJavaHeap(args, JavaService.TryGetJavaBitness(opts.JavaPath));
         // Interceptors may change ordinary autojoin arguments. A migration test must remain
         // pinned to its fresh test world, even after those callbacks have run.
         if (!string.IsNullOrWhiteSpace(opts.QuickPlayLogPath))
@@ -704,8 +731,21 @@ public partial class LauncherService
         var exact = Path.Combine(dir, $"{preferredBaseName}.{extension}");
         if (File.Exists(exact)) return exact;
         if (!Directory.Exists(dir)) return null;
-        var matches = Directory.GetFiles(dir, $"*.{extension}");
+        var matches = Directory.EnumerateFiles(dir, $"*.{extension}").Take(2).ToArray();
         return matches.Length == 1 ? matches[0] : null;
+    }
+
+    internal static string? ResolveClientJar(VersionInheritanceResolver.Layer client)
+    {
+        // Folder names may be changed without rewriting the original JSON id. Prefer
+        // exact names for both identities before considering the sole-JAR fallback.
+        foreach (var name in new[] { client.VersionId, client.Detail.Id }.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            VersionInheritanceResolver.ValidateId(name!);
+            var exact = ResourceDownloadPath.ResolveChild(client.Directory, name + ".jar");
+            if (File.Exists(exact)) return exact;
+        }
+        return ResolveVersionFile(client.Directory, client.VersionId, "jar");
     }
 
     private static string BuildDisplayVersion(string versionId, VersionDetail detail, VersionDetail? parent)
@@ -794,15 +834,15 @@ public partial class LauncherService
                 if ((file.IsValid || file.IsUnverified || allowCurrentFiles) && !string.IsNullOrWhiteSpace(file.Path)) classpath.Add(file.Path);
                 if (file.IsUnverified) { if (!preview) LauncherLogService.AppendLine("[库检查提示] " + lib.Name + ": " + file.Problem); }
                 else if (!file.IsValid) missingLibraries.Add($"{lib.Name}: {file.Problem}（路径: {file.Path}；已检查 {file.Candidates.Count} 个候选）");
-                var relative = !string.IsNullOrWhiteSpace(lib.Downloads?.Artifact?.Path) ? lib.Downloads.Artifact.Path : lib.GetMavenPath();
-                if (!string.IsNullOrWhiteSpace(relative))
-                {
-                    var canonical = Path.Combine(librariesDir, Path.Combine(ArchiveImportSafety.ValidateRelative(relative)));
-                    libraryReplacements[canonical] = file.Path;
-                    libraryReplacements[librariesDir + "/" + relative.Replace('\\', '/')] = file.Path;
-                    libraryReplacements[librariesDir + "\\" + relative.Replace('/', '\\')] = file.Path;
-                    libraryReplacements[canonical.Replace('\\', '/')] = file.Path;
-                }
+                if (!string.IsNullOrWhiteSpace(file.Path))
+                    foreach (var relative in VersionDependencyPaths.LibraryRelativePaths(lib))
+                    {
+                        var canonical = Path.Combine(librariesDir, Path.Combine(ArchiveImportSafety.ValidateRelative(relative)));
+                        libraryReplacements[canonical] = file.Path;
+                        libraryReplacements[librariesDir + "/" + relative.Replace('\\', '/')] = file.Path;
+                        libraryReplacements[librariesDir + "\\" + relative.Replace('/', '\\')] = file.Path;
+                        libraryReplacements[canonical.Replace('\\', '/')] = file.Path;
+                    }
             }
         }
         AddLibs(detail);
@@ -813,7 +853,7 @@ public partial class LauncherService
         var clientLayer = inheritance.ClientLayer;
         var clientJarDir = clientLayer.Directory;
         var clientJarBaseName = string.IsNullOrEmpty(clientLayer.Detail.Id) ? clientLayer.VersionId : clientLayer.Detail.Id;
-        var clientJar = ResolveVersionFile(clientJarDir, clientJarBaseName, "jar");
+        var clientJar = ResolveClientJar(clientLayer);
         var nativesDir = dependencyPaths.ResolveNatives(strict: false);
         ArchiveImportSafety.CheckLinks(nativesDir);
         var assetsId = detail.AssetIndex?.Id ?? detail.Assets ?? "legacy";
@@ -947,14 +987,25 @@ public partial class LauncherService
             ["resolution_height"] = opts.WindowHeight.ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["user_type"] = opts.Account.Type == AccountType.Microsoft ? "msa" : "legacy",
         };
-        var resolvedJvmArgsFromJson = jvmArgsFromJson
+        // Classpath options are pairs. Removing only the switch leaves an imported
+        // literal path in the JVM argument list, where Java mistakes it for mainClass.
+        var jsonJvmOptions = new List<string>();
+        for (var index = 0; index < jvmArgsFromJson.Count; index++)
+        {
+            var option = jvmArgsFromJson[index];
+            if (option is "-cp" or "-classpath" or "--class-path")
+            { if (index + 1 < jvmArgsFromJson.Count) index++; continue; }
+            if (option.StartsWith("--class-path=", StringComparison.Ordinal)) continue;
+            jsonJvmOptions.Add(option);
+        }
+        var orderedReplacements = libraryReplacements.OrderByDescending(pair => pair.Key.Length).ToArray();
+        var resolvedJvmArgsFromJson = jsonJvmOptions
             .Select(a => SubstituteVariables(a, variables))
-            .Select(a => libraryReplacements.OrderByDescending(pair => pair.Key.Length)
+            .Select(a => orderedReplacements
                 .Aggregate(a, (argument, pair) => argument.Replace(pair.Key, pair.Value, StringComparison.OrdinalIgnoreCase)))
             .Where(a => !string.IsNullOrWhiteSpace(a))
             // -cp/-classpath 和内存参数我们自己在下面手写指定，避免跟 json 里的重复/冲突。
-            .Where(a => a != "-cp" && a != "-classpath" &&
-                        !a.StartsWith("-Xms", StringComparison.OrdinalIgnoreCase) &&
+            .Where(a => !a.StartsWith("-Xms", StringComparison.OrdinalIgnoreCase) &&
                         !a.StartsWith("-Xmx", StringComparison.OrdinalIgnoreCase))
             .ToList();
         for (var i = resolvedJvmArgsFromJson.Count - 1; i >= 0; i--)

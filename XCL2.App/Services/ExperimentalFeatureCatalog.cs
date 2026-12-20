@@ -29,7 +29,7 @@ public static class ExperimentalFeatureCatalog
         new("rendering", "渲染能力检测", "显示 WPF 渲染级别、屏幕缩放与架构。", "287d8e36e6b46637ca3db2cde5df90d96fce4c4206679b0385dfbcba5b5c9349"),
         new("exception-chain", "嵌套异常分析", "演示内层异常的独立识别与完整详情。", "a760eb7158b34946847b5dc0a8f858f88be8ef092623d68f7b7bb322fd0c290d"),
         new("clipboard", "剪贴板往返检查", "复制专用测试文本，读回后检查结果。", "9b4d846e878f7ab47de016b1f8a418f3f3c451e90f37e21d80dc76e1cfe392fa"),
-        new("animation", "动画实验台", "预览十五种启动器特效，F1 随时恢复。", "4a0c5aea9d310adc21458c5efd9c646ffadec7f6d26aa7a84d38641ca79beca4"),
+        new("animation", "动画实验台", "预览十四种启动器特效，F1 随时恢复。", "4a0c5aea9d310adc21458c5efd9c646ffadec7f6d26aa7a84d38641ca79beca4"),
         new("architecture", "联机本体架构检查", "读取所选陶瓦本体的 PE 架构并检查系统兼容性。", "749f57e912f09a3c4e1d8f42bec542f6b047afe4a6d0fca6aa672a1aab09dc09"),
     };
 }

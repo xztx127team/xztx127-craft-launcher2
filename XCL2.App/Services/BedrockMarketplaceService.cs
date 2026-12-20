@@ -25,7 +25,7 @@ public sealed class BedrockMarketplaceService : IDisposable
     public BedrockMarketplaceService(CurseForgeKeyService? keyService = null)
     {
         _keys = keyService ?? new CurseForgeKeyService();
-        _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(25) };
+        _http = LauncherHttpClientFactory.Create(TimeSpan.FromSeconds(25), allowAutoRedirect: false);
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("XCL2-Launcher/1.0 (+https://github.com/xztx127-craft/xcl2)");
     }
 

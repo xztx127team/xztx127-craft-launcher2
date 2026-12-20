@@ -5,8 +5,7 @@ namespace XCL2.App.Views;
 
 public partial class HiddenInstancesDialog : OverlayDialogControl
 {
-    /// <summary>勾选框绑定项：只是 (Id, 是否勾选) 的简单包装，不需要完整的 INotifyPropertyChanged，
-    /// CheckBox 双向绑定靠 ItemsControl 生成的实例本身持有状态即可，弹窗关闭时统一读一遍。</summary>
+    // 保留数据项上的勾选状态，使滚出视口的行可以回收。
     public class HiddenItem
     {
         public string Id { get; set; } = "";

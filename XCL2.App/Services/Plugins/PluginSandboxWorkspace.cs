@@ -34,7 +34,7 @@ internal sealed class PluginSandboxWorkspace : IDisposable
     }
 
     internal static PluginSandboxWorkspace Prepare(string sandboxRoot, string pluginIdentity,
-        string packageDirectory, string? hostDirectory = null, bool deviceMode = false)
+        string packageDirectory, string? hostDirectory = null, bool deviceMode = false, string? looseEntry = null)
     {
         if (!PluginSandboxNative.IsSupported)
             throw new PlatformNotSupportedException("Windows AppContainer 沙盒不可用；插件不会直接运行。");
@@ -62,7 +62,7 @@ internal sealed class PluginSandboxWorkspace : IDisposable
         try
         {
             Directory.CreateDirectory(run); RequireNoLinks(run);
-            CopyPayload(packageDirectory, workspace.PayloadDirectory);
+            CopyPayload(packageDirectory, workspace.PayloadDirectory, looseEntry);
             if (hostDirectory != null) CopyHostBundle(hostDirectory, workspace.HostDirectory!);
             foreach (var directory in new[] { state, workspace.DataDirectory, workspace.ConfigDirectory, workspace.TempDirectory })
             {
@@ -177,11 +177,13 @@ internal sealed class PluginSandboxWorkspace : IDisposable
         return parts.Length == 2 && CultureFolder.IsMatch(parts[0]) && name.EndsWith(".resources.dll", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void CopyPayload(string source, string destination)
+    private static void CopyPayload(string source, string destination, string? looseEntry)
     {
         long bytes = 0; var count = 0;
         Directory.CreateDirectory(destination);
-        foreach (var file in EnumerateSafeFiles(source))
+        IEnumerable<string> files = looseEntry == null ? EnumerateSafeFiles(source)
+            : PluginAuthorizationPolicy.GetLoosePayloadFiles(looseEntry);
+        foreach (var file in files)
         {
             bytes = checked(bytes + new FileInfo(file).Length);
             if (bytes > MaximumCopiedBytes || ++count > MaximumCopiedFiles)

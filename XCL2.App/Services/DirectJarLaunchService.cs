@@ -104,6 +104,7 @@ public static class DirectJarLaunchService
                     throw new InvalidDataException("JVM 参数缺少值：" + argument);
             }
         }
+        MemoryLaunchPreviewPolicy.ValidateJavaHeap(jvm, JavaService.TryGetJavaBitness(java));
         jvm.Add("-jar"); jvm.Add(jar); jvm.AddRange(ParseArguments(request.JarArguments, "JAR 程序参数"));
         return new(java, jar, directory, jvm);
     }

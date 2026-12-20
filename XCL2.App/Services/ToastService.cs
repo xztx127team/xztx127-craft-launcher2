@@ -359,6 +359,12 @@ public static class ToastService
                 return;
             }
 
+            if (NativeApprovalService.IsLauncherForeground)
+            {
+                ReminderCenterService.Publish("foreground-notification-" + Guid.NewGuid().ToString("N"),
+                    title, message, showToast: true);
+                return;
+            }
             ShowNativeSystemNotification(message, title);
         }
         catch

@@ -10,6 +10,14 @@ public sealed class PluginPreviewService
     private static readonly object Gate = new();
     private static readonly Dictionary<string, (PluginContext Context, PreviewCard Card)> Cards = new();
     private static readonly Dictionary<string, (PluginContext Context, PreviewAppearance Appearance)> Appearances = new();
+    internal static event Action? Changed;
+
+    private static void NotifyChanged()
+    {
+        foreach (Action handler in Changed?.GetInvocationList() ?? Array.Empty<Delegate>())
+            try { handler(); }
+            catch (Exception ex) { ErrorPresenter.LogFallback("更新预览插件界面失败", ex); }
+    }
     internal PluginPreviewService(PluginContext context) { _context = context; }
     public IDisposable RegisterCard(string id, string title, string description, string destination = "worlds", string accent = "#1BD96A")
     {
@@ -24,14 +32,26 @@ public sealed class PluginPreviewService
             if (Cards.ContainsKey(key)) throw new InvalidOperationException("卡片 ID 已注册；请用 UpdateCard 更新。");
             Cards.Add(key, (_context, card));
         }
-        return _context.Track(new PluginRegistration(() => { lock (Gate) Cards.Remove(key); }));
+        NotifyChanged();
+        return _context.Track(new PluginRegistration(() =>
+        {
+            bool removed;
+            lock (Gate) removed = Cards.Remove(key);
+            if (removed) NotifyChanged();
+        }));
     }
     public void UpdateCard(string id, string title, string description, string accent = "#1BD96A")
     {
         if (_context.Remote is { } remote) { remote.Request<bool>("preview.updateCard", new { id, title, description, accent }); return; }
         Demand(); Validate(id, title, description, accent); var key = _context.PluginId + ":" + id;
         lock (Gate)
-        { if (!Cards.TryGetValue(key, out var value)) throw new KeyNotFoundException(id); Cards[key] = (_context, value.Card with { Title = title, Description = description, Accent = accent }); }
+        {
+            if (!Cards.TryGetValue(key, out var value)) throw new KeyNotFoundException(id);
+            var next = value.Card with { Title = title, Description = description, Accent = accent };
+            if (next == value.Card) return;
+            Cards[key] = (_context, next);
+        }
+        NotifyChanged();
     }
     public IDisposable SetAppearance(string title, string accent = "#1BD96A", bool compact = false)
     {
@@ -39,7 +59,15 @@ public sealed class PluginPreviewService
         Demand(); Validate("appearance", title, "", accent); var key = _context.PluginId;
         var appearance = new PreviewAppearance(title, accent, compact);
         lock (Gate) Appearances[key] = (_context, appearance);
-        return _context.Track(new PluginRegistration(() => { lock (Gate) if (Appearances.TryGetValue(key, out var current) && ReferenceEquals(current.Appearance, appearance)) Appearances.Remove(key); }));
+        NotifyChanged();
+        return _context.Track(new PluginRegistration(() =>
+        {
+            bool removed = false;
+            lock (Gate)
+                if (Appearances.TryGetValue(key, out var current) && ReferenceEquals(current.Appearance, appearance))
+                    removed = Appearances.Remove(key);
+            if (removed) NotifyChanged();
+        }));
     }
     private void Demand()
     { _context.Permissions.Demand(PluginPermissionNames.UiPreview); if (ConfigService.Active?.Config.EnablePreviewPluginApi != true) throw new InvalidOperationException("请先由用户在 API 设置中开启界面预览扩展。"); }

@@ -20,13 +20,17 @@ public static class InputExperienceService
 {
     public static readonly DependencyProperty RoleProperty = DependencyProperty.RegisterAttached("Role", typeof(ExperienceInputRole), typeof(InputExperienceService), new PropertyMetadata(ExperienceInputRole.Auto));
     public static readonly DependencyProperty IsAuxiliaryProperty = DependencyProperty.RegisterAttached("IsAuxiliary", typeof(bool), typeof(InputExperienceService), new PropertyMetadata(false));
+    private static readonly DependencyPropertyKey HasRevealButtonPropertyKey = DependencyProperty.RegisterAttachedReadOnly(
+        "HasRevealButton", typeof(bool), typeof(InputExperienceService), new PropertyMetadata(false));
+    public static readonly DependencyProperty HasRevealButtonProperty = HasRevealButtonPropertyKey.DependencyProperty;
+    public static bool GetHasRevealButton(DependencyObject value) => (bool)value.GetValue(HasRevealButtonProperty);
     public static void SetRole(DependencyObject value, ExperienceInputRole role) => value.SetValue(RoleProperty, role);
     public static ExperienceInputRole GetRole(DependencyObject value) => (ExperienceInputRole)value.GetValue(RoleProperty);
     public static void SetIsAuxiliary(DependencyObject value, bool auxiliary) => value.SetValue(IsAuxiliaryProperty, auxiliary);
     public static bool GetIsAuxiliary(DependencyObject value) => (bool)value.GetValue(IsAuxiliaryProperty);
     private sealed class State
     {
-        public string FocusText = "";
+        public string? FocusText;
         public object? OriginalTooltip;
         public string OriginalHelp = "";
         public bool UnloadedHookInstalled;
@@ -43,6 +47,7 @@ public static class InputExperienceService
         _initialized = true;
         EventManager.RegisterClassHandler(typeof(TextBox), FrameworkElement.LoadedEvent, new RoutedEventHandler(TextLoaded), true);
         EventManager.RegisterClassHandler(typeof(TextBox), UIElement.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(TextFocused), true);
+        EventManager.RegisterClassHandler(typeof(TextBox), UIElement.LostKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(TextBlurred), true);
         EventManager.RegisterClassHandler(typeof(TextBox), UIElement.PreviewKeyDownEvent, new KeyEventHandler(TextKey), true);
         EventManager.RegisterClassHandler(typeof(TextBox), TextBox.TextChangedEvent, new TextChangedEventHandler(TextChanged), true);
         EventManager.RegisterClassHandler(typeof(TextBox), UIElement.PreviewDragOverEvent, new DragEventHandler(PathDrag), true);
@@ -86,16 +91,15 @@ public static class InputExperienceService
     private static bool IsSensitive(TextBox box) => ResolveRole(box) is ExperienceInputRole.Sensitive or ExperienceInputRole.Command;
     private static void TextLoaded(object sender, RoutedEventArgs e)
     {
-        if (sender is not TextBox box || !ReferenceEquals(e.OriginalSource, box)) return;
-        var state = States.GetValue(box, _ => new State());
-        state.FocusText = box.Text;
-        if (!box.IsReadOnly && !IsSensitive(box))
+        if (sender is not TextBox box || !ReferenceEquals(e.OriginalSource, box) || box.IsReadOnly) return;
+        var role = ResolveRole(box);
+        if (role is not (ExperienceInputRole.Sensitive or ExperienceInputRole.Command))
         {
             DataObject.RemovePastingHandler(box, Pasting);
             DataObject.AddPastingHandler(box, Pasting);
         }
-        if (!box.IsReadOnly && ResolveRole(box) == ExperienceInputRole.Path) box.AllowDrop = true;
-        if (ResolveRole(box) == ExperienceInputRole.FileName && !box.IsReadOnly)
+        if (role == ExperienceInputRole.Path) box.AllowDrop = true;
+        if (role == ExperienceInputRole.FileName)
         {
             var context = box.ContextMenu ?? new ContextMenu();
             if (!context.Items.OfType<MenuItem>().Any(item => Equals(item.Tag, "ExperienceLocateInvalid")))
@@ -116,7 +120,15 @@ public static class InputExperienceService
 
     private static void TextFocused(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (sender is TextBox box && ReferenceEquals(e.NewFocus, box)) States.GetValue(box, _ => new State()).FocusText = box.Text;
+        if (sender is TextBox box && ReferenceEquals(e.NewFocus, box) && !box.IsReadOnly &&
+            Config?.Ux50InputEscapeRevert == true && !IsSensitive(box))
+            States.GetValue(box, _ => new State()).FocusText = box.Text;
+    }
+
+    private static void TextBlurred(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is TextBox box && ReferenceEquals(e.OldFocus, box) && States.TryGetValue(box, out var state))
+            state.FocusText = null;
     }
 
     private static void TextKey(object sender, KeyEventArgs e)
@@ -133,9 +145,8 @@ public static class InputExperienceService
             if (ancestor is ComboBox { IsDropDownOpen: true }) return false;
         // Search keeps its layered Esc semantics; it is navigation, not a settings edit.
         if (box.Name.Contains("Search", StringComparison.OrdinalIgnoreCase)) return false;
-        var state = States.GetValue(box, _ => new State());
-        if (box.Text == state.FocusText) return false;
-        box.Text = state.FocusText;
+        if (!States.TryGetValue(box, out var state) || state.FocusText is not { } original || box.Text == original) return false;
+        box.SetCurrentValue(TextBox.TextProperty, original);
         box.CaretIndex = box.Text.Length;
         e.Handled = true;
         return true;
@@ -237,17 +248,17 @@ public static class InputExperienceService
         if (Config?.Ux50InputHoldRevealSecret != true)
         {
             state.Secret?.Dispose();
-            if (state.Secret != null) AdornerLayer.GetAdornerLayer(password)?.Remove(state.Secret);
             state.Secret = null;
             return;
         }
         if (state.Secret != null || AdornerLayer.GetAdornerLayer(password) is not { } layer) return;
         state.Secret = new SecretRevealAdorner(password);
         layer.Add(state.Secret);
+        password.SetValue(HasRevealButtonPropertyKey, true);
         if (!state.UnloadedHookInstalled)
         {
             state.UnloadedHookInstalled = true;
-            password.Unloaded += (_, _) => { state.Secret?.Dispose(); if (state.Secret != null) AdornerLayer.GetAdornerLayer(password)?.Remove(state.Secret); state.Secret = null; };
+            password.Unloaded += (_, _) => { state.Secret?.Dispose(); state.Secret = null; };
         }
     }
 
@@ -284,6 +295,8 @@ public static class InputExperienceService
             Hide();
             _password.LostKeyboardFocus -= PasswordLostFocus;
             if (_ownerWindow != null) WeakEventManager<Window, EventArgs>.RemoveHandler(_ownerWindow, nameof(Window.Deactivated), OwnerDeactivated);
+            _password.ClearValue(HasRevealButtonPropertyKey);
+            if (VisualTreeHelper.GetParent(this) is AdornerLayer layer) layer.Remove(this);
         }
         protected override HitTestResult? HitTestCore(PointHitTestParameters hitTestParameters) => null;
         public void Hide() { _popup.IsOpen = false; _value.Text = ""; if (_button.IsMouseCaptured) _button.ReleaseMouseCapture(); }

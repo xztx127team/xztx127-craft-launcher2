@@ -136,15 +136,18 @@ internal static class ForcedTopmostService
             if (IsIconic(above) || GetAncestor(above, 3) == hwnd) continue;
             if (lowerPriorityWindows.Contains(above)) return true;
             if (managed.Contains(above)) continue;
-            // Leave transient menus, taskbars, tooltips and non-activating overlays usable.
-            if ((GetWindowLong(above, -20) & (0x00000080 | 0x08000000)) != 0) continue;
+            // Ignore transient interaction surfaces, while allowing ordinary tool windows to compete.
+            var className = new System.Text.StringBuilder(256);
+            GetClassName(above, className, className.Capacity);
+            if (KnownWindowCatalog.IsShellWindowClass(className.ToString())) continue;
             GetWindowThreadProcessId(above, out var process);
-            if (process == (uint)Environment.ProcessId) continue;
+            if (process == (uint)Environment.ProcessId && (GetWindowLong(above, -20) & 0x08000000) != 0) continue;
             return true;
         }
         return false;
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder text, int size);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);

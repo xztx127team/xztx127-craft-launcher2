@@ -40,7 +40,8 @@ public partial class ModManagerPage
         _applyingModSelection = true;
         try { ModsListBox.ItemsSource = visible; }
         finally { _applyingModSelection = false; }
-        var hidden = _selectedModPaths.Count(path => !visible.Any(item => string.Equals(item.Info.FilePath, path, StringComparison.OrdinalIgnoreCase)));
+        var visiblePaths = visible.Select(item => item.Info.FilePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var hidden = _selectedModPaths.Count(path => !visiblePaths.Contains(path));
         ModSelectionSummary.Text = _selectedModPaths.Count == 0 ? "" : XCL2.App.Services.Loc.F("Str_Legacy_76643f96ebc1de15", "已选 {0} 个{1}", (_selectedModPaths.Count), ((_owner.ConfigService.Config.Ux50ShowHiddenModSelections && hidden > 0 ? $"（筛选隐藏 {hidden} 个）" : "")));
         ModSelectionSummary.Visibility = _selectedModPaths.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateModPresentation(visible.Length);

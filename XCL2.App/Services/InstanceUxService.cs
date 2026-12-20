@@ -79,8 +79,10 @@ public static class InstanceUxService
     }
 
     public static string? GetIconPath(AppConfig cfg, string folder, string id)
+        => GetIconPath(Get(cfg, folder, id)?.IconFileName);
+
+    internal static string? GetIconPath(string? file)
     {
-        var file = Get(cfg, folder, id)?.IconFileName;
         if (string.IsNullOrWhiteSpace(file) || file.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || file != Path.GetFileName(file) || file.Contains('\\') || file.Contains('/') ||
             !file.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return null;
         var path = Path.Combine(App.DataDir, "instance_icons", file);

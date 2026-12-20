@@ -6,9 +6,9 @@ namespace XCL2.App.Services;
 
 internal static partial class DownloadedLanguagePacks
 {
-    internal const string MirrorUrl = "http://lang.xcl2.xztx127.dpdns.org/xcllang.zip";
+    internal const string MirrorUrl = "https://lang.xcl2.xztx127.dpdns.org/xcllang.zip";
 
-    // Only used after an explicit selection. The scheduled check still uses the official manifest.
+    // Fallback for failed installs and repairs. Preserve any working local selection.
     internal static Task InstallFromMirrorAsync(IReadOnlyList<string> codes, CancellationToken cancellation,
         IProgress<(string Code, bool Ready)>? progress = null) => Task.Run(async () =>
     {
@@ -26,9 +26,10 @@ internal static partial class DownloadedLanguagePacks
             FileOptions.Asynchronous | FileOptions.DeleteOnClose);
         await DownloadMirrorBundleAsync(file, cancellation).ConfigureAwait(false);
         await file.FlushAsync(cancellation).ConfigureAwait(false);
+        file.Position = 0;
         try
         {
-            using var zip = AiBoundedArchive.Open(file, 256, cancellation);
+            using var zip = AiBoundedArchive.Open(file, 4096, cancellation);
             await ImportBundleAsync(zip, missing, cancellation, progress, keepInstalled: true).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is JsonException or EndOfStreamException)
@@ -37,11 +38,10 @@ internal static partial class DownloadedLanguagePacks
         }
     }, cancellation);
 
-    private static bool HasUsablePack(string code)
+    internal static bool HasUsablePack(string code)
     {
         try { _ = ReadLocal(code); return true; }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException
-            or InvalidDataException or EndOfStreamException or JsonException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return false; }
     }
 
     private static async Task DownloadMirrorBundleAsync(FileStream file, CancellationToken cancellation)

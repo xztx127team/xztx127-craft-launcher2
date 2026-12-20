@@ -1,15 +1,19 @@
 using System.IO;
+using XCL2.App.Models;
 
 namespace XCL2.App.Services.Worlds;
 
 internal static class WorldCatalog
 {
     internal static string[] GameRoots()
+        => ConfigService.Active?.Config is { } config ? GameRoots(config) : Array.Empty<string>();
+
+    internal static string[] GameRoots(AppConfig config, CancellationToken cancellationToken = default)
     {
         var roots = new List<string>();
-        var config = ConfigService.Active?.Config;
-        foreach (var folder in config?.Folders.Select(f => f.Path).ToArray() ?? Array.Empty<string>())
+        foreach (var folder in config.Folders.Select(f => f.Path).ToArray())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             roots.Add(folder);
             var versions = Path.Combine(folder, "versions");
             try
@@ -19,7 +23,8 @@ internal static class WorldCatalog
                     WorldArchiveService.RejectLinks(versions);
                     foreach (var versionDir in Directory.EnumerateDirectories(versions).Take(2000))
                     {
-                        try { roots.Add(InstanceDirectoryPaths.CategoryParent(config!, folder, Path.GetFileName(versionDir), "saves")); }
+                        cancellationToken.ThrowIfCancellationRequested();
+                        try { roots.Add(InstanceDirectoryPaths.CategoryParent(config, folder, Path.GetFileName(versionDir), "saves")); }
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
                     }
                 }

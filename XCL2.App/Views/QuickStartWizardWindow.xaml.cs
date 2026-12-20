@@ -104,6 +104,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
     {
         _owner = owner;
         InitializeComponent();
+        JvmHelp.Attach(CustomJvmArgsBox);
 
         var cfg = _owner.ConfigService.Config;
         var existingDefault = cfg.Folders.FirstOrDefault(f => f.Path == cfg.SelectedFolderPath)
@@ -165,7 +166,7 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
                 {
                     token.ThrowIfCancellationRequested();
                     if (!Directory.Exists(folder.Path)) continue;
-                    var hasVersions = _folderService.ScanVersions(folder.Path, token).Any(version => version.IsInstalled);
+                    var hasVersions = _folderService.EnumerateVersions(folder.Path, token).Any(version => version.IsInstalled);
                     result.Add((folder, hasVersions));
                 }
                 return result;
@@ -994,13 +995,13 @@ public partial class QuickStartWizardWindow : OverlayDialogControl
             PageTransitionBehavior.Replay(GetStepPanel(_step), depth: 2, direction: _step < previousStep ? -1 : 1);
         }
 
-        var accent = (System.Windows.Media.Brush)FindResource("AccentBrush");
-        var gray = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xDD, 0xDD, 0xDD));
-        StepDot1.Background = _step >= 1 ? accent : gray;
-        StepDot2.Background = _step >= 2 ? accent : gray;
-        StepDot3.Background = _step >= 3 ? accent : gray;
-        StepDot4.Background = _step >= 4 ? accent : gray;
-        StepDot5.Background = _step >= 5 ? accent : gray;
+        for (int index = 0; index < StepTrack.Children.Count; index++)
+        {
+            var indicator = (Border)StepTrack.Children[index];
+            indicator.SetResourceReference(Border.BackgroundProperty, index < _step ? "AccentBrush" : "DividerBrush");
+            if (_step != previousStep && index + 1 == _step) UiAnimationHelper.PlayStepAccent(indicator);
+            else UiAnimationHelper.StopDetailAccent(indicator);
+        }
 
         BackBtn.IsEnabled = _step > 0;
         NextBtn.Visibility = _step < TotalSteps ? Visibility.Visible : Visibility.Collapsed;

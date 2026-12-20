@@ -16,14 +16,23 @@ public class GameFolder
 /// <summary>
 /// .minecraft/versions/<VersionId> 下的一个可运行版本。
 /// </summary>
-public class GameVersion
+public class GameVersion : System.ComponentModel.INotifyPropertyChanged
 {
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    internal void NotifyPresentationChanged() =>
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(string.Empty));
+
     public string Id { get; set; } = "";
     public string McVersion { get; set; } = "";
     public string? ModLoader { get; set; } // Fabric / Forge / NeoForge / Quilt / null
     public string? ModLoaderVersion { get; set; }
     public string FolderPath { get; set; } = "";
     public bool IsInstalled { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string HealthIssue { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore] public bool HealthUnknown { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string HealthSummary => IsInstalled ? "" : HealthUnknown
+        ? "⚠ 状态待检查：" + HealthIssue
+        : "⚠ 此实例已损坏或安装未完成：" + HealthIssue + "；请补全文件或重新安装。";
 
     // 仅实例页的个人显示状态；扫描其它页面时保持默认，不影响启动逻辑。
     [System.Text.Json.Serialization.JsonIgnore] public bool IsFavorite { get; set; }
@@ -34,7 +43,7 @@ public class GameVersion
     [System.Text.Json.Serialization.JsonIgnore] public bool SharesGameDirectory { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public string DisplayTitle => (IsFavorite ? "★ " : "") + Id;
     [System.Text.Json.Serialization.JsonIgnore] public string Details => ModLoader is null ? McVersion : $"{McVersion} · {ModLoader} {ModLoaderVersion}";
-    [System.Text.Json.Serialization.JsonIgnore] public string FullDisplayToolTip => string.Join("\n", new[] { Id, Details, MetadataSummary, PersonalNotes.Length > 500 ? PersonalNotes[..500] + "…" : PersonalNotes }.Where(s => !string.IsNullOrWhiteSpace(s)));
+    [System.Text.Json.Serialization.JsonIgnore] public string FullDisplayToolTip => string.Join("\n", new[] { Id, Details, HealthSummary, MetadataSummary, PersonalNotes.Length > 500 ? PersonalNotes[..500] + "…" : PersonalNotes }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
     public string SubTitle => ModLoader is null
         ? $"{Id}（{McVersion}）"

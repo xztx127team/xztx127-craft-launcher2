@@ -11,7 +11,6 @@ namespace XCL2.App.Services;
 /// <summary>Owns local, data-only packs for the optional offline languages.</summary>
 internal static partial class DownloadedLanguagePacks
 {
-    private const string Repository = "https://raw.githubusercontent.com/adorable189/xcl2lang/main/";
     private const int MaxArchive = 2 * 1024 * 1024;
     private const int MaxContent = 8 * 1024 * 1024;
     private const int MaxManifest = 128 * 1024;
@@ -62,28 +61,45 @@ internal static partial class DownloadedLanguagePacks
     {
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 4 });
         var root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schema", out var schema)
-            || schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version) || version != 1
-            || !root.TryGetProperty("code", out var culture) || culture.ValueKind != JsonValueKind.String || culture.GetString() != code
-            || !root.TryGetProperty("strings", out var strings))
-            throw new InvalidDataException("Unsupported language pack.");
+        if (root.ValueKind != JsonValueKind.Object) throw new InvalidDataException("语言包必须是 JSON 对象。");
+        JsonElement strings;
+        if (root.TryGetProperty("schema", out var schema))
+        {
+            if (schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version) || version != 1 ||
+                !root.TryGetProperty("code", out var culture) || culture.ValueKind != JsonValueKind.String || culture.GetString() != code ||
+                !root.TryGetProperty("strings", out strings) || root.EnumerateObject().Select(property => property.Name).Distinct(StringComparer.Ordinal).Count() != root.EnumerateObject().Count())
+                throw new InvalidDataException("语言包格式或语言标识不匹配。");
+        }
+        else strings = root; // Plain data-only catalogues use their discovered locale filename.
         var entries = LocalizationJsonCatalog.ReadEntries(strings);
-        if (entries.Count == 0 || entries.Any(x => x.Key.Length > 256 || x.Value.Length > 65536))
-            throw new InvalidDataException("Invalid language entries.");
+        if (entries.Count is 0 or > 100000 || entries.Any(x => x.Key.Length > 256 || x.Value.Length > 65536))
+            throw new InvalidDataException("语言条目为空或超过限制。");
         return entries;
     }
 
     // A successful local read is sufficient, including when GitHub is unreachable.
-    internal static Task EnsureInstalledAsync(string code, CancellationToken cancellation) =>
-        InstallSelectionAsync(new[] { code }, cancellation);
+    internal static async Task EnsureInstalledAsync(string code, CancellationToken cancellation)
+    {
+        try { await InstallSelectionAsync(new[] { code }, cancellation).ConfigureAwait(false); }
+        catch (Exception ex) when (CanUseMirror(ex, cancellation))
+        {
+            ErrorPresenter.LogFallback("GitHub language pack, switching to HTTPS mirror", ex);
+            await InstallFromMirrorAsync(new[] { code }, cancellation).ConfigureAwait(false);
+        }
+    }
+
+    internal static bool CanUseMirror(Exception error, CancellationToken ct) =>
+        !ct.IsCancellationRequested && error is HttpRequestException or OperationCanceledException or JsonException
+            or IOException or InvalidDataException or KeyNotFoundException or FormatException;
 
     internal static async Task InstallSelectionAsync(IEnumerable<string> codes, CancellationToken cancellation,
         IProgress<(string Code, bool Ready)>? progress = null)
     {
-        byte[]? manifest = null;
-        foreach (var code in codes)
+        RepositoryIndex? repository = null;
+        foreach (var code in codes.Distinct(StringComparer.Ordinal))
         {
             cancellation.ThrowIfCancellationRequested();
+            _ = PackPath(code);
             progress?.Report((code, false));
             var gate = Gates.GetOrAdd(code, static _ => new SemaphoreSlim(1, 1));
             await gate.WaitAsync(cancellation).ConfigureAwait(false);
@@ -96,9 +112,9 @@ internal static partial class DownloadedLanguagePacks
                 catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException)
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                    timeout.CancelAfter(TimeSpan.FromSeconds(35));
-                    manifest ??= await DownloadAsync("manifest.json", MaxManifest, timeout.Token).ConfigureAwait(false);
-                    await FetchAsync(code, timeout.Token, manifest).ConfigureAwait(false);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(18));
+                    repository ??= await ReadRepositoryAsync(timeout.Token).ConfigureAwait(false);
+                    await FetchAsync(code, timeout.Token, repository).ConfigureAwait(false);
                     RecordCheck(code);
                 }
             }
@@ -111,24 +127,20 @@ internal static partial class DownloadedLanguagePacks
         IProgress<(string Code, bool Ready)> progress) => Task.Run(async () =>
     {
         using var source = OpenBundle(fileName);
-        using var zip = new ZipArchive(source, ZipArchiveMode.Read);
+        using var zip = AiBoundedArchive.Open(source, 4096, cancellation);
         await ImportBundleAsync(zip, codes, cancellation, progress, keepInstalled: false).ConfigureAwait(false);
     }, cancellation);
 
     private static async Task ImportBundleAsync(ZipArchive zip, IReadOnlyList<string> codes, CancellationToken cancellation,
         IProgress<(string Code, bool Ready)>? progress, bool keepInstalled)
     {
-        string prefix = FindIndexPrefix(zip) ?? throw new InvalidDataException("The language bundle index is missing.");
-        var manifest = await ReadZipEntryAsync(zip, prefix + "manifest.json", MaxManifest, cancellation).ConfigureAwait(false);
         foreach (var code in codes)
         {
             cancellation.ThrowIfCancellationRequested();
             _ = PackPath(code);
             progress?.Report((code, false));
-            var (hash, length) = ReadManifestEntry(manifest, code);
-            var bytes = await ReadZipEntryAsync(zip, prefix + "packs/" + code + ".json.gz", length, cancellation).ConfigureAwait(false);
-            VerifyPack(bytes, code, hash, length);
-            await CommitManualAsync(code, bytes, hash, cancellation, keepInstalled).ConfigureAwait(false);
+            var pack = await ReadBundleLanguageAsync(zip, code, cancellation).ConfigureAwait(false);
+            await CommitManualAsync(code, pack.Packed, pack.SourceHash, cancellation, keepInstalled).ConfigureAwait(false);
             progress?.Report((code, true));
         }
     }
@@ -136,7 +148,7 @@ internal static partial class DownloadedLanguagePacks
     // Called on the dispatcher after applying the selected language. Keep checking only
     // this selection, including during a long-running session. Normal updates apply on
     // next activation; only an upgraded install with a missing pack needs a live refresh.
-    internal static void SetActive(string? code, bool needsFirstLoad, Action reload, Dispatcher dispatcher)
+    internal static void SetActive(string? code, bool needsFirstLoad, Func<Task> reload, Dispatcher dispatcher)
     {
         if (code == _activeCode) return;
         if (_maintenance is { } previous)
@@ -163,30 +175,43 @@ internal static partial class DownloadedLanguagePacks
                 while (true)
                 {
                     var checkedSuccessfully = false;
-                    await gate.WaitAsync(token).ConfigureAwait(false);
                     try
                     {
-                        await FetchAsync(code, token).ConfigureAwait(false);
+                        // Mirror imports acquire the same per-locale gate. Never hold it while falling back.
+                        if (needsFirstLoad) await EnsureInstalledAsync(code, token).ConfigureAwait(false);
+                        else
+                        {
+                            try
+                            {
+                                await gate.WaitAsync(token).ConfigureAwait(false);
+                                try { await FetchAsync(code, token).ConfigureAwait(false); }
+                                finally { gate.Release(); }
+                            }
+                            catch (Exception ex) when (CanUseMirror(ex, token))
+                            {
+                                // Repair an absent/corrupt local copy. Never downgrade a working
+                                // pack to a potentially older mirror when GitHub is offline.
+                                if (HasUsablePack(code)) throw;
+                                await InstallFromMirrorAsync(new[] { code }, token).ConfigureAwait(false);
+                            }
+                        }
+                        RecordCheck(code);
                         checkedSuccessfully = true;
                     }
                     catch (Exception ex) when (!token.IsCancellationRequested)
                     { ErrorPresenter.LogFallback($"Check offline language pack ({code})", ex); }
-                    finally
-                    {
-                        if (!token.IsCancellationRequested) RecordCheck(code);
-                        gate.Release();
-                    }
                     token.ThrowIfCancellationRequested();
                     if (checkedSuccessfully && needsFirstLoad && !dispatcher.HasShutdownStarted)
                     {
-                        needsFirstLoad = await dispatcher.InvokeAsync(() =>
-                        {
-                            if (!token.IsCancellationRequested && LocalizationService.CurrentLanguageCode == code
-                                && LocalizationService.CurrentPackMissing) reload();
-                            return LocalizationService.CurrentPackMissing;
-                        }, DispatcherPriority.Background, token);
+                        var pendingReload = await dispatcher.InvokeAsync(() =>
+                            !token.IsCancellationRequested && LocalizationService.CurrentLanguageCode == code
+                                && LocalizationService.CurrentPackMissing ? reload() : Task.CompletedTask,
+                            DispatcherPriority.Background, token);
+                        await pendingReload.ConfigureAwait(false);
+                        needsFirstLoad = await dispatcher.InvokeAsync(() => LocalizationService.CurrentPackMissing,
+                            DispatcherPriority.Background, token);
                     }
-                    await Task.Delay(Interval, token).ConfigureAwait(false);
+                    await Task.Delay(checkedSuccessfully ? Interval : TimeSpan.FromMinutes(15), token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested || dispatcher.HasShutdownStarted) { }
@@ -207,34 +232,91 @@ internal static partial class DownloadedLanguagePacks
         { ErrorPresenter.LogFallback("Save language check timestamp", ex); }
     }
 
-    private static async Task FetchAsync(string code, CancellationToken cancellation, byte[]? manifest = null)
+    private sealed record RepositoryReceipt(string Blob, string LocalHash, int LocalLength, string Revision);
+
+    private static async Task FetchAsync(string code, CancellationToken cancellation, RepositoryIndex? repository = null)
     {
         var path = PackPath(code);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(TimeSpan.FromSeconds(35));
+        timeout.CancelAfter(TimeSpan.FromSeconds(18));
         var token = timeout.Token;
-        manifest ??= await DownloadAsync("manifest.json", MaxManifest, token).ConfigureAwait(false);
-        var (hash, length) = ReadManifestEntry(manifest, code);
-        if (await LocalMatchesAsync(path, hash, length, token).ConfigureAwait(false)) return;
-        var packed = await DownloadAsync("packs/" + code + ".json.gz", length, token).ConfigureAwait(false);
-        VerifyPack(packed, code, hash, length);
+        repository ??= await ReadRepositoryAsync(token).ConfigureAwait(false);
+        if (!repository.Packs.TryGetValue(code, out var file))
+            throw new InvalidDataException($"GitHub 当前提交没有提供语言 {code}。请刷新目录或导入该语言文件。");
+        if (file.Sha256 != null && !IsPlainJson(file.Path) && await LocalMatchesAsync(path, file.Sha256, file.Size, token).ConfigureAwait(false))
+        {
+            _ = ReadLocal(code);
+            return;
+        }
+        try
+        {
+            var receiptFile = path + ".github.json";
+            if (File.Exists(receiptFile))
+            {
+                var receiptBytes = await ReadFileAsync(receiptFile, 4096, token).ConfigureAwait(false);
+                var receipt = JsonSerializer.Deserialize<RepositoryReceipt>(receiptBytes);
+                if (receipt != null && receipt.Blob == file.Blob && receipt.LocalLength is > 0 and <= MaxArchive &&
+                    receipt.LocalHash is { Length: 64 } && receipt.LocalHash.All(char.IsAsciiHexDigit) &&
+                    await LocalMatchesAsync(path, receipt.LocalHash, receipt.LocalLength, token).ConfigureAwait(false))
+                {
+                    _ = ReadLocal(code);
+                    return;
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or JsonException or InvalidDataException)
+        { ErrorPresenter.LogFallback("Read language repository receipt", error); }
+        var downloaded = await ReadLanguageFileAsync(file, repository.Revision, token).ConfigureAwait(false);
+        if (downloaded.Length != file.Size || file.Sha256 != null && !Matches(SHA256.HashData(downloaded), file.Sha256))
+            throw new InvalidDataException($"语言文件与同一提交中的清单不一致：{file.Path}");
+        byte[] packed;
+        using (var data = new MemoryStream(downloaded, writable: false))
+        {
+            if (IsPlainJson(file.Path))
+            {
+                _ = ReadPackJson(data, code);
+                using var output = new MemoryStream();
+                using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true)) gzip.Write(downloaded);
+                if (output.Length > MaxArchive) throw new InvalidDataException("压缩后的语言包超过大小限制。");
+                packed = output.ToArray();
+            }
+            else { _ = ReadPack(data, code); packed = downloaded; }
+        }
+        packed = await RemoveUnsafeTranslationsAsync(packed, code, token).ConfigureAwait(false);
         await SaveAsync(path, packed, token).ConfigureAwait(false);
+        var receiptData = JsonSerializer.SerializeToUtf8Bytes(new RepositoryReceipt(file.Blob,
+            Convert.ToHexString(SHA256.HashData(packed)), packed.Length, repository.Revision));
+        await SaveAsync(path + ".github.json", receiptData, CancellationToken.None).ConfigureAwait(false);
     }
 
-    private static (string Hash, int Length) ReadManifestEntry(byte[] manifest, string code)
+    private static Dictionary<string, (string Hash, int Length)> ReadManifest(byte[] manifest)
     {
         using var document = JsonDocument.Parse(manifest, new JsonDocumentOptions { MaxDepth = 4 });
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schema", out var schema)
             || schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version) || version != 1
-            || !root.TryGetProperty("languages", out var languages) || languages.ValueKind != JsonValueKind.Object
-            || !languages.TryGetProperty(code, out var entry) || entry.ValueKind != JsonValueKind.Object
-            || !entry.TryGetProperty("sha256", out var digest) || digest.ValueKind != JsonValueKind.String
-            || digest.GetString() is not { Length: 64 } hash || !hash.All(char.IsAsciiHexDigit)
-            || !entry.TryGetProperty("bytes", out var size) || size.ValueKind != JsonValueKind.Number
-            || !size.TryGetInt32(out var length) || length is <= 0 or > MaxArchive)
-            throw new InvalidDataException("Missing or invalid language manifest entry.");
-        return (hash, length);
+            || !root.TryGetProperty("languages", out var languages) || languages.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("语言清单格式不受支持。");
+        var result = new Dictionary<string, (string Hash, int Length)>(StringComparer.Ordinal);
+        foreach (var property in languages.EnumerateObject())
+        {
+            var entry = property.Value;
+            if (property.Name.Length is < 2 or > 64 || property.Name.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-') ||
+                entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("sha256", out var digest) ||
+                digest.ValueKind != JsonValueKind.String || digest.GetString() is not { Length: 64 } hash || !hash.All(char.IsAsciiHexDigit) ||
+                !entry.TryGetProperty("bytes", out var size) || size.ValueKind != JsonValueKind.Number || !size.TryGetInt32(out var length) || length is <= 0 or > MaxContent ||
+                !result.TryAdd(property.Name, (hash, length)))
+                throw new InvalidDataException("语言清单包含重复、无效的语言或摘要信息。");
+        }
+        return result;
+    }
+
+    private static (string Hash, int Length) ReadManifestEntry(byte[] manifest, string code)
+    {
+        var entries = ReadManifest(manifest);
+        if (!entries.TryGetValue(code, out var entry) || entry.Length > MaxArchive)
+            throw new InvalidDataException($"语言清单缺少有效条目：{code}");
+        return entry;
     }
 
     private static async Task<bool> LocalMatchesAsync(string path, string hash, int length, CancellationToken token)
@@ -250,6 +332,33 @@ internal static partial class DownloadedLanguagePacks
             throw new InvalidDataException("Language pack checksum mismatch.");
         using var data = new MemoryStream(packed, writable: false);
         _ = ReadPack(data, code);
+    }
+
+    private static async Task<byte[]> RemoveUnsafeTranslationsAsync(byte[] packed, string code, CancellationToken token)
+    {
+        using var input = new MemoryStream(packed, writable: false);
+        var entries = ReadPack(input, code);
+        var baseline = await LocalizationService.GetBuiltInSourceStringsSnapshotAsync(token).ConfigureAwait(false);
+        var rejected = new List<string>();
+        foreach (var entry in entries)
+        {
+            token.ThrowIfCancellationRequested();
+            if (baseline.TryGetValue(entry.Key, out var original) &&
+                (original.Contains('{') || original.Contains('}') || entry.Value.Contains('{') || entry.Value.Contains('}')) &&
+                !OnlineBetaUiTranslation.Validate(original, entry.Value)) rejected.Add(entry.Key);
+        }
+        if (rejected.Count == 0) return packed;
+        foreach (var key in rejected) entries.Remove(key);
+        if (entries.Count == 0) throw new InvalidDataException("语言包没有可安全使用的条目，占位符与内置界面不匹配。");
+        // Retain usable translations; the existing built-in fallback fills rejected keys.
+        // Never patch format strings by guessing argument positions or replacing braces.
+        var json = JsonSerializer.SerializeToUtf8Bytes(new { schema = 1, code, strings = entries });
+        if (json.Length > MaxContent) throw new InvalidDataException("语言包超过解压大小限制。");
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true)) gzip.Write(json);
+        if (output.Length > MaxArchive) throw new InvalidDataException("语言包超过压缩大小限制。");
+        LauncherLogService.AppendLine($"[语言包] {code} 有 {rejected.Count} 条格式占位符不匹配，已保留内置回退文本。");
+        return output.ToArray();
     }
 
     private static async Task SaveAsync(string path, byte[] packed, CancellationToken token)
@@ -272,19 +381,6 @@ internal static partial class DownloadedLanguagePacks
 
     private static bool Matches(byte[] bytes, string hash)
         => string.Equals(Convert.ToHexString(bytes), hash, StringComparison.OrdinalIgnoreCase);
-
-    private static async Task<byte[]> DownloadAsync(string relative, int limit, CancellationToken token)
-    {
-        using var response = await Http.GetAsync(Repository + relative, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException("Language download is too large.");
-        try
-        {
-            await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            return await ReadLimitedAsync(input, limit, token).ConfigureAwait(false);
-        }
-        catch (IOException ex) { throw new HttpRequestException("The language pack transfer was interrupted.", ex); }
-    }
 
     private static async Task<byte[]> ReadLimitedAsync(Stream input, int limit, CancellationToken token)
     {

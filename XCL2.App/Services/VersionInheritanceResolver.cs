@@ -12,6 +12,13 @@ internal static class VersionInheritanceResolver
 
     internal static Resolution Load(string minecraftDirectory, string versionId,
         Func<string, string, string?> resolveJson, string? architecture = null)
+        => Merge(minecraftDirectory, ReadLayers(minecraftDirectory, versionId, resolveJson, ReadDetail), resolveJson, architecture);
+
+    private static VersionDetail? ReadDetail(string path)
+        => JsonSerializer.Deserialize<VersionDetail>(File.ReadAllText(path));
+
+    internal static List<Layer> ReadLayers(string minecraftDirectory, string versionId,
+        Func<string, string, string?> resolveJson, Func<string, VersionDetail?> readDetail, Layer? leaf = null)
     {
         var layers = new List<Layer>();
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -23,33 +30,41 @@ internal static class VersionInheritanceResolver
                 throw new InvalidDataException("版本继承出现循环：" + string.Join(" → ", layers.Select(x => x.VersionId).Append(current)));
             if (layers.Count >= 64) throw new InvalidDataException("版本继承超过 64 层，请检查 inheritsFrom 配置。");
             var directory = ResourceDownloadPath.ResolveChild(Path.Combine(minecraftDirectory, "versions"), current);
-            var json = resolveJson(directory, current);
-            if (json == null)
-            {
-                if (Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.json", SearchOption.TopDirectoryOnly).Any())
-                    throw new InvalidDataException($"版本「{current}」存在 JSON 文件，但无法确定唯一有效的启动描述；请检查入口配置。");
-                throw new FileNotFoundException(layers.Count == 0
-                    ? $"找不到版本「{current}」的 version JSON。"
-                    : $"版本「{layers[^1].VersionId}」需要的父版本「{current}」不存在，请先补全父版本。", Path.Combine(directory, current + ".json"));
-            }
             VersionDetail detail;
-            try
+            if (layers.Count == 0 && leaf != null)
             {
-                ArchiveImportSafety.CheckLinks(json);
-                detail = JsonSerializer.Deserialize<VersionDetail>(File.ReadAllText(json))
-                    ?? throw new InvalidDataException("JSON 内容为空。");
+                detail = leaf.Detail;
             }
-            catch (Exception ex) when (ex is JsonException or IOException)
-            { throw new InvalidDataException($"无法读取版本「{current}」的 JSON：{ex.Message}", ex); }
+            else
+            {
+                var json = resolveJson(directory, current);
+                if (json == null)
+                {
+                    if (Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.json", SearchOption.TopDirectoryOnly).Any())
+                        throw new InvalidDataException($"版本「{current}」存在 JSON 文件，但无法确定唯一有效的启动描述；请检查入口配置。");
+                    throw new FileNotFoundException(layers.Count == 0
+                        ? $"找不到版本「{current}」的 version JSON。"
+                        : $"版本「{layers[^1].VersionId}」需要的父版本「{current}」不存在，请先补全父版本。", Path.Combine(directory, current + ".json"));
+                }
+                try
+                {
+                    ArchiveImportSafety.CheckLinks(json);
+                    detail = readDetail(json)
+                        ?? throw new InvalidDataException("JSON 内容为空。");
+                }
+                catch (Exception ex) when (ex is JsonException or IOException)
+                { throw new InvalidDataException($"无法读取版本「{current}」的 JSON：{ex.Message}", ex); }
+            }
             if (!string.IsNullOrWhiteSpace(detail.Id)) ValidateId(detail.Id);
             detail.Libraries ??= new();
-            foreach (var library in detail.Libraries.Where(item => item != null)) library.Name ??= "";
+            detail.Libraries.RemoveAll(item => item == null);
+            foreach (var library in detail.Libraries) library.Name ??= "";
             layers.Add(new(current, directory, detail));
             current = detail.InheritsFrom ?? "";
         }
         if (layers.Count == 0) throw new InvalidDataException("版本名称不能为空。");
         layers.Reverse();
-        return Merge(minecraftDirectory, layers, resolveJson, architecture);
+        return layers;
     }
 
     // Installation uses the same precedence rules as launch, but retains all platform variants
@@ -63,7 +78,6 @@ internal static class VersionInheritanceResolver
         var jvm = new List<object>();
         var game = new List<object>();
         var downloads = new Dictionary<string, DownloadArtifact>(StringComparer.Ordinal);
-        var client = layers[0];
         foreach (var layer in layers)
         {
             var value = layer.Detail;
@@ -97,8 +111,26 @@ internal static class VersionInheritanceResolver
             if (value.Downloads != null)
             {
                 foreach (var item in value.Downloads) downloads[item.Key] = item.Value;
-                if (value.Downloads.ContainsKey("client")) client = layer;
             }
+        }
+        effective.Libraries = preservePlatformVariants
+            ? layers.SelectMany(layer => layer.Detail.Libraries).ToList()
+            : libraries.Values.ToList();
+        effective.Downloads = downloads.Count > 0 ? downloads : null;
+        effective.Arguments = new ArgumentsSpec { Jvm = jvm, Game = game };
+        return new(layers, effective, ResolveClientLayer(minecraftDirectory, layers, resolveJson, ReadDetail));
+    }
+
+    // Both the launcher and the instance browser use this precedence, including explicit
+    // jar overrides that name a sibling outside the inheritance chain.
+    internal static Layer ResolveClientLayer(string minecraftDirectory, IReadOnlyList<Layer> layers,
+        Func<string, string, string?> resolveJson, Func<string, VersionDetail?> readDetail)
+    {
+        var client = layers[0];
+        foreach (var layer in layers)
+        {
+            var value = layer.Detail;
+            if (value.Downloads?.ContainsKey("client") == true) client = layer;
             if (!string.IsNullOrWhiteSpace(value.Jar))
             {
                 ValidateId(value.Jar);
@@ -110,18 +142,13 @@ internal static class VersionInheritanceResolver
                     var jarJson = resolveJson(jarDirectory, value.Jar);
                     if (jarJson != null) ArchiveImportSafety.CheckLinks(jarJson);
                     var jarDetail = jarJson == null ? new VersionDetail { Id = value.Jar }
-                        : JsonSerializer.Deserialize<VersionDetail>(File.ReadAllText(jarJson)) ?? new VersionDetail { Id = value.Jar };
+                        : readDetail(jarJson) ?? new VersionDetail { Id = value.Jar };
                     if (!string.IsNullOrWhiteSpace(jarDetail.Id)) ValidateId(jarDetail.Id);
                     client = new Layer(value.Jar, jarDirectory, jarDetail);
                 }
             }
         }
-        effective.Libraries = preservePlatformVariants
-            ? layers.SelectMany(layer => layer.Detail.Libraries).ToList()
-            : libraries.Values.ToList();
-        effective.Downloads = downloads.Count > 0 ? downloads : null;
-        effective.Arguments = new ArgumentsSpec { Jvm = jvm, Game = game };
-        return new(layers, effective, client);
+        return client;
     }
 
     private static string LibraryIdentity(LibraryEntry library)

@@ -227,6 +227,33 @@ public static class UiAnimationHelper
     public static void FadeIn(UIElement element, double to = 1.0, Action? onCompleted = null,
         AnimationKind kind = AnimationKind.Popup)
         => Run(element, 0.35, to, 180, kind, onCompleted: onCompleted);
+
+    internal static void PlayDetailAccent(FrameworkElement element, bool horizontal)
+    {
+        if (!element.IsLoaded || !element.IsVisible || !AnimationSettingsService.IsEnabled(AnimationKind.More)) return;
+        var move = GetEntranceTransforms(element).Move;
+        Run(element, .65, 1, 150, AnimationKind.More, move: move,
+            fromX: horizontal ? (element.FlowDirection == FlowDirection.RightToLeft ? -5 : 5) : 0,
+            fromY: horizontal ? 0 : -5);
+    }
+
+    internal static void StopDetailAccent(FrameworkElement element)
+    {
+        if (Transitions.TryGetValue(element, out var state) && state.Kind == AnimationKind.More && state.Finish != null)
+            Reset(element);
+    }
+
+    internal static void PlayStepAccent(FrameworkElement indicator)
+    {
+        if (!indicator.IsLoaded || !indicator.IsVisible || !AnimationSettingsService.IsEnabled(AnimationKind.More)) return;
+        if (indicator.RenderTransform is not ScaleTransform scale || scale.IsFrozen)
+        {
+            scale = new ScaleTransform();
+            indicator.RenderTransform = scale;
+        }
+        indicator.RenderTransformOrigin = new Point(indicator.FlowDirection == FlowDirection.RightToLeft ? 1 : 0, .5);
+        Run(indicator, .45, 1, 180, AnimationKind.More, scale: scale, fromScale: .6);
+    }
     public static void CrossFade(UIElement element, Action applyChange, double to = 1.0,
         AnimationKind kind = AnimationKind.Sidebar)
     {

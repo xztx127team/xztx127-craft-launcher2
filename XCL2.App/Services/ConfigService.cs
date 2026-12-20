@@ -8,7 +8,7 @@ namespace XCL2.App.Services;
 /// <summary>
 /// 负责 %APPDATA%\XCL2\config.json（全局配置主副本）、启动器目录 json/config.json（镜像）
 /// 与 %APPDATA%\XCL2\accounts.json（账户资料）的读写。只保存用户名、UUID 等资料；
-/// 认证令牌仅在本次运行内保留，重启后需要重新登录。
+/// 微软会话独立存储在当前 Windows 用户的本地加密缓存中。
 /// </summary>
 public class ConfigService
 {
@@ -162,6 +162,13 @@ public class ConfigService
             Config.UseMachineWideRegistry = RegistryConfigService.IsRunningAsAdministrator();
             RegistrySyncedFields.LoadFromRegistry(Config);
         }
+        // Older versions persisted true even when nobody had chosen to pin the launcher.
+        var launcherPinMigrated = !Config.LauncherPinDefaultMigrated;
+        if (launcherPinMigrated)
+        {
+            Config.AlwaysOnTop = false;
+            Config.LauncherPinDefaultMigrated = true;
+        }
         var captureToolMigrated = CaptureToolPolicy.Migrate(Config);
         var inputModeMigrated = false;
         var aiRequestTimeoutMigrated = false;
@@ -261,6 +268,7 @@ public class ConfigService
             if (File.Exists(AccountsPath))
             {
                 Accounts = AccountSecretStore.Load(AccountsPath, JsonOpts);
+                foreach (var profile in Accounts) MicrosoftSessionCache.Restore(profile);
             }
         }
         catch (Exception ex)
@@ -291,7 +299,7 @@ public class ConfigService
 
         // 把上面那次一次性迁移的结果落盘。写失败也不影响本次会话（本次内存里已经应用迁移），
         // 只是下次启动会再迁移一遍，行为仍然正确。
-        if (inputModeMigrated || aiRequestTimeoutMigrated || captureToolMigrated)
+        if (launcherPinMigrated || inputModeMigrated || aiRequestTimeoutMigrated || captureToolMigrated)
         {
             try { Save(); }
             catch (Exception ex) { ErrorPresenter.LogFallback("保存一次性设置迁移结果失败", ex); }
@@ -354,43 +362,33 @@ public class ConfigService
         Config.AiAssistant.AutoModelRouting = Config.AiAssistant.RoutingMode == AiRoutingMode.Auto;
         Config.AiAssistantFloatingButton = Config.AiAssistant.ShowFloatingButton;
 
-        // GuestModeEnabled 是会话态，不是持久设置。保存其它配置时临时把它置为 false，
-        // 所有持久副本都明确记录“下次普通模式”。
-        var sessionGuestMode = Config.GuestModeEnabled;
-        try
-        {
-            Config.GuestModeEnabled = false;
-            var json = JsonSerializer.Serialize(Config, JsonOpts);
+        // Never expose saved accounts to concurrent readers while a guest save is in progress.
+        var json = JsonSerializer.Serialize(Config.ForPersistentStorage(), JsonOpts);
 
-            // 主副本先写；只有主副本成功后才更新便携镜像，避免镜像比主副本“领先”。
-            AppConfig? mergedConfig = null;
-            var mergedJson = ConfigMergeStore.Commit(ConfigPath, json, _previousLocalJson, _previousDiskJson, _recoverInvalidPrimary,
-                publishMirror: merged =>
+        // 主副本先写；只有主副本成功后才更新便携镜像，避免镜像比主副本“领先”。
+        AppConfig? mergedConfig = null;
+        var mergedJson = ConfigMergeStore.Commit(ConfigPath, json, _previousLocalJson, _previousDiskJson, _recoverInvalidPrimary,
+            publishMirror: merged =>
+            {
+                try { SettingsFileCopies.WriteCopy(MirrorConfigPath, merged, IsValidConfiguration); }
+                catch (Exception ex) { ErrorPresenter.LogFallback($"更新便携配置镜像失败：{MirrorConfigPath}", ex); }
+                // Registry is another mirror. Publish it before releasing the same cross-process
+                // gate, using the committed global toggle rather than this instance's stale value.
+                RegistryFeatureEnabled = mergedConfig!.RegistryFeatureEnabled;
+                if (RegistryFeatureEnabled)
                 {
-                    try { SettingsFileCopies.WriteCopy(MirrorConfigPath, merged, IsValidConfiguration); }
-                    catch (Exception ex) { ErrorPresenter.LogFallback($"更新便携配置镜像失败：{MirrorConfigPath}", ex); }
-                    // Registry is another mirror. Publish it before releasing the same cross-process
-                    // gate, using the committed global toggle rather than this instance's stale value.
-                    RegistryFeatureEnabled = mergedConfig!.RegistryFeatureEnabled;
-                    if (RegistryFeatureEnabled)
-                    {
-                        RegistryConfigService.SetAppDataConfigPath(ConfigPath);
-                        RegistrySyncedFields.SaveToRegistry(mergedConfig);
-                    }
-                },
-                onMirrorError: ex => ErrorPresenter.LogFallback("主配置已保存，但发布配置镜像失败", ex),
-                validate: merged => mergedConfig = JsonSerializer.Deserialize<AppConfig>(merged)
-                    ?? throw new JsonException("合并后的配置无法反序列化。"),
-                isValidBackup: IsValidConfiguration);
-            _previousLocalJson = json;
-            _previousDiskJson = mergedJson;
-            _recoverInvalidPrimary = false;
-            RegistryFeatureEnabled = mergedConfig!.RegistryFeatureEnabled;
-        }
-        finally
-        {
-            Config.GuestModeEnabled = sessionGuestMode;
-        }
+                    RegistryConfigService.SetAppDataConfigPath(ConfigPath);
+                    RegistrySyncedFields.SaveToRegistry(mergedConfig);
+                }
+            },
+            onMirrorError: ex => ErrorPresenter.LogFallback("主配置已保存，但发布配置镜像失败", ex),
+            validate: merged => mergedConfig = JsonSerializer.Deserialize<AppConfig>(merged)
+                ?? throw new JsonException("合并后的配置无法反序列化。"),
+            isValidBackup: IsValidConfiguration);
+        _previousLocalJson = json;
+        _previousDiskJson = mergedJson;
+        _recoverInvalidPrimary = false;
+        RegistryFeatureEnabled = mergedConfig!.RegistryFeatureEnabled;
     }
 
     private static bool IsValidConfiguration(string text)
@@ -417,16 +415,7 @@ public class ConfigService
         });
     }
 
-    private string CreateSettingsBackupJson()
-    {
-        var sessionGuestMode = Config.GuestModeEnabled;
-        try
-        {
-            Config.GuestModeEnabled = false;
-            return JsonSerializer.Serialize(Config, JsonOpts);
-        }
-        finally { Config.GuestModeEnabled = sessionGuestMode; }
-    }
+    private string CreateSettingsBackupJson() => JsonSerializer.Serialize(Config.ForPersistentStorage(), JsonOpts);
 
     private string WriteSettingsOpenBackup(string snapshot)
     {
@@ -542,8 +531,11 @@ public class ConfigService
     /// 已经拿到了版本号(下载/扫描时都会附带)，避免重复调用一次外部进程。
     /// </summary>
     public InstalledJava RegisterJava(string javawPath, int? majorVersion, string source)
+        => RegisterResolvedJava(JavaEnvironmentPaths.ResolveExecutable(javawPath) ?? javawPath, majorVersion, source);
+
+    /// <summary>Register a path already resolved by discovery without repeating filesystem access on the UI thread.</summary>
+    internal InstalledJava RegisterResolvedJava(string javawPath, int? majorVersion, string source)
     {
-        javawPath = JavaEnvironmentPaths.ResolveExecutable(javawPath) ?? javawPath;
         var existing = Config.InstalledJavas.FirstOrDefault(j => string.Equals(
             JavaEnvironmentPaths.RuntimeKey(j.JavawPath), JavaEnvironmentPaths.RuntimeKey(javawPath), StringComparison.OrdinalIgnoreCase));
         if (existing != null)
@@ -620,7 +612,7 @@ public class ConfigService
     /// </summary>
     public Account? GetSelectedAccount()
     {
-        if (Config.GuestModeEnabled && GuestAccount != null) return GuestAccount;
+        if (Config.GuestModeEnabled) return GuestAccount;
 
         return Accounts.FirstOrDefault(a => a.Id == Config.LastSelectedAccountId) ??
                Accounts.FirstOrDefault(a => a.IsSelected) ??
@@ -649,6 +641,7 @@ public class ConfigService
         }
         Accounts.Add(account);
         SaveAccounts();
+        MicrosoftSessionCache.Store(account);
     }
 
     /// <summary>
@@ -660,6 +653,7 @@ public class ConfigService
 
     public void RemoveAccount(string accountId)
     {
+        foreach (var item in Accounts.Where(a => a.Id == accountId)) MicrosoftSessionCache.Forget(item);
         Accounts.RemoveAll(a => a.Id == accountId);
         SaveAccounts();
         
@@ -707,6 +701,7 @@ public class ConfigService
     public void ClearAllTraces()
     {
         RegistryConfigService.DeleteXcl2Key();
+        foreach (var item in Accounts) MicrosoftSessionCache.Forget(item);
 
         try
         {
@@ -821,10 +816,22 @@ public class ConfigService
         if (archive.Config != null)
         {
             ConfigArchivePolicy.PreserveLocalAuthority(archive.Config, Config);
-            Config = archive.Config;
-            Config.Folders ??= new List<GameFolder>();
-            Config.InstalledJavas ??= new List<InstalledJava>();
-            Config.FavoriteItems ??= new List<FavoriteItem>();
+            // Views and services retain this object. Replacing it left those owners
+            // editing the pre-import appearance, which their next save wrote back.
+            var previous = new AppConfig();
+            foreach (var property in typeof(AppConfig).GetProperties().Where(property => property.CanRead && property.CanWrite))
+                property.SetValue(previous, property.GetValue(Config));
+            archive.Config.GuestModeEnabled = Config.GuestModeEnabled;
+            archive.Config.Folders ??= new List<GameFolder>();
+            archive.Config.InstalledJavas ??= new List<InstalledJava>();
+            archive.Config.FavoriteItems ??= new List<FavoriteItem>();
+            ReplaceConfigFieldsFrom(archive.Config);
+            try { Save(); }
+            catch
+            {
+                ReplaceConfigFieldsFrom(previous);
+                throw;
+            }
         }
 
         var restoredInstances = 0;
@@ -839,8 +846,9 @@ public class ConfigService
             { ErrorPresenter.LogFallback("恢复实例设置失败", ex); }
         }
 
-        Save();
-        EnsureDefaultFolder();
+        // Commit the primary configuration before touching instance files. A failed
+        // settings write must not leave a half-imported live configuration behind.
+        // The registered folders were explicitly preserved from the current session.
         return restoredInstances;
     }
 }

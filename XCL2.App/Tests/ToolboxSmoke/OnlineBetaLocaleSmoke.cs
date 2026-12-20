@@ -18,18 +18,12 @@ internal static class OnlineBetaLocaleSmoke
             if (!condition) throw new InvalidOperationException("BETA LOCALE FAILED: " + message);
         }
         var all = LocalizationService.SupportedLanguages;
-        Check(all.Length == 204, "204 locale choices");
-        Check(all.Select(x => x.Code).Distinct(StringComparer.OrdinalIgnoreCase).Count() == all.Length,
-            "all codes are distinct");
         var online = all.Where(x => x.IsOnlineBeta).ToArray();
-        Check(online.Length == 100, "100 online beta locales");
-        Check(all.Take(104).All(x => !x.IsOnlineBeta),
-            "the first 104 choices use offline translations");
-        Check(all.Skip(104).All(x => x.IsOnlineBeta),
-            "the final 100 choices are online beta languages");
-        Check(all.Take(54).All(x => !x.Downloadable)
-            && all.Skip(54).Take(50).All(x => x.Downloadable)
-            && online.All(x => !x.Downloadable), "only the last 50 offline choices use downloadable packs");
+        var offline = all.Where(x => !x.IsOnlineBeta).ToArray();
+        Check(offline.Length == 104 && online.Length >= 100, "language catalogues");
+        Check(all.Select(x => x.Code).Distinct(StringComparer.OrdinalIgnoreCase).Count() == all.Length, "unique locales");
+        Check(offline.Take(34).All(x => !x.Downloadable) && offline.Skip(34).All(x => x.Downloadable)
+            && online.All(x => !x.Downloadable), "70 downloadable offline languages");
         Check(online.All(x => x.OnlineTranslationCode.Length > 0), "each beta has a provider translation code");
         var original16 = new[] { "bs-BA", "lb-LU", "fy-NL", "ha-NG", "yo-NG", "ig-NG", "zu-ZA", "xh-ZA",
             "so-SO", "mi-NZ", "haw-US", "jv-ID", "su-ID", "ceb-PH", "ku-Latn-TR", "tg-Cyrl-TJ" };

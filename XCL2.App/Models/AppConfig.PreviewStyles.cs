@@ -49,4 +49,6 @@ public sealed class PreviewStylePreferences
 public partial class AppConfig
 {
     public PreviewStylePreferences PreviewStyle { get; set; } = new();
+    /// <summary>Saved customizations for each named preview style. PreviewStyle remains the active selection.</summary>
+    public Dictionary<string, PreviewStylePreferences> PreviewStyleProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

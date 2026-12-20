@@ -41,13 +41,13 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0">
                     <TextBlock Text="{DynamicResource Str_Ui_Minecraft_Version}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                    <ComboBox x:Name="McVersionCombo" Style="{StaticResource FilterComboBox}" Height="34"
+                    <ComboBox x:Name="McVersionCombo" Style="{StaticResource FilterComboBox}" MinHeight="34"
                               SelectionChanged="McVersionCombo_SelectionChanged"/>
                 </StackPanel>
                 <StackPanel Grid.Column="2" x:Name="BuildVersionPanel">
                     <TextBlock x:Name="BuildVersionLabel" Text="{DynamicResource Str_Ui_Loader_Version}" FontSize="12"
                                Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                    <ComboBox x:Name="BuildVersionCombo" Style="{StaticResource FilterComboBox}" Height="34"
+                    <ComboBox x:Name="BuildVersionCombo" Style="{StaticResource FilterComboBox}" MinHeight="34"
                               SelectionChanged="BuildVersionCombo_SelectionChanged"/>
                 </StackPanel>
             </Grid>
@@ -58,7 +58,7 @@
 
             
             <TextBlock Text="{DynamicResource Str_Ui_Instance_Name}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-            <TextBox x:Name="InstanceNameBox" Style="{StaticResource SearchTextBox}" Height="34" Margin="0,0,0,4"
+            <TextBox x:Name="InstanceNameBox" Style="{StaticResource SearchTextBox}" MinHeight="34" Margin="0,0,0,4"
                      TextChanged="InstanceNameBox_TextChanged"/>
             <TextBlock x:Name="InstanceNameHintText" FontSize="11" Margin="0,0,0,14" TextWrapping="Wrap"
                        Foreground="{DynamicResource TextSecondaryBrush}"/>
@@ -70,7 +70,7 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="JavaPathBox" Grid.Column="0" Style="{StaticResource SearchTextBox}" Height="34" Margin="0,0,8,0"/>
+                    <TextBox x:Name="JavaPathBox" Grid.Column="0" Style="{StaticResource SearchTextBox}" MinHeight="34" Margin="0,0,8,0"/>
                     <Button Grid.Column="1" Content="{DynamicResource Str_Ui_Auto_Detect}" Style="{StaticResource PrimaryButton}" Click="AutoDetectJava_Click"/>
                 </Grid>
             </StackPanel>

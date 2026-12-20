@@ -27,6 +27,9 @@ public partial class VersionSelectPage : UserControl
     private long _watchGeneration;
     private bool _refreshingItems;
     private bool _automaticRefreshRunning;
+    private bool _refreshAfterScan;
+    private readonly SemaphoreSlim _scanGate = new(1, 1);
+    private long _presentationRevision;
     private long _refreshGeneration;
     private CancellationTokenSource? _scanCancellation;
     private string? _scanningFolderPath;
@@ -45,11 +48,11 @@ public partial class VersionSelectPage : UserControl
             await RefreshVersionsAutomaticallyAsync();
         };
         // 文件监视可能在网络盘、目录刚创建或大量复制时漏通知，定期扫描作为补偿。
-        _rescanTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _rescanTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         _rescanTimer.Tick += (_, _) =>
         {
             WatchSelectedFolder();
-            QueueAutomaticRefresh();
+            if (!_automaticRefreshRunning) QueueAutomaticRefresh();
         };
         Loaded += (_, _) =>
         {
@@ -60,6 +63,8 @@ public partial class VersionSelectPage : UserControl
         Unloaded += (_, _) =>
         {
             ++_refreshGeneration;
+            _refreshAfterScan = false;
+            _filterCancellation?.Cancel();
             _scanCancellation?.Cancel();
             _watchDebounce.Stop();
             _rescanTimer.Stop();
@@ -96,11 +101,18 @@ public partial class VersionSelectPage : UserControl
         if (!IsLoaded) return;
         var folder = FolderListBox.SelectedItem as GameFolder;
         if (automatic && _automaticRefreshRunning &&
-            string.Equals(_scanningFolderPath, folder?.Path, StringComparison.OrdinalIgnoreCase)) return;
+            string.Equals(_scanningFolderPath, folder?.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            _refreshAfterScan = true;
+            return;
+        }
+        _refreshAfterScan = false;
         var generation = ++_refreshGeneration;
+        var scanStarted = System.Diagnostics.Stopwatch.GetTimestamp();
         _scanCancellation?.Cancel();
         if (folder == null || string.IsNullOrEmpty(folder.Path))
         {
+            _filterCancellation?.Cancel();
             _installed = new List<GameVersion>();
             InstalledListBox.ItemsSource = _installed;
             _incompleteVersions.Clear();
@@ -121,27 +133,93 @@ public partial class VersionSelectPage : UserControl
         // 后台自动复查保留现有列表；切换文件夹时不能让旧实例继续响应操作。
         if (!string.Equals(_displayedFolderPath, folderPath, StringComparison.OrdinalIgnoreCase))
         {
+            _displayedFolderPath = null;
+            ++_filterGeneration;
+            _filterCancellation?.Cancel();
             _installed = new List<GameVersion>();
             InstalledListBox.ItemsSource = _installed;
             _incompleteVersions.Clear();
             RefreshIncompleteVersionsButtonVisibility();
             ShowHiddenInstancesBtn.Visibility = Visibility.Collapsed;
-            VersionLoadingHost.Content ??= LoadingPlaceholderFactory.Create();
+            InstanceEmptyMessage.Visibility = Visibility.Collapsed;
+            VersionLoadingHost.Content = LoadingPlaceholderFactory.CreateList(Loc.T("Str_Ui_LoadingTitle", "正在加载") + "  ·  " + System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(folderPath)));
             VersionLoadingHost.Visibility = Visibility.Visible;
             InstalledListBox.IsEnabled = false;
         }
         try
         {
-            var versions = await Task.Run(() => _folderService.ScanVersions(folderPath, cancellation.Token), cancellation.Token);
-            // 应用列表结果排在输入/渲染之后；旧目录/已经卸载的页面绝不能刷回新页面。
-            await Dispatcher.InvokeAsync(() =>
+            var config = _owner.ConfigService.Config;
+            var showSharedDirectories = config.Ux50ShowSharedGameDirectory;
+            var token = cancellation.Token;
+            List<GameVersion> versions;
+            await _scanGate.WaitAsync(token);
+            try
             {
-                if (!IsLoaded || generation != _refreshGeneration || cancellation.IsCancellationRequested) return;
-                if (FolderListBox.SelectedItem is not GameFolder current ||
-                    !string.Equals(current.Path, folderPath, StringComparison.OrdinalIgnoreCase)) return;
-                ApplyScannedVersions(folderPath, versions);
-                _displayedFolderPath = folderPath;
-            }, DispatcherPriority.Background);
+                versions = await Task.Run(() =>
+                {
+                    var scanned = _folderService.ScanVersions(folderPath, token);
+                    if (showSharedDirectories)
+                    {
+                        var owners = new Dictionary<string, GameVersion>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var version in scanned)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            try
+                            {
+                                var path = InstanceUxService.GetGameDirectory(config, folderPath, version.Id);
+                                if (owners.TryGetValue(path, out var first))
+                                    first.SharesGameDirectory = version.SharesGameDirectory = true;
+                                else owners.Add(path, version);
+                            }
+                            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+                            { /* An unreadable directory setting affects only this badge. */ }
+                        }
+                    }
+                    return scanned;
+                }, token);
+            }
+            finally { _scanGate.Release(); }
+
+            var prefix = InstanceDeletionService.BuildKey(folderPath, "");
+            var hidden = config.HiddenInstanceKeys.Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .Select(key => key[prefix.Length..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (hidden.Count != 0) versions.RemoveAll(version => hidden.Contains(version.Id));
+
+            // Take the mutable configuration snapshot on the dispatcher and resolve icon files off it.
+            // A favorite or icon can change while a slow network-folder scan is finishing.
+            long presentationRevision;
+            do
+            {
+                token.ThrowIfCancellationRequested();
+                presentationRevision = _presentationRevision;
+                var favorites = (config.FavoriteInstanceKeys ?? new()).Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    .Select(key => key[prefix.Length..]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var metadata = new Dictionary<string, (string Tags, string Notes, string? Icon)>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (key, value) in config.InstancePersonalizations ?? new())
+                {
+                    if (value == null || !key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                    metadata[key[prefix.Length..]] = (value.Tags == null ? "" : string.Join(" · ", value.Tags), value.Notes ?? "", value.IconFileName);
+                }
+                await Task.Run(() =>
+                {
+                    foreach (var version in versions)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        version.IsFavorite = favorites.Contains(version.Id);
+                        metadata.TryGetValue(version.Id, out var info);
+                        version.MetadataSummary = info.Tags ?? "";
+                        version.PersonalNotes = info.Notes ?? "";
+                        version.CustomIconPath = InstanceUxService.GetIconPath(info.Icon);
+                    }
+                }, token);
+            }
+            while (presentationRevision != _presentationRevision);
+
+            if (!IsLoaded || generation != _refreshGeneration || cancellation.IsCancellationRequested) return;
+            if (FolderListBox.SelectedItem is not GameFolder current ||
+                !string.Equals(current.Path, folderPath, StringComparison.OrdinalIgnoreCase)) return;
+            _displayedFolderPath = folderPath;
+            await ApplyScannedVersionsAsync(folderPath, versions);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -159,36 +237,42 @@ public partial class VersionSelectPage : UserControl
                 {
                     VersionLoadingHost.Visibility = Visibility.Collapsed;
                     InstalledListBox.IsEnabled = true;
+                    if (IsLoaded)
+                    {
+                        // A slow directory should get idle time between full fallback scans.
+                        // File changes and explicit refresh requests still take effect immediately.
+                        var seconds = System.Diagnostics.Stopwatch.GetElapsedTime(scanStarted).TotalSeconds;
+                        _rescanTimer.Stop();
+                        _rescanTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(seconds * 10, 30, 300));
+                        _rescanTimer.Start();
+                        if (_refreshAfterScan) QueueAutomaticRefresh();
+                    }
                 }
             }
         }
     }
 
-    private void ApplyScannedVersions(string folderPath, List<GameVersion> versions)
+    private async Task ApplyScannedVersionsAsync(string folderPath, List<GameVersion> versions)
     {
         SwitchInstanceBrowseFolder(folderPath);
         var cfg = _owner.ConfigService.Config;
-        var visible = versions.Where(v => !InstanceDeletionService.IsHidden(cfg, folderPath, v.Id)).ToList();
-        _incompleteVersions = visible.Where(v => !v.IsInstalled).ToList();
         var selectedId = cfg.SelectedVersionId ?? (InstalledListBox.SelectedItem as GameVersion)?.Id;
-        var unchanged = _installed.Count == visible.Count && _installed.Zip(visible).All(pair =>
+        var unchanged = _installed.Count == versions.Count && _installed.Zip(versions).All(pair =>
             pair.First.Id == pair.Second.Id && pair.First.McVersion == pair.Second.McVersion &&
             pair.First.ModLoader == pair.Second.ModLoader && pair.First.ModLoaderVersion == pair.Second.ModLoaderVersion &&
-            pair.First.FolderPath == pair.Second.FolderPath && pair.First.IsInstalled == pair.Second.IsInstalled);
-
-        _refreshingItems = true;
-        try
+            pair.First.FolderPath == pair.Second.FolderPath && pair.First.IsInstalled == pair.Second.IsInstalled &&
+            pair.First.HealthIssue == pair.Second.HealthIssue && pair.First.HealthUnknown == pair.Second.HealthUnknown &&
+            pair.First.SharesGameDirectory == pair.Second.SharesGameDirectory && pair.First.IsFavorite == pair.Second.IsFavorite &&
+            pair.First.CustomIconPath == pair.Second.CustomIconPath && pair.First.MetadataSummary == pair.Second.MetadataSummary &&
+            pair.First.PersonalNotes == pair.Second.PersonalNotes);
+        if (!unchanged)
         {
-            if (!unchanged)
-            {
-                _installed = visible;
-            }
-            ApplyInstanceFilter(restoreScroll: true, selectedId: selectedId);
+            _installed = versions;
+            _incompleteVersions = versions.Where(v => !v.IsInstalled).ToList();
         }
-        finally { _refreshingItems = false; }
-
         RefreshHiddenInstancesButtonVisibility(folderPath);
         RefreshIncompleteVersionsButtonVisibility();
+        await ApplyInstanceFilterAsync(restoreScroll: true, selectedId: selectedId);
     }
 
     /// <summary>导入完成后就地刷新，保留页面和当前实例选择。</summary>
@@ -246,6 +330,7 @@ public partial class VersionSelectPage : UserControl
                 return;
             }
             if (watcher == null) return;
+            int refreshPosted = 0;
             void OnChanged(string path)
             {
                 var parts = Path.GetRelativePath(folderPath, path).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -254,10 +339,12 @@ public partial class VersionSelectPage : UserControl
                     !(string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase) ||
                       string.Equals(Path.GetExtension(path), ".jar", StringComparison.OrdinalIgnoreCase)))) return;
                 if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+                if (Interlocked.Exchange(ref refreshPosted, 1) != 0) return;
                 _ = Dispatcher.BeginInvoke(new Action(() =>
                 {
+                    Interlocked.Exchange(ref refreshPosted, 0);
                     if (ReferenceEquals(_versionsWatcher, watcher)) QueueAutomaticRefresh();
-                }));
+                }), DispatcherPriority.Background);
             }
             watcher.Created += (_, e) => OnChanged(e.FullPath);
             watcher.Deleted += (_, e) => OnChanged(e.FullPath);
@@ -319,7 +406,7 @@ public partial class VersionSelectPage : UserControl
         if (folder == null || _incompleteVersions.Count == 0) return;
 
         // 每个未完成的实例后面带一个"安装"按钮：只补全文件，不启动游戏。
-        var dlg = new IncompleteInstallsDialog(_incompleteVersions.ToList(),
+        var dlg = new IncompleteInstallsDialog(_incompleteVersions,
             versionId => _owner.EnqueueInstanceRepair(folder, versionId, RefreshInstalledVersions));
         dlg.ShowDialog();
         if (dlg.AnyInstalled) RefreshInstalledVersions();
@@ -587,7 +674,7 @@ public partial class VersionSelectPage : UserControl
     /// <summary>⚙️ 菜单"补全文件"：只补全缺失文件，不启动游戏。仅对不完整的实例显示。</summary>
     private void RepairInstance_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { Tag: GameVersion v }) return;
+        if (sender is not FrameworkElement { Tag: GameVersion v }) return;
         if (FolderListBox.SelectedItem is not GameFolder folder) return;
 
         // 走统一下载队列（右上角下载抽屉），不再弹独占的模态进度框。
@@ -687,11 +774,11 @@ public partial class VersionSelectPage : UserControl
         var dlg = new HiddenInstancesDialog(hiddenIds);
         if (OverlayDialogService.ShowModal(dlg) != true) return;
 
-        foreach (var id in dlg.UnhiddenIds)
-            InstanceDeletionService.UnhideFromList(cfg, folderPath, id);
-
         if (dlg.UnhiddenIds.Count > 0)
         {
+            var restored = dlg.UnhiddenIds.Select(id => InstanceDeletionService.BuildKey(folderPath, id))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            cfg.HiddenInstanceKeys.RemoveAll(restored.Contains);
             _owner.ConfigService.Save();
             RefreshInstalledVersions();
         }

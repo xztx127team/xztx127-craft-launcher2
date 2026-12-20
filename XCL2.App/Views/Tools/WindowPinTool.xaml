@@ -6,7 +6,7 @@
         <Grid Margin="4,8,8,4" MaxWidth="780" HorizontalAlignment="Stretch">
             <StackPanel>
                 <TextBlock Text="{DynamicResource Str_WindowPin_Title}" FontWeight="SemiBold" FontSize="20" TextWrapping="Wrap"/>
-                <TextBlock Margin="0,4,0,14" Text="{DynamicResource Str_WindowPin_Help}" TextWrapping="Wrap"
+                <TextBlock Margin="0,4,0,14" Text="普通置顶直接生效。强制模式会二次确认并请求管理员权限。永久置顶持续检查并保存规则，重启后按当前权限恢复。选中窗口后按 F3 可取消。" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextSecondaryBrush}"/>
                 <TextBlock Text="{DynamicResource Str_WindowPin_WindowList}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                 <TextBlock x:Name="SearchLabel" Margin="0,4,0,4" Text="{DynamicResource Str_WindowPin_Search}"
@@ -46,8 +46,11 @@
                                Text="{DynamicResource Str_WindowPin_Empty}" Visibility="Collapsed"/>
                 </Grid>
                 <WrapPanel Margin="0,8,0,0">
-                    <Button x:Name="Pin" Click="PinClicked" Content="{DynamicResource Str_WindowPin_Pin}" Padding="14,6" Margin="0,0,6,4" IsEnabled="False"/>
-                    <Button x:Name="Force" Click="ForceClicked" Content="{DynamicResource Str_WindowPin_Force}" Padding="14,6" Margin="0,0,6,4" IsEnabled="False"/>
+                    <Button x:Name="Pin" Click="PinClicked" Content="置顶（普通）" ToolTip="使用当前权限置顶一次" Padding="14,6" Margin="0,0,6,4" IsEnabled="False"/>
+                    <Button x:Name="Force" Click="ForceClicked" Content="置顶（强制）" ToolTip="二次确认后请求管理员权限，维护当前窗口直到取消或退出" Padding="14,6" Margin="0,0,6,4" IsEnabled="False"/>
+                    <Button x:Name="Permanent" Click="PermanentClicked" Content="永久置顶" Padding="14,6" Margin="0,0,8,4" IsEnabled="False"
+                            ToolTip="保持窗口置顶并保存规则，重新打开时自动匹配。重新启动后按普通权限恢复，不会自动提权。"/>
+                    <CheckBox x:Name="PermanentForce" Content="永久置顶使用强制模式" IsChecked="False" VerticalAlignment="Center" Margin="0,0,12,4"/>
                     <Button x:Name="Unpin" Click="UnpinClicked" Content="{DynamicResource Str_WindowPin_Unpin}" Padding="14,6" Margin="0,0,0,4" IsEnabled="False"/>
                 </WrapPanel>
                 <TextBlock x:Name="Feedback" Margin="0,3,0,2" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>

@@ -41,32 +41,32 @@
 
                     <StackPanel Grid.Column="0">
                         <TextBlock Text="{DynamicResource Str_Legacy_d24443f555926e5e}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="ServerPortBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,4"/>
+                        <TextBox x:Name="ServerPortBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,4"/>
                         <CheckBox x:Name="AutoAvoidPortCheck" Content="{DynamicResource Str_Legacy_24a2e10753113417}" Margin="0,0,0,4"
                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
                         <TextBlock x:Name="ServerPortHint" Text="{DynamicResource Str_Legacy_b13869e30d017b9a}"
                                    Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_Max_Players}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="MaxPlayersBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"/>
+                        <TextBox x:Name="MaxPlayersBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_Spawn_Protection}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="SpawnProtectionBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"/>
+                        <TextBox x:Name="SpawnProtectionBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_Op_Permission_Level}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="OpPermissionLevelBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"/>
+                        <TextBox x:Name="OpPermissionLevelBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_World_Type}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="LevelTypeBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"/>
+                        <TextBox x:Name="LevelTypeBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_Max_World_Size}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="MaxWorldSizeBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"/>
+                        <TextBox x:Name="MaxWorldSizeBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_Player_Idle_Timeout}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="PlayerIdleTimeoutBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"/>
+                        <TextBox x:Name="PlayerIdleTimeoutBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_Generator_Settings}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="GeneratorSettingsBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"/>
+                        <TextBox x:Name="GeneratorSettingsBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_Difficulty_1_6_X_1_14_X}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                         <ComboBox x:Name="DifficultyOldCombo" Style="{DynamicResource FilterComboBox}" Height="34" Margin="0,0,0,14">
@@ -95,24 +95,24 @@
 
                     <StackPanel Grid.Column="2">
                         <TextBlock Text="{DynamicResource Str_Ui_Render_Distance}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="ViewDistanceBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"/>
+                        <TextBox x:Name="ViewDistanceBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_Server_Motd}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="MotdBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"
+                        <TextBox x:Name="MotdBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"
                                  ToolTip="{DynamicResource Str_Ui_Supports_Minecraft_Colour_And_Formatting}"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_World_Name}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="LevelNameBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,2"/>
+                        <TextBox x:Name="LevelNameBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,2"/>
                         <TextBlock Text="{DynamicResource Str_Ui_If_You_Already_Have_World_Data_It_S_Best}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_World_Seed}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="LevelSeedBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"/>
+                        <TextBox x:Name="LevelSeedBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_Network_Compression}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="NetworkCompressionBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"/>
+                        <TextBox x:Name="NetworkCompressionBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_Resource_Pack_Url}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox x:Name="ResourcePackBox" Style="{DynamicResource SearchTextBox}" Height="34" Margin="0,0,0,14"/>
+                        <TextBox x:Name="ResourcePackBox" Style="{DynamicResource SearchTextBox}" MinHeight="34" Margin="0,0,0,14"/>
 
                         <TextBlock Text="{DynamicResource Str_Ui_Difficulty_1_14_X}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                         <ComboBox x:Name="DifficultyNewCombo" Style="{DynamicResource FilterComboBox}" Height="34" Margin="0,0,0,14">

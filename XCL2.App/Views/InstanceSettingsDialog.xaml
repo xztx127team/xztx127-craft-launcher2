@@ -57,7 +57,7 @@
                     <TextBox x:Name="InstanceMaxMemoryBoxDlg" Width="80" Padding="6" ToolTip="{DynamicResource Str_Legacy_7e8238ebdbdf413d}"/>
                     <TextBlock Text=" MB" VerticalAlignment="Center" Margin="6,0,0,0"/>
                 </StackPanel>
-                <TextBox x:Name="InstanceCustomJvmArgsBoxDlg" Height="58" Padding="6" TextWrapping="Wrap" AcceptsReturn="True"/>
+                <TextBox x:Name="InstanceCustomJvmArgsBoxDlg" MinHeight="58" MaxHeight="150" Padding="6" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
                 <TextBlock Text="{DynamicResource Str_Legacy_0a726d46f2c4fcb7}" FontSize="11"
                            Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,8" TextWrapping="Wrap"/>
                 <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,0,0,8">
@@ -113,7 +113,7 @@
 
                 <CheckBox x:Name="AutoJoinServerCheckDlg" Content="{DynamicResource Str_Ui_Join_A_Specific_Server_On_Launch_Connect}"
                           Margin="0,0,0,4" Checked="AutoJoinServerCheckDlg_Changed" Unchecked="AutoJoinServerCheckDlg_Changed"/>
-                <TextBox x:Name="AutoJoinServerAddressBoxDlg" Style="{StaticResource SearchTextBox}" Height="30"
+                <TextBox x:Name="AutoJoinServerAddressBoxDlg" Style="{StaticResource SearchTextBox}" MinHeight="30"
                          Margin="0,0,0,4" IsEnabled="False"
                          ToolTip="{DynamicResource Str_Ui_Server_Address_E_G_Play_Example_Com_Or_1}"/>
                 <TextBlock Text="{DynamicResource Str_Ui_Joining_A_Server_Automatically_Needs_Min}"

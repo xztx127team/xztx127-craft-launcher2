@@ -88,10 +88,10 @@ internal sealed class WorldMapPanel : UserControl
         Content = page; Unloaded += (_, _) => CancelRead(false);
     }
 
-    public void SetWorld(WorldArchive world)
+    public void SetWorld(WorldArchive world, IReadOnlyList<WorldMapDimension>? dimensions = null)
     {
         CancelRead(true); _world = world;
-        try { _dimension.ItemsSource = WorldMapReader.Dimensions(world.Path); _dimension.SelectedIndex = 0; }
+        try { _dimension.ItemsSource = dimensions ?? WorldMapReader.Dimensions(world.Path); _dimension.SelectedIndex = 0; }
         catch (Exception ex) { _dimension.ItemsSource = null; _status.Text = XCL2.App.Services.Loc.F("Str_Legacy_9e3faa09986a50bc", "无法列出维度：{0}", (ex.Message)); return; }
         UpdateMarkers();
         _x.Text = (world.Settings.SpawnX ?? 0).ToString(CultureInfo.InvariantCulture); _z.Text = (world.Settings.SpawnZ ?? 0).ToString(CultureInfo.InvariantCulture);

@@ -1099,7 +1099,7 @@ Din adgangskode behandles kun af værtsprogrammet.</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_read">Læs brugerudvalgte projekter, søg i filer, og læs dem i afsnit</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Rediger kun udkast til pluginprojekter i værtsbeskyttede mapper; eksterne projekter er skrivebeskyttede, og startkonfiguration eller eksekverbare filer kan ikke overskrives</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">Gem, opdater og gendan dette plugins opgavetrin og kontrolpunkter</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">Skift kort, titler, farver og tæthed i den native WinUI 3-forhåndsvisning</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">Skift kort, titler, farver og tæthed i den native WPF-forhåndsvisning</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">Læs indstillinger for Java-verdener i de konfigurerede mapper</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Rediger gemte verdener efter brugerens godkendelse af hver handling og automatisk sikkerhedskopiering</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Læs kontonavne og UUID'er uden legitimationsoplysninger</system:String>

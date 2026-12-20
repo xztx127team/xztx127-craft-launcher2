@@ -3105,16 +3105,6 @@
     "SectionTitle": "外观与视觉效果"
   },
   {
-    "Id": "settings.WinUi3DesignCheck",
-    "PageKey": "settings",
-    "Title": "启用 WinUI 3 新设计",
-    "Keywords": "Win Ui3Design Check 外观与视觉效果 选项 配置 settings preferences",
-    "PageTitle": "设置",
-    "TargetName": "WinUi3DesignCheck",
-    "TargetText": "启用 WinUI 3 新设计",
-    "SectionTitle": "外观与视觉效果"
-  },
-  {
     "Id": "settings.BackdropMaterialCombo",
     "PageKey": "settings",
     "Title": "背景材质",

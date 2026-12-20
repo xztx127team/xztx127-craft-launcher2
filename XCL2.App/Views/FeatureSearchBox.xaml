@@ -40,7 +40,7 @@
                     </Grid.RowDefinitions>
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <TextBox x:Name="QueryBox" Padding="10,5" Height="36" MinHeight="0" FontSize="13"
+                        <TextBox x:Name="QueryBox" Padding="10,5" MinHeight="36" FontSize="13"
                                  AcceptsReturn="False" AcceptsTab="False" TextWrapping="NoWrap"
                                  VerticalContentAlignment="Center" VerticalScrollBarVisibility="Disabled"
                                  HorizontalScrollBarVisibility="Hidden" MaxLength="200" TextChanged="QueryBox_TextChanged"

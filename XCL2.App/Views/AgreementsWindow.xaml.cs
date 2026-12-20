@@ -29,20 +29,34 @@ public partial class AgreementsWindow : OverlayDialogControl
 
     private int _step = 1;
     private const int TotalSteps = 3;
-    /// <summary>第 1、2 页强制"停留满 5 秒 + 滚到最底部"的秒数。</summary>
-    private const int RequiredReadSeconds = 5;
-    /// <summary>第 3 页（开源协议）停留不足该秒数就点同意时，揭示底部"用人话说"备注。</summary>
     private const int OpenSourceNoteThresholdSeconds = 3;
     private const string AgreeLabel = "同意并继续";
+    private readonly AgreementReadDelay[] _read = { new(AgreementReadDelay.RequiredSeconds, TimeProvider.System), new(AgreementReadDelay.RequiredSeconds, TimeProvider.System) };
+    private readonly DispatcherTimer _countdownTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private bool _attached;
+    private bool _layoutReady;
+    private int _documentRevision;
 
-    /// <summary>第 1、2 页各自的"满 5 秒"与"已滚到底部"标记（每页只要求一次，返回再进不重新计时）。</summary>
-    private bool _page1Elapsed;
-    private bool _page2Elapsed;
-    private bool _page1AtBottom;
-    private bool _page2AtBottom;
+    private void CheckEnd()
+    {
+        if (!_layoutReady || !_attached || !IsVisible || _step is not (1 or 2) ||
+            DocScroll.ViewportHeight <= 0 || DocScroll.ExtentHeight <= 0) return;
+        _read[_step - 1].ObserveDocument(DocScroll.ExtentHeight, DocScroll.ViewportHeight, DocScroll.VerticalOffset);
+        UpdateAgreeState();
+    }
 
-    private int _countdownRemaining;
-    private DispatcherTimer? _countdownTimer;
+    private void ResetScroll()
+    {
+        _layoutReady = false;
+        var revision = ++_documentRevision;
+        DocScroll.ScrollToTop();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => {
+            if (revision != _documentRevision || !_attached) return;
+            _layoutReady = true;
+            CheckEnd();
+        }));
+    }
+
 
     /// <summary>当前页进入时刻，用于第 3 页"是否满 3 秒"的判断。</summary>
     private DateTime _pageEnteredAt = DateTime.UtcNow;
@@ -78,28 +92,24 @@ public partial class AgreementsWindow : OverlayDialogControl
         SetAgreementText(Page3PlainText, AgreementsText.OpenSourceAgreementPlainLanguage);
         SetAgreementText(Page4PlainText, AgreementsText.BasicModeAgreementPlainLanguage);
 
-        // 滚动检测：第 1、2 页需要"滚到最底部"才算读完。每次滚动都重算一次当前页是否
-        // 已到底（只置 true 不置回 false——一旦看到过底部，往回滚也算已读）。只读模式
-        // 不设置该限制，但挂着该处理器不影响功能，简单起见不特殊分支。
-        DocScroll.ScrollChanged += (_, _) =>
-        {
-            var scroll = DocScroll;
-            var atBottom = scroll.ExtentHeight <= 0
-                || scroll.VerticalOffset + scroll.ViewportHeight >= scroll.ExtentHeight - 4;
-            if (atBottom)
-            {
-                if (_step == 1) _page1AtBottom = true;
-                if (_step == 2) _page2AtBottom = true;
-            }
-            UpdateAgreeState();
+        OverlayViewportSizing.Observe(this, owner, size => {
+            Width = Math.Min(780, size.Width);
+            Height = Math.Min(640, size.Height);
+            HeaderSubtitle.Visibility = Height < 400 ? Visibility.Collapsed : Visibility.Visible;
+        });
+        DocScroll.ScrollChanged += (_, _) => CheckEnd();
+        _countdownTimer.Tick += (_, _) => RefreshReading();
+        IsVisibleChanged += (_, _) => RefreshReading();
+        Loaded += (_, _) => {
+            if (_attached) return;
+            _attached = true;
+            _owner.StateChanged += OwnerStateChanged;
+            if (!_layoutReady) ResetScroll();
+            else CheckEnd();
+            RefreshReading();
         };
-
-        // 控件拆掉时停掉倒计时，避免 Timer 在对话框销毁后空转。
-        Unloaded += (_, _) =>
-        {
-            _countdownTimer?.Stop();
-            _countdownTimer = null;
-        };
+        Unloaded += (_, _) => DetachReading();
+        OverlayClosed += (_, _) => DetachReading();
 
         ApplyModeChrome();
 
@@ -165,7 +175,7 @@ public partial class AgreementsWindow : OverlayDialogControl
         Page3PlainText.Visibility = _plainLanguage ? Visibility.Visible : Visibility.Collapsed;
         Page4Text.Visibility = _plainLanguage ? Visibility.Collapsed : Visibility.Visible;
         Page4PlainText.Visibility = _plainLanguage ? Visibility.Visible : Visibility.Collapsed;
-        DocScroll.ScrollToTop();
+        ResetScroll();
     }
 
     // ---------- 步骤切换 ----------
@@ -186,7 +196,7 @@ public partial class AgreementsWindow : OverlayDialogControl
         Page4Panel.Visibility = _step == 4 ? Visibility.Visible : Visibility.Collapsed;
 
         var accent = (System.Windows.Media.Brush)FindResource("AccentBrush");
-        var dim = System.Windows.Media.Brushes.LightGray;
+        var dim = (Brush)FindResource("DividerBrush");
         StepDot1.Background = _step >= 1 ? accent : dim;
         StepDot2.Background = _step >= 2 ? accent : dim;
         StepDot3.Background = _step >= 3 ? accent : dim;
@@ -200,18 +210,10 @@ public partial class AgreementsWindow : OverlayDialogControl
 
         // 进入下一页自动返回页面顶部（每份协议 10000+ 字，直接继承上一页的滚动位置
         // 会让用户以为内容没换）。
-        DocScroll.ScrollToTop();
+        ResetScroll();
         _pageEnteredAt = DateTime.UtcNow;
 
-        if (_mode == WindowMode.Full && ((_step == 1 && !_page1Elapsed) || (_step == 2 && !_page2Elapsed)))
-        {
-            StartCountdown(RequiredReadSeconds);
-        }
-        else
-        {
-            // 只读模式 / 第 3、4 页 / 已读过一遍返回再进：都不需要重新计时。
-            UpdateAgreeState();
-        }
+        RefreshReading();
     }
 
     // ---------- 同意 / 不同意 ----------
@@ -238,6 +240,8 @@ public partial class AgreementsWindow : OverlayDialogControl
             return;
         }
 
+        RefreshReading();
+        if (_step is 1 or 2 && !_read[_step - 1].CanAcceptDocument) return;
         if (_step < TotalSteps)
         {
             GoToStep(_step + 1);
@@ -307,7 +311,7 @@ public partial class AgreementsWindow : OverlayDialogControl
     {
         _mode = WindowMode.Full;
         HeaderTitle.Text = XCL2.App.Services.Loc.T("Str_Home_Welcome", "欢迎使用 XCL2");
-        HeaderSubtitle.Text = XCL2.App.Services.Loc.T("Str_Legacy_7fd11fbd59b4b024", "首次使用前，请逐一阅读并同意以下四步：用户协议 → 隐私协议 → 开源协议 → 基本模式（如适用）。前两份需要认真阅读满 5 秒后才能拖到页面最底部完成确认；第三份（开源协议）不强制。");
+        HeaderSubtitle.SetResourceReference(TextBlock.TextProperty, "Str_Legacy_7fd11fbd59b4b024");
         StepDots.Visibility = Visibility.Visible;
         DisagreeBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_cc93a9770e4973ba", "不同意");
         GoFullModeBtn.Visibility = Visibility.Collapsed;
@@ -319,14 +323,16 @@ public partial class AgreementsWindow : OverlayDialogControl
     private void EnterBasicModeStep()
     {
         _step = 4;
+        RefreshReading();
         Page1Panel.Visibility = Visibility.Collapsed;
         Page2Panel.Visibility = Visibility.Collapsed;
         Page3Panel.Visibility = Visibility.Collapsed;
         Page4Panel.Visibility = Visibility.Visible;
-        DocScroll.ScrollToTop();
+        ResetScroll();
         _pageEnteredAt = DateTime.UtcNow;
         GoBasicModeBtn.Visibility = Visibility.Collapsed;
         BackBtn.IsEnabled = false;
+        StepDots.Columns = 4;
         StepDot4.Visibility = Visibility.Visible;
 
         var accent = (System.Windows.Media.Brush)FindResource("AccentBrush");
@@ -356,28 +362,25 @@ public partial class AgreementsWindow : OverlayDialogControl
 
     // ---------- 倒计时与按钮状态 ----------
 
-    private void StartCountdown(int seconds)
+    private void OwnerStateChanged(object? sender, EventArgs e) => RefreshReading();
+
+    private void DetachReading()
     {
-        _countdownTimer?.Stop();
+        _attached = false;
+        _owner.StateChanged -= OwnerStateChanged;
+        _countdownTimer.Stop();
+        foreach (var timer in _read) timer.UpdateVisibility(false);
+    }
 
-        _countdownRemaining = seconds;
-        UpdateAgreeState();
-
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _countdownTimer = timer;
-        timer.Tick += (_, _) =>
-        {
-            _countdownRemaining--;
-            if (_countdownRemaining <= 0)
-            {
-                timer.Stop();
-                // 该页已满 5 秒（_pageXElapsed 标记），返回再进不再重新计时。
-                if (_step == 1) _page1Elapsed = true;
-                if (_step == 2) _page2Elapsed = true;
-            }
-            UpdateAgreeState();
-        };
-        timer.Start();
+    private void RefreshReading()
+    {
+        bool visible = _attached && IsVisible && _owner.WindowState != WindowState.Minimized
+            && _mode == WindowMode.Full && _step is 1 or 2;
+        for (int i = 0; i < _read.Length; i++)
+            _read[i].UpdateVisibility(visible && i + 1 == _step);
+        _countdownTimer.IsEnabled = visible && !_read[_step - 1].CanAccept;
+        if (visible && _layoutReady) CheckEnd();
+        else UpdateAgreeState();
     }
 
     /// <summary>按当前页的完成条件刷新按钮文案与可用状态。只读模式恒可用（浏览不需要表态）。</summary>
@@ -398,26 +401,12 @@ public partial class AgreementsWindow : OverlayDialogControl
 
         if (_step == 1 || _step == 2)
         {
-            var atBottom = _step == 1 ? _page1AtBottom : _page2AtBottom;
-            var elapsed = _step == 1 ? _page1Elapsed : _page2Elapsed;
-
-            // 顺序调整：先要求"认真阅读满 5 秒"，5 秒到了之后才轮到"滚动到最底部"的要求——
-            // 不再是一上来就顶着一句"请先滚动到底部"，逼着用户先划到底再假装读完。
-            if (!elapsed)
-            {
-                AgreeBtn.Content = XCL2.App.Services.Loc.F("Str_Legacy_cd35acfab81e139d", "请认真阅读本协议（{0}s）", (_countdownRemaining));
-                AgreeBtn.IsEnabled = false;
-            }
-            else if (!atBottom)
-            {
-                AgreeBtn.Content = XCL2.App.Services.Loc.T("Str_Legacy_95abc766b68637c4", "请先滚动阅读到页面最底部");
-                AgreeBtn.IsEnabled = false;
-            }
-            else
-            {
-                AgreeBtn.Content = AgreeLabel;
-                AgreeBtn.IsEnabled = true;
-            }
+            var current = _read[_step - 1];
+            var reached = current.ReachedEnd;
+            AgreeBtn.Content = current.RemainingSeconds == 0
+                ? reached ? AgreeLabel : Loc.T("Str_Legacy_95abc766b68637c4", "请先滚动阅读到页面最底部")
+                : Loc.F("Str_Agreement_ReadSeconds", "阅读中（{0} 秒）", current.RemainingSeconds);
+            AgreeBtn.IsEnabled = current.CanAcceptDocument;
             return;
         }
 

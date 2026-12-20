@@ -19,8 +19,7 @@ public partial class SettingsPage
         if (sender is Button button) button.IsEnabled = false;
         try
         {
-            var versions = await Task.Run(() => new FolderService().ScanVersions(root));
-            var version = versions.FirstOrDefault(item => string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase));
+            var version = await Task.Run(() => new FolderService().ScanVersion(root, id));
             if (version == null) { ToastService.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_6a9a4898736f055f", "所选实例已不存在，请在“版本实例”重新选择。")); return; }
             var dialog = new InstalledVersionComponentsDialog(_owner, root, version, deferModNavigation: true);
             dialog.ShowDialog();

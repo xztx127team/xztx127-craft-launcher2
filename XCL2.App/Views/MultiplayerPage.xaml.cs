@@ -19,6 +19,8 @@ public partial class MultiplayerPage : UserControl
     private CancellationTokenSource? _operation;
     private Task? _pollTask;
     private bool _busy;
+    private bool _stopPending;
+    private int _activityUpdateQueued;
     private bool _stateFresh;
     private bool _pollFailed;
     private string? _rememberedJoinCode;
@@ -32,6 +34,7 @@ public partial class MultiplayerPage : UserControl
     {
         _owner = owner;
         InitializeComponent();
+        CloseOnLeave.IsChecked = owner.ConfigService.Config.CloseTerracottaOnLeave;
         PlayerNameBox.Text = owner.ConfigService.Config.TerracottaPlayerName ?? "";
         PublicNodesBox.Text = owner.ConfigService.Config.TerracottaPublicNodes ?? "";
         Loaded += Page_Loaded;
@@ -44,8 +47,11 @@ public partial class MultiplayerPage : UserControl
         if (_lifetime != null) return;
         var lifetime = new CancellationTokenSource();
         _lifetime = lifetime;
-        _busy = false;
+        _busy = _stopPending;
         _stateFresh = false;
+        TerracottaService.ActivityChanged -= OnServiceActivityChanged;
+        TerracottaService.ActivityChanged += OnServiceActivityChanged;
+        if (_session?.IsOwnedByLauncher == true && !TerracottaService.IsKnownSession(_session.Endpoint)) ResetConnectionView();
         if (_session != null)
         {
             LastUpdatedText.Text = XCL2.App.Services.Loc.T("Str_Legacy_80dc2ae9b29bb5b7", "正在重新读取房间状态…");
@@ -57,6 +63,7 @@ public partial class MultiplayerPage : UserControl
 
     private void Page_Unloaded(object sender, RoutedEventArgs e)
     {
+        TerracottaService.ActivityChanged -= OnServiceActivityChanged;
         var lifetime = _lifetime;
         _lifetime = null;
         _operation?.Cancel();
@@ -88,7 +95,7 @@ public partial class MultiplayerPage : UserControl
             while (!token.IsCancellationRequested)
             {
                 var session = _session;
-                if (session != null && !_busy && await _requestGate.WaitAsync(0, token))
+                if (session != null && !_busy && !TerracottaService.IsStoppingSoftware && await _requestGate.WaitAsync(0, token))
                 {
                     try
                     {
@@ -105,6 +112,14 @@ public partial class MultiplayerPage : UserControl
                     {
                         if (IsCurrent(lifetime) && ReferenceEquals(_session, session))
                         {
+                            if (TerracottaApiClient.IsConnectionRefused(ex))
+                            {
+                                _terracotta.ForgetUnavailableSession(session.Endpoint);
+                                ResetConnectionView();
+                                SetNotice(Loc.T("Str_Multiplayer_ServiceExited", "联机服务已退出。"));
+                                UpdateControls();
+                                continue;
+                            }
                             _stateFresh = false;
                             _pollFailed = true;
                             SetNotice(XCL2.App.Services.Loc.F("Str_Legacy_04f4e398a1bac597", "暂时无法读取联机状态：{0}。正在重试，也可以点击“刷新状态”。", (ex.Message)), true);
@@ -123,7 +138,7 @@ public partial class MultiplayerPage : UserControl
     private async Task RunOperationAsync(string progress, Func<CancellationToken, Task> action, string? success = null)
     {
         var lifetime = _lifetime;
-        if (_busy || lifetime == null || !IsCurrent(lifetime)) return;
+        if (_busy || _stopPending || TerracottaService.IsStoppingSoftware || lifetime == null || !IsCurrent(lifetime)) return;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         _operation = operation;
         _busy = true;
@@ -231,16 +246,29 @@ public partial class MultiplayerPage : UserControl
         });
     }
 
+    private void CloseOnLeave_Click(object sender, RoutedEventArgs e)
+    {
+        var config = _owner.ConfigService;
+        var old = config.Config.CloseTerracottaOnLeave;
+        config.Config.CloseTerracottaOnLeave = CloseOnLeave.IsChecked == true;
+        try { config.Save(); }
+        catch (Exception ex) { CloseOnLeave.IsChecked = config.Config.CloseTerracottaOnLeave = old; SetNotice(ex.Message,true); }
+    }
+
     private async void LeaveRoom_Click(object sender, RoutedEventArgs e)
     {
         if (_session == null) return;
+        bool left = false;
         await RunOperationAsync(XCL2.App.Services.Loc.T("Str_Legacy_dfee0dfc38e751e4", "正在断开联机…"), async token =>
         {
             var state = await _terracotta.LeaveRoomAsync(_session.Endpoint, token);
             token.ThrowIfCancellationRequested();
             _rememberedJoinCode = null;
+            left = state.Mode == TerracottaRoomMode.Waiting;
             RenderState(state, announce: true);
         });
+        if (left && CloseOnLeave.IsChecked == true && TerracottaService.HasOwnedSoftware)
+            await StopOwnedAsync();
     }
 
     private void RenderState(TerracottaRoomState state, bool announce = false)
@@ -296,6 +324,8 @@ public partial class MultiplayerPage : UserControl
 
     private void UpdateControls()
     {
+        var stopping = _stopPending || TerracottaService.IsStoppingSoftware;
+        var busy = _busy || stopping;
         var configured = _owner.ConfigService.Config.TerracottaExecutablePath;
         var customExists = !string.IsNullOrWhiteSpace(configured) && File.Exists(configured);
         var executableReady = customExists || TerracottaService.HasEmbeddedExecutable;
@@ -303,18 +333,22 @@ public partial class MultiplayerPage : UserControl
             ? XCL2.App.Services.Loc.T("Str_Legacy_0cfa96c1953c50c6", "使用内置陶瓦 0.4.2，可直接在此管理联机房间。")
             : XCL2.App.Services.Loc.T("Str_Legacy_586629ebd9f85a87", "当前构建未携带陶瓦程序，请从“程序选项”选择官方可执行文件。");
         StartServiceButton.Content = _session == null ? XCL2.App.Services.Loc.T("Str_Legacy_32504f6eb896de9e", "启动联机") : XCL2.App.Services.Loc.T("Str_Legacy_ed470407c4046d93", "重新连接服务");
-        StartServiceButton.IsEnabled = !_busy && executableReady;
-        OpenProgramButton.IsEnabled = !_busy && executableReady;
-        ExecutableOptionsButton.IsEnabled = !_busy;
-        RefreshStateButton.IsEnabled = !_busy && _session != null;
-        ReadLogButton.IsEnabled = !_busy && _session != null;
-        CancelOperationButton.Visibility = _busy ? Visibility.Visible : Visibility.Collapsed;
-        RoomForms.IsEnabled = !_busy && _session != null && _stateFresh && _state?.Mode == TerracottaRoomMode.Waiting;
-        LeaveRoomButton.IsEnabled = !_busy && _session != null && _stateFresh && _state?.Mode is not (null or TerracottaRoomMode.Waiting or TerracottaRoomMode.Unknown);
+        StartServiceButton.IsEnabled = !busy && executableReady;
+        OpenProgramButton.IsEnabled = !busy && executableReady;
+        ExecutableOptionsButton.IsEnabled = !busy;
+        RefreshStateButton.IsEnabled = !busy && _session != null;
+        ReadLogButton.IsEnabled = !busy && _session != null;
+        StopSoftwareButton.IsEnabled = !busy && TerracottaService.HasOwnedSoftware;
+        StopSoftwareButton.Content = stopping ? Loc.T("Str_Multiplayer_Stopping", "正在停止联机软件…")
+            : "关闭陶瓦联机程序";
+        AttachedServiceHint.Visibility = _session is { IsOwnedByLauncher: false } ? Visibility.Visible : Visibility.Collapsed;
+        CancelOperationButton.Visibility = busy && !stopping ? Visibility.Visible : Visibility.Collapsed;
+        RoomForms.IsEnabled = !busy && _session != null && _stateFresh && _state?.Mode == TerracottaRoomMode.Waiting;
+        LeaveRoomButton.IsEnabled = !busy && _session != null && _stateFresh && _state?.Mode is not (null or TerracottaRoomMode.Waiting or TerracottaRoomMode.Unknown);
         LeaveRoomButton.Content = _state?.Mode == TerracottaRoomMode.HostScanning ? XCL2.App.Services.Loc.T("Str_Legacy_fb199baf39310d60", "停止扫描") : _state?.IsHost == true ? XCL2.App.Services.Loc.T("Str_Legacy_f78ef61ae7ee6b0c", "关闭房间") : XCL2.App.Services.Loc.T("Str_Legacy_1d9de6122f323856", "断开联机");
-        ShareCodePanel.IsEnabled = _stateFresh && !_busy;
-        ConnectAddressPanel.IsEnabled = _stateFresh && !_busy;
-        ServiceStatusText.Text = _busy ? XCL2.App.Services.Loc.T("Str_Legacy_60244296ad9c638a", "正在处理…") : _session == null ? XCL2.App.Services.Loc.T("Str_Legacy_2f4df5f644754fd3", "尚未启动") : !_stateFresh ? XCL2.App.Services.Loc.T("Str_Legacy_e3acb01213f49765", "状态待刷新") : ShortStatus(_state?.Mode ?? TerracottaRoomMode.Unknown);
+        ShareCodePanel.IsEnabled = _stateFresh && !busy;
+        ConnectAddressPanel.IsEnabled = _stateFresh && !busy;
+        ServiceStatusText.Text = busy ? XCL2.App.Services.Loc.T("Str_Legacy_60244296ad9c638a", "正在处理…") : _session == null ? XCL2.App.Services.Loc.T("Str_Legacy_2f4df5f644754fd3", "尚未启动") : !_stateFresh ? XCL2.App.Services.Loc.T("Str_Legacy_e3acb01213f49765", "状态待刷新") : !_session.IsOwnedByLauncher ? Loc.T("Str_Multiplayer_AttachedService", "已连接外部服务") : ShortStatus(_state?.Mode ?? TerracottaRoomMode.Unknown);
     }
 
     private static string ShortStatus(TerracottaRoomMode mode) => mode switch
@@ -405,7 +439,106 @@ public partial class MultiplayerPage : UserControl
     }
 
     private async void OpenProgram_Click(object sender, RoutedEventArgs e)
-        => await RunOperationAsync(XCL2.App.Services.Loc.T("Str_Legacy_e1bef2c0b0442024", "正在打开陶瓦程序…"), token => Task.Run(() => _terracotta.Launch(_owner.ConfigService.Config.TerracottaExecutablePath), token), XCL2.App.Services.Loc.T("Str_Legacy_970eb1f80edbce9b", "已打开陶瓦程序。"));
+    {
+        var executable = _owner.ConfigService.Config.TerracottaExecutablePath;
+        await RunOperationAsync(Loc.T("Str_Legacy_e1bef2c0b0442024", "正在打开陶瓦程序…"), async token =>
+        {
+            await Task.Run(() => _terracotta.Launch(executable), token);
+            try
+            {
+                // Also obtain the official control endpoint so a delegated background core remains manageable.
+                var session = await _terracotta.LaunchNativeAsync(executable, token);
+                token.ThrowIfCancellationRequested();
+                _session = session;
+                VersionText.Text = $"Terracotta {session.Version} · EasyTier {session.EasyTierVersion}";
+                var state = await _terracotta.GetStateAsync(session.Endpoint, token);
+                token.ThrowIfCancellationRequested();
+                RenderState(state, announce: true);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                SetNotice(Loc.F("Str_Multiplayer_ProgramOnly", "已打开陶瓦程序，但尚未连接房间接口：{0}", ex.Message), true);
+            }
+        });
+    }
+
+    private void OnServiceActivityChanged()
+    {
+        if (Dispatcher.HasShutdownStarted || Interlocked.Exchange(ref _activityUpdateQueued, 1) != 0) return;
+        _ = Dispatcher.BeginInvoke(new Action(() =>
+        {
+            Interlocked.Exchange(ref _activityUpdateQueued, 0);
+            if (!IsLoaded) return;
+            if (_session?.IsOwnedByLauncher == true && !TerracottaService.IsKnownSession(_session.Endpoint))
+            {
+                ResetConnectionView();
+                if (!_stopPending && !TerracottaService.IsStoppingSoftware) SetNotice(Loc.T("Str_Multiplayer_ServiceExited", "联机服务已退出。"));
+            }
+            UpdateControls();
+        }));
+    }
+
+    private void ResetConnectionView()
+    {
+        _session = null; _state = null; _stateFresh = false; _pollFailed = false;
+        _rememberedJoinCode = _shareCode = _membersSignature = null;
+        _joinedGeneration = null;
+        CurrentRoomPanel.Visibility = Visibility.Collapsed;
+        MembersList.ItemsSource = null;
+        ShareCodeBox.Clear(); ConnectAddressBox.Clear(); LogTextBox.Clear();
+        LastUpdatedText.Text = "";
+        VersionText.SetResourceReference(TextBlock.TextProperty, "Str_Legacy_65b7cc2b273a3810");
+    }
+
+    private async void StopSoftware_Click(object sender, RoutedEventArgs e) => await StopOwnedAsync();
+
+    private async Task StopOwnedAsync()
+    {
+        if (_busy || _stopPending || TerracottaService.IsStoppingSoftware) return;
+        if (!TerracottaService.HasOwnedSoftware)
+        {
+            SetNotice(Loc.T("Str_Multiplayer_StopUnavailable", "没有可停止的自有联机服务或程序窗口。"));
+            return;
+        }
+        _stopPending = true; _busy = true;
+        SetNotice(Loc.T("Str_Multiplayer_Stopping", "正在停止联机软件…"));
+        UpdateControls();
+        var entered = false;
+        try
+        {
+            // An explicit stop survives navigation; page cancellation only stops polling and ordinary requests.
+            await _requestGate.WaitAsync();
+            entered = true;
+            var result = await _terracotta.StopOwnedSoftwareAsync();
+            if (_session?.IsOwnedByLauncher == true && !TerracottaService.IsKnownSession(_session.Endpoint)) ResetConnectionView();
+            if (!IsLoaded) return;
+            if (!result.Completed)
+            {
+                var message = Loc.F("Str_Multiplayer_StopIncomplete", "部分联机软件尚未停止：\n{0}", string.Join("\n", result.Errors));
+                SetNotice(message, true);
+                await MessageBoxDialog.ShowWarningAsync(message, Loc.T("Str_Multiplayer_StopSoftware", "停止联机软件"));
+            }
+            else SetNotice(result.HadOwnedTargets ? Loc.T("Str_Multiplayer_Stopped", "本启动器管理的联机软件已停止。")
+                : Loc.T("Str_Multiplayer_StopUnavailable", "没有可停止的自有联机服务或程序窗口。"));
+        }
+        catch (Exception ex)
+        {
+            LauncherLogService.AppendLine("[陶瓦停止] " + ex);
+            if (IsLoaded)
+            {
+                var message = Loc.F("Str_Multiplayer_StopFailed", "停止联机软件失败：{0}", ex.Message);
+                SetNotice(message, true);
+                await MessageBoxDialog.ShowWarningAsync(message, Loc.T("Str_Multiplayer_StopSoftware", "停止联机软件"));
+            }
+        }
+        finally
+        {
+            if (entered) _requestGate.Release();
+            _stopPending = false; _busy = false;
+            if (IsLoaded) UpdateControls();
+        }
+    }
 
     private void ExecutableOptions_Click(object sender, RoutedEventArgs e)
     {

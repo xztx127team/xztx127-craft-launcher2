@@ -17,19 +17,42 @@ public static class MemoryLaunchPreviewPolicy
         public string MaximumMbText => (MaximumBytes / (decimal)Mb).ToString("0.##", CultureInfo.CurrentCulture);
     }
 
+    internal sealed record HeapArguments(long? InitialBytes, long? MaximumBytes, bool HasOverride,
+        string? Error, string? Uncertainty);
+
     public static Preview Apply(MemoryOptimizerService.LaunchMemory allocation, IReadOnlyList<string> arguments)
     {
-        var initial = allocation.MinMemoryMb * Mb;
-        var maximum = allocation.MaxMemoryMb * Mb;
+        var result = Read(arguments, allocation.MinMemoryMb * Mb, allocation.MaxMemoryMb * Mb);
+        return new Preview(result.InitialBytes!.Value, result.MaximumBytes!.Value, result.HasOverride,
+            result.Error, result.Uncertainty);
+    }
+
+    internal static void ValidateJavaHeap(IReadOnlyList<string> arguments, int? javaBitness)
+    {
+        var heap = Read(arguments);
+        if (heap.Error != null) throw new InvalidOperationException(heap.Error);
+        var limit = MemoryAllocationPolicy.Maximum32BitHeapMb;
+        if (javaBitness == 32 && (heap.MaximumBytes > limit * Mb || heap.InitialBytes > limit * Mb))
+            throw new InvalidOperationException($"当前 Java 是 32 位，堆内存上限为 {limit} MB。请降低内存设置及自定义 -Xms/-Xmx（或 -XX:InitialHeapSize/MaxHeapSize），或选择匹配游戏版本的 64 位 Java。");
+    }
+
+    internal static HeapArguments Read(IReadOnlyList<string> arguments, long? initial = null, long? maximum = null)
+    {
         var overridden = false;
         string? error = null, uncertainty = null;
         for (var i = 0; i < arguments.Count; i++)
         {
             var argument = arguments[i];
+            // 完整启动命令里的主类/JAR 之后是程序参数，不得将游戏参数当作 JVM 堆设置。
+            if (argument is "-jar" or "-m" or "--module" or "--source" ||
+                argument.StartsWith("--module=", StringComparison.Ordinal) ||
+                argument.StartsWith("--source=", StringComparison.Ordinal) ||
+                (!argument.StartsWith('-') && !argument.StartsWith('@')))
+                break;
             // 模块等参数的独立取值不是另一个 JVM 选项。
             if (argument is "--add-opens" or "--add-exports" or "--add-reads" or "--add-modules" or
                 "--module-path" or "-p" or "--upgrade-module-path" or "--limit-modules" or
-                "--patch-module" or "--enable-native-access" or "-cp" or "-classpath" or "--class-path")
+                "--patch-module" or "--enable-native-access" or "--enable-finalization" or "-cp" or "-classpath" or "--class-path")
             {
                 i++;
                 continue;
@@ -68,7 +91,7 @@ public static class MemoryLaunchPreviewPolicy
             error ??= "初始内存和最大内存必须大于 0。";
         if (initial > maximum)
             error ??= "初始内存大于最大内存，当前配置无法启动，请调整内存或自定义 JVM 参数。";
-        return new Preview(initial, maximum, overridden, error, uncertainty);
+        return new HeapArguments(initial, maximum, overridden, error, uncertainty);
     }
 
     private static bool TryParseBytes(string text, out long bytes)

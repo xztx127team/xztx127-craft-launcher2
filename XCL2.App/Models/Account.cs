@@ -19,7 +19,7 @@ public enum AccountType
 
 /// <summary>
 /// 单个账户记录。离线账户与微软账户共存于同一列表中，
-/// 通过 Type 区分。登录令牌只保留在本次运行的内存中，重启后需要重新登录。
+/// 通过 Type 区分。微软会话由当前 Windows 用户的独立加密缓存管理。
 /// </summary>
 public class Account
 {
@@ -35,11 +35,11 @@ public class Account
     /// </summary>
     public string Uuid { get; set; } = "";
 
-    /// <summary>微软账户：仅在当前进程内用于刷新会话，不参与账户序列化。</summary>
+    /// <summary>微软账户：不参与账户序列化，仅由 DPAPI 保护的本机会话缓存保存。</summary>
     [JsonIgnore]
     public string? MsRefreshToken { get; set; }
 
-    /// <summary>本次运行的游戏访问令牌；完整启动脚本按实际游戏参数保存，刷新令牌不参与导出。</summary>
+    /// <summary>游戏访问令牌；完整启动脚本按实际游戏参数保存，刷新令牌不参与导出。</summary>
     [JsonIgnore]
     public string? MinecraftAccessToken { get; set; }
 

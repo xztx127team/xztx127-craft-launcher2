@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Media.Animation;
 using XCL2.App.Services;
 
 namespace XCL2.App.Views;
@@ -77,14 +78,18 @@ public sealed class LauncherPointerLight : Grid
         _rim.Children.Clear();
         if (!_tracking) return;
         var color = (TryFindResource("GlowBrush") as SolidColorBrush)?.Color ?? SystemColors.HighlightColor;
-        AddSprite(_surface, 384, IsDialog ? .29 : .14);
+        AddSprite(_surface, IsDialog ? 340 : 520, IsDialog ? .26 : .20);
         AddSprite(_rim, 480, 1.4);
         if (_region.IsMouseOver) _frame.Move(Mouse.GetPosition(this));
 
         void AddSprite(Canvas layer, double diameter, double strength)
         {
             var lit = Color.FromArgb((byte)Math.Round(settings.LightStrength * strength), color.R, color.G, color.B);
-            var brush = new RadialGradientBrush(lit, Color.FromArgb(0, color.R, color.G, color.B));
+            var brush = new RadialGradientBrush();
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb(lit.A, (byte)((lit.R + 255) / 2),
+                (byte)((lit.G + 255) / 2), (byte)((lit.B + 255) / 2)), 0));
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(lit.A * .58), lit.R, lit.G, lit.B), .36));
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 1));
             brush.Freeze();
             var sprite = new Ellipse
             {
@@ -120,13 +125,26 @@ public sealed class LauncherPointerLight : Grid
     private void HideLight()
     {
         _frame.Cancel();
-        Opacity = 0;
+        FadeTo(0);
+    }
+
+    private bool _lit;
+    private void FadeTo(double level)
+    {
+        _lit = level > 0;
+        var previous = Opacity;
+        var time = AnimationSettingsService.Duration(_lit ? 120 : 220, AnimationKind.ControlFeedback);
+        BeginAnimation(OpacityProperty, null);
+        Opacity = level;
+        if (_tracking && time > TimeSpan.Zero)
+            BeginAnimation(OpacityProperty, new DoubleAnimation(previous, level, time)
+                { FillBehavior = FillBehavior.Stop, EasingFunction = new QuadraticEase() });
     }
 
     private void Position(Point point)
     {
         _offset.X = point.X;
         _offset.Y = point.Y;
-        if (Opacity == 0) Opacity = 1;
+        if (!_lit) FadeTo(1);
     }
 }

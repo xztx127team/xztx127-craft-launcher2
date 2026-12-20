@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using XCL2.App.Models;
 using XCL2.App.Services;
 
@@ -11,6 +12,14 @@ public partial class SettingsPage
 {
     private static readonly Point RestingReflection = new(0.18, 0.04);
     private readonly VisualBrush _settingsBackdrop = CreateCachedBackdropBrush();
+    private readonly BlurEffect _settingsBlur = new() { RenderingBias = RenderingBias.Performance };
+    private readonly RectangleGeometry _settingsFrostClip = new() { RadiusX = 20, RadiusY = 20 };
+    private bool _glassEventsAttached;
+    private bool _glassSurfaceInitialized;
+    private bool _settingsGlassVisible;
+    private bool _glassPreviewActive;
+    private bool _updatingGlassSurface;
+    private double _settingsBlurRadius;
 
     private static VisualBrush CreateCachedBackdropBrush()
     {
@@ -42,6 +51,8 @@ public partial class SettingsPage
     {
         _reflectionFrame = new PointerFrame(SetGlassReflection);
         GlassFrost.Background = _settingsBackdrop;
+        GlassFrost.Effect = null;
+        GlassFrostLayer.Clip = _settingsFrostClip;
         LiquidOpticsCheck.IsChecked = config.RefractiveGlassEnabled;
         GlassRefractionSlider.Value = config.GlassRefractionPercent;
         GlassReflection.Background = _settingsReflection;
@@ -69,11 +80,22 @@ public partial class SettingsPage
         MaterialBlurSlider.ValueChanged += (_, _) => UpdateGlassSurface();
         PointerStrengthSlider.ValueChanged += (_, _) => UpdateGlassSurface();
         GlassSurface.SizeChanged += GlassBackdropSizeChanged;
+        GlassSurface.IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) RestoreGlassPreview();
+            UpdateGlassSurface();
+        };
         GlassSurface.PreviewMouseMove += MoveGlassReflection;
         GlassSurface.MouseLeave += (_, _) => ResetGlassReflection();
         Loaded += (_, _) =>
         {
+            if (_glassEventsAttached) return;
+            _glassEventsAttached = true;
             SystemParameters.StaticPropertyChanged += GlassSystemSettingsChanged;
+            SurfaceAppearance.Changed += GlassEffectsChanged;
+            AnimationSettingsService.Changed += GlassEffectsChanged;
+            _owner.ConfigService.Saved += GlassEffectsChanged;
+            _owner.WallpaperMotionChanged += UpdateGlassBackdrop;
             _owner.CustomBackgroundSurface.SizeChanged += GlassBackdropSizeChanged;
             _owner.GlassThemeBackdrop.IsVisibleChanged += GlassBackdropVisibilityChanged;
             _owner.CustomBackgroundImageLayer.IsVisibleChanged += GlassBackdropVisibilityChanged;
@@ -82,14 +104,21 @@ public partial class SettingsPage
         };
         Unloaded += (_, _) =>
         {
+            _glassEventsAttached = false;
+            _glassSurfaceInitialized = false;
+            _settingsGlassVisible = false;
             SystemParameters.StaticPropertyChanged -= GlassSystemSettingsChanged;
+            SurfaceAppearance.Changed -= GlassEffectsChanged;
+            AnimationSettingsService.Changed -= GlassEffectsChanged;
+            _owner.ConfigService.Saved -= GlassEffectsChanged;
+            _owner.WallpaperMotionChanged -= UpdateGlassBackdrop;
             _owner.CustomBackgroundSurface.SizeChanged -= GlassBackdropSizeChanged;
             _owner.GlassThemeBackdrop.IsVisibleChanged -= GlassBackdropVisibilityChanged;
             _owner.CustomBackgroundImageLayer.IsVisibleChanged -= GlassBackdropVisibilityChanged;
             _owner.CustomBackgroundVideoLayer.IsVisibleChanged -= GlassBackdropVisibilityChanged;
             ResetGlassReflection();
-            _settingsBackdrop.Visual = null;
-            SurfaceAppearance.Load(_owner.ConfigService.Config);
+            HideGlassBackdrop();
+            RestoreGlassPreview();
         };
         UpdateGlassSurface();
     }
@@ -112,40 +141,114 @@ public partial class SettingsPage
 
     private void GlassSystemSettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SystemParameters.HighContrast)) UpdateGlassSurface();
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(SystemParameters.HighContrast)) GlassEffectsChanged();
+    }
+
+    private void GlassEffectsChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted) _ = Dispatcher.BeginInvoke(new Action(GlassEffectsChanged));
+            return;
+        }
+        // Global effect changes refresh availability without writing this page's
+        // draft back over another source of appearance settings.
+        if (_glassEventsAttached) UpdateGlassSurface(applyAppearance: false);
+    }
+
+    private void RestoreGlassPreview()
+    {
+        if (!_glassPreviewActive) return;
+        _glassPreviewActive = false;
+        SurfaceAppearance.Load(_owner.ConfigService.Config);
     }
 
     private void GlassBackdropSizeChanged(object sender, SizeChangedEventArgs e) => UpdateGlassBackdrop();
     private void GlassBackdropVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateGlassBackdrop();
 
-    private void UpdateGlassSurface()
+    private void UpdateGlassSurface(bool applyAppearance = true)
     {
-        bool enabled = SettingsGlassCheck.IsChecked == true && SurfaceAppearance.EffectsAllowed;
-        SettingsGlassControls.IsEnabled = SurfaceAppearance.EffectsAllowed && LiquidOpticsCheck.IsChecked == true || enabled || SurfaceAppearance.EffectsAllowed && (PageGlassCheck.IsChecked == true || DialogGlassCheck.IsChecked == true);
-        MaterialBlurSlider.IsEnabled = enabled || SurfaceAppearance.EffectsAllowed && (PageGlassCheck.IsChecked == true || DialogGlassCheck.IsChecked == true);
-        PointerStrengthSlider.IsEnabled = SurfaceAppearance.PointerAllowed && (PageLightCheck.IsChecked == true || CardLightCheck.IsChecked == true);
-        GlassLightSlider.IsEnabled = enabled;
-        SurfaceAppearance.Apply(new SurfaceAppearance(PageGlassCheck.IsChecked == true, DialogGlassCheck.IsChecked == true,
-            PageLightCheck.IsChecked == true, CardLightCheck.IsChecked == true, (int)PointerStrengthSlider.Value,
-            (int)MaterialBlurSlider.Value, (int)GlassTransparencySlider.Value, (int)GlassRefractionSlider.Value, LiquidOpticsCheck.IsChecked == true));
-        GlassBody.CornerRadius = new CornerRadius(enabled ? 20 : 10);
-        GlassBody.Opacity = enabled ? 1 - GlassTransparencySlider.Value / 100 : 1;
-        GlassFrost.Effect = enabled && MaterialBlurSlider.Value > 0
-            ? new System.Windows.Media.Effects.BlurEffect { Radius = MaterialBlurSlider.Value, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance } : null;
-        GlassTint.Opacity = enabled ? 0.45 : 0;
-        GlassLightLayer.Opacity = enabled ? GlassLightSlider.Value / 100 : 0;
-        if (!enabled || PageLightCheck.IsChecked != true) ResetGlassReflection();
-        UpdateGlassBackdrop();
+        if (_updatingGlassSurface) return;
+        _updatingGlassSurface = true;
+        try
+        {
+            var effectsAllowed = SurfaceAppearance.EffectsAllowed;
+            var pointerAllowed = SurfaceAppearance.PointerAllowed;
+            var enabled = SettingsGlassCheck.IsChecked == true && effectsAllowed;
+            var pageGlass = PageGlassCheck.IsChecked == true;
+            var dialogGlass = DialogGlassCheck.IsChecked == true;
+            var pageLight = PageLightCheck.IsChecked == true;
+            var cardLight = CardLightCheck.IsChecked == true;
+            var liquid = LiquidOpticsCheck.IsChecked == true;
+            var controlsEnabled = effectsAllowed && liquid || enabled || effectsAllowed && (pageGlass || dialogGlass);
+            var blurEnabled = enabled || effectsAllowed && (pageGlass || dialogGlass);
+            var pointerEnabled = pointerAllowed && (pageLight || cardLight);
+            if (SettingsGlassControls.IsEnabled != controlsEnabled) SettingsGlassControls.IsEnabled = controlsEnabled;
+            if (MaterialBlurSlider.IsEnabled != blurEnabled) MaterialBlurSlider.IsEnabled = blurEnabled;
+            if (PointerStrengthSlider.IsEnabled != pointerEnabled) PointerStrengthSlider.IsEnabled = pointerEnabled;
+            if (GlassLightSlider.IsEnabled != enabled) GlassLightSlider.IsEnabled = enabled;
+
+            if (applyAppearance && IsLoaded && IsVisible)
+            {
+                var current = SurfaceAppearance.Current;
+                var strength = (int)PointerStrengthSlider.Value;
+                var blur = (int)MaterialBlurSlider.Value;
+                var transparency = (int)GlassTransparencySlider.Value;
+                var refraction = (int)GlassRefractionSlider.Value;
+                _glassPreviewActive = true;
+                if (current.PageGlass != pageGlass || current.DialogGlass != dialogGlass || current.PageLight != pageLight ||
+                    current.CardLight != cardLight || current.LightStrength != strength || current.BlurRadius != blur ||
+                    current.Transparency != transparency || current.Refraction != refraction || current.Liquid != liquid)
+                    SurfaceAppearance.Apply(new SurfaceAppearance(pageGlass, dialogGlass, pageLight, cardLight,
+                        strength, blur, transparency, refraction, liquid));
+            }
+
+            var visible = enabled && IsLoaded && IsVisible;
+            var opacity = visible ? 1 - GlassTransparencySlider.Value / 100 : 1;
+            var radius = MaterialBlurSlider.Value;
+            var backdropChanged = !_glassSurfaceInitialized || _settingsGlassVisible != visible ||
+                GlassBody.Opacity != opacity || _settingsBlurRadius != radius;
+            _glassSurfaceInitialized = true;
+            _settingsGlassVisible = visible;
+            _settingsBlurRadius = radius;
+            var corners = new CornerRadius(visible ? 20 : 10);
+            if (GlassBody.CornerRadius != corners) GlassBody.CornerRadius = corners;
+            if (GlassBody.Opacity != opacity) GlassBody.Opacity = opacity;
+            var tint = visible ? 0.45 : 0;
+            if (GlassTint.Opacity != tint) GlassTint.Opacity = tint;
+            var tintVisibility = tint > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (GlassTint.Visibility != tintVisibility) GlassTint.Visibility = tintVisibility;
+            var light = visible ? GlassLightSlider.Value / 100 : 0;
+            if (GlassLightLayer.Opacity != light) GlassLightLayer.Opacity = light;
+            var lightVisibility = light > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (GlassLightLayer.Visibility != lightVisibility) GlassLightLayer.Visibility = lightVisibility;
+            if (!visible || light <= 0 || !pageLight || !pointerAllowed) ResetGlassReflection();
+            if (backdropChanged) UpdateGlassBackdrop();
+        }
+        finally { _updatingGlassSurface = false; }
+    }
+
+    private void HideGlassBackdrop()
+    {
+        if (_settingsBackdrop.Visual != null) _settingsBackdrop.Visual = null;
+        if (GlassFrost.Effect != null) GlassFrost.Effect = null;
+        if (GlassFrostLayer.Visibility != Visibility.Collapsed) GlassFrostLayer.Visibility = Visibility.Collapsed;
     }
 
     private void UpdateGlassBackdrop()
     {
-        bool hasWallpaper = _owner.CustomBackgroundImageLayer.IsVisible || _owner.CustomBackgroundVideoLayer.IsVisible || _owner.GlassThemeBackdrop.IsVisible;
-        if (!IsLoaded || !hasWallpaper || SettingsGlassCheck.IsChecked != true || !SurfaceAppearance.EffectsAllowed ||
+        // A fully opaque body hides the entire backdrop. Do not translate, sample,
+        // blur or update a clip when transparency is 0%.
+        if (!IsLoaded || !IsVisible || _owner.HasMovingWallpaper || !_settingsGlassVisible || GlassBody.Opacity >= 1 || !SurfaceAppearance.EffectsAllowed ||
             GlassSurface.ActualWidth <= 0 || GlassSurface.ActualHeight <= 0 || !_owner.IsAncestorOf(GlassSurface))
         {
-            _settingsBackdrop.Visual = null;
-            GlassFrostLayer.Visibility = Visibility.Collapsed;
+            HideGlassBackdrop();
+            return;
+        }
+        var hasWallpaper = _owner.CustomBackgroundImageLayer.IsVisible || _owner.CustomBackgroundVideoLayer.IsVisible || _owner.GlassThemeBackdrop.IsVisible;
+        if (!hasWallpaper)
+        {
+            HideGlassBackdrop();
             return;
         }
 
@@ -156,16 +259,19 @@ public partial class SettingsPage
         var bounds = new Rect(location, GlassSurface.RenderSize);
         var frostBounds = bounds;
         frostBounds.Inflate(-GlassFrost.Margin.Left, -GlassFrost.Margin.Top);
-        _settingsBackdrop.Viewbox = frostBounds;
-        _settingsBackdrop.Visual = GlassBody.Opacity < 1 ? backdrop : null;
-        GlassFrostLayer.Clip = new RectangleGeometry(new Rect(GlassSurface.RenderSize), 20, 20);
-        GlassFrostLayer.Visibility = _settingsBackdrop.Visual != null ? Visibility.Visible : Visibility.Collapsed;
-
+        if (_settingsBackdrop.Viewbox != frostBounds) _settingsBackdrop.Viewbox = frostBounds;
+        if (!ReferenceEquals(_settingsBackdrop.Visual, backdrop)) _settingsBackdrop.Visual = backdrop;
+        var clipBounds = new Rect(GlassSurface.RenderSize);
+        if (_settingsFrostClip.Rect != clipBounds) _settingsFrostClip.Rect = clipBounds;
+        if (_settingsBlurRadius > 0 && _settingsBlur.Radius != _settingsBlurRadius) _settingsBlur.Radius = _settingsBlurRadius;
+        Effect? effect = _settingsBlurRadius > 0 ? _settingsBlur : null;
+        if (!ReferenceEquals(GlassFrost.Effect, effect)) GlassFrost.Effect = effect;
+        if (GlassFrostLayer.Visibility != Visibility.Visible) GlassFrostLayer.Visibility = Visibility.Visible;
     }
 
     private void MoveGlassReflection(object sender, MouseEventArgs e)
     {
-        if (GlassLightLayer.Opacity <= 0 || !SurfaceAppearance.Current.PageLight || !SurfaceAppearance.PointerAllowed) return;
+        if (!IsLoaded || !IsVisible || GlassLightLayer.Opacity <= 0 || !SurfaceAppearance.Current.PageLight || !SurfaceAppearance.PointerAllowed) return;
         if (GlassSurface.ActualWidth < 1 || GlassSurface.ActualHeight < 1) return;
 
         var point = e.GetPosition(GlassSurface);
@@ -181,7 +287,7 @@ public partial class SettingsPage
 
     private void SetGlassReflection(Point position)
     {
-        _settingsReflection.Center = position;
-        _settingsReflection.GradientOrigin = position;
+        if (_settingsReflection.Center != position) _settingsReflection.Center = position;
+        if (_settingsReflection.GradientOrigin != position) _settingsReflection.GradientOrigin = position;
     }
 }

@@ -31,11 +31,7 @@ internal static class PluginWorker
             if (configuration.ExecutionMode == XCL2.App.Models.PluginExecutionMode.Sandbox)
                 PluginSandboxNative.DemandCurrentSandbox();
             else
-            {
-                using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
-                if (new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
-                    throw new InvalidOperationException("设备运行不允许管理员权限。");
-            }
+                PluginSandboxNative.DemandCurrentUserProcess();
             // The parent validates our process ID before answering hello. We also bind
             // the server PID before sending the session token. No plugin DLL is loaded yet.
             remote = PluginRemoteClient.ConnectAsync(configuration.PipeName, configuration.SessionToken,

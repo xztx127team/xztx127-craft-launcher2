@@ -13,12 +13,17 @@ internal static partial class WindowPinService
     internal sealed record Pin(KnownWindowInfo Target, bool PreviouslyOnTop, string? GameSession);
     private static readonly Dictionary<IntPtr, Pin> Pins = new();
     private static readonly HashSet<IntPtr> Pending = new();
+    private static readonly Dictionary<IntPtr,Broker> Brokers = new();
+    private static void ReleaseBroker(IntPtr hwnd)
+    {
+        if (Brokers.Remove(hwnd,out var process)) process.Dispose();
+    }
     internal static event Action<KnownWindowInfo>? ManualChoice;
     private static Window? _owner;
     private const int ExtendedStyle = -20, TopmostStyle = 8;
 
     public static IReadOnlyList<KnownWindowInfo> ReadWindows(bool includeLauncher = false, bool includeMinimized = false) =>
-        KnownWindowCatalog.Read(includeUntitledApps: true).Where(window => (includeMinimized || !IsIconic(window.Handle)) &&
+        KnownWindowCatalog.Read(includeUntitledApps: true, allApplicationWindows: true).Where(window => (includeMinimized || !IsIconic(window.Handle)) &&
             !KnownWindowCatalog.IsShellWindowClass(window.WindowClass) &&
             (includeLauncher || window.Pid != Environment.ProcessId || WindowTitlePolicy.IsGameWindowClass(window.WindowClass))).ToArray();
 
@@ -29,16 +34,18 @@ internal static partial class WindowPinService
         return IsOnTop(window.Handle) ? WindowPinMode.On : WindowPinMode.Off;
     }
 
-    public static async Task<WindowPinResult> ApplyAsync(KnownWindowInfo window, WindowPinMode mode, bool remember = false)
+    public static async Task<WindowPinResult> ApplyAsync(KnownWindowInfo window, WindowPinMode mode, bool remember = false, bool elevate = false)
     {
         if (_owner == null || !IsSameWindow(window) || !IsWindowVisible(window.Handle))
             return WindowPinResult.Gone;
         _owner.Dispatcher.VerifyAccess();
         if (!Pending.Add(window.Handle)) return WindowPinResult.Failed;
+        Broker? candidate = null;
         try
         {
             if (!Pins.TryGetValue(window.Handle, out var existing) || !IsSameWindow(existing.Target))
             {
+                ReleaseBroker(window.Handle);
                 Bindings.Remove(window.Handle);
                 Pins.Remove(window.Handle);
             }
@@ -46,12 +53,26 @@ internal static partial class WindowPinService
             if (_owner == null || !IsSameWindow(window) || !IsWindowVisible(window.Handle)) return WindowPinResult.Gone;
             if (remember && mode == WindowPinMode.Forced && newRule == null) return WindowPinResult.Denied;
             bool onTop = mode != WindowPinMode.Off;
-            bool original = IsOnTop(window.Handle);
+            bool nativeBefore = IsOnTop(window.Handle);
+            bool original = nativeBefore;
             if (Pins.TryGetValue(window.Handle, out var previous) && IsSameWindow(previous.Target))
                 original = previous.PreviouslyOnTop;
+            var needBroker = mode == WindowPinMode.Forced && elevate && !IsElevated();
+            if (needBroker && !Brokers.ContainsKey(window.Handle))
+            {
+                candidate = new Broker();
+                if (!await candidate.StartAsync(window,nativeBefore)) return WindowPinResult.Denied;
+                if (_owner == null || !IsSameWindow(window)) return WindowPinResult.Gone;
+            }
+            if (!needBroker && Brokers.TryGetValue(window.Handle, out var broker))
+            {
+                await broker.StopAsync();
+                ReleaseBroker(window.Handle);
+                if (_owner == null || !IsSameWindow(window)) return WindowPinResult.Gone;
+            }
             if (mode == WindowPinMode.Forced || IsOnTop(window.Handle) != onTop)
             {
-                if (!TrySetTopmost(window.Handle, onTop))
+                if (!needBroker && !TrySetTopmost(window.Handle, onTop))
                     return Marshal.GetLastWin32Error() == 5 ? WindowPinResult.Denied : WindowPinResult.Failed;
                 // ASYNCWINDOWPOS never waits on a foreign input queue. Confirm the observable result.
                 for (int i = 0; i < 12 && IsSameWindow(window) && IsOnTop(window.Handle) != onTop; i++)
@@ -64,6 +85,24 @@ internal static partial class WindowPinService
                 }
                 if (IsOnTop(window.Handle) != onTop) return WindowPinResult.Failed;
             }
+            // A saved rule can be removed while the native window request is pending.
+            if (newRule is { Existing: true } && !SavedRules.Contains(newRule.Rule))
+            {
+                TrySetTopmost(window.Handle, original);
+                return WindowPinResult.Failed;
+            }
+            // Commit the rule before changing the runtime registries. A failed save restores the native state.
+            try { RememberChoice(window, mode, newRule); }
+            catch
+            {
+                if (IsSameWindow(window) && nativeBefore != onTop) TrySetTopmost(window.Handle, nativeBefore);
+                throw;
+            }
+            if (candidate != null)
+            {
+                Brokers[window.Handle] = candidate;
+                candidate = null;
+            }
             // Only change enforcement and game overrides after Windows confirms the request.
             if (mode == WindowPinMode.Forced) Pins[window.Handle] = new(window, original, null);
             else Pins.Remove(window.Handle);
@@ -75,12 +114,12 @@ internal static partial class WindowPinService
                     if (new System.Windows.Interop.WindowInteropHelper(own).Handle == window.Handle)
                     { own.Topmost = false; break; }
             }
-            RememberChoice(window, mode, newRule);
             ManualChoice?.Invoke(window);
             return WindowPinResult.Applied;
         }
         finally
         {
+            candidate?.Dispose();
             Pending.Remove(window.Handle);
             ForcedTopmostService.Refresh();
         }
@@ -95,6 +134,7 @@ internal static partial class WindowPinService
             var window = pin.Target;
             if (!IsSameWindow(window))
             {
+                ReleaseBroker(window.Handle);
                 Pins.Remove(window.Handle);
                 Bindings.Remove(window.Handle);
             }
@@ -155,6 +195,7 @@ internal static partial class WindowPinService
     internal static void Release(Pin pin)
     {
         if (!Pins.TryGetValue(pin.Target.Handle, out var current) || !ReferenceEquals(current, pin)) return;
+        ReleaseBroker(pin.Target.Handle);
         Pins.Remove(pin.Target.Handle);
         if (IsSameWindow(pin.Target))
             TrySetTopmost(pin.Target.Handle, pin.PreviouslyOnTop);
@@ -166,6 +207,7 @@ internal static partial class WindowPinService
         StopPersistence();
         _owner = null;
         foreach (var pin in Pins.Values.ToArray()) Release(pin);
+        foreach (var hwnd in Brokers.Keys.ToArray()) ReleaseBroker(hwnd);
         ForcedTopmostService.Refresh();
     }
 

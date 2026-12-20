@@ -727,7 +727,7 @@ public class LeviLaminaService
             var temporary = Path.Combine(parent, ".xcl2-levilamina-" + Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
-                using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+                using var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(30));
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) XCL2-Launcher/1.0");
                 using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
                 resp.EnsureSuccessStatusCode();
@@ -821,7 +821,7 @@ public class LeviLaminaService
 
     private static HttpClient CreateHttp()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+        var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(2));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) XCL2-Launcher/1.0");
         return http;
     }

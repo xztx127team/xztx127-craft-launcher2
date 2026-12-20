@@ -27,7 +27,8 @@ public sealed record SavedWindowPin(string Executable, string WindowClass, strin
     {
         if (!string.Equals(Executable, candidate.Executable, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(StableClass(WindowClass), StableClass(candidate.WindowClass), StringComparison.Ordinal)) return 0;
-        if (IsLauncherMain) return candidate.IsLauncherMain ? 4 : 0;
+        if (IsLauncherMain || candidate.IsLauncherMain)
+            return IsLauncherMain && candidate.IsLauncherMain ? 4 : 0;
         var verifiedGame = MinecraftDirectory != null && candidate.MinecraftDirectory != null;
         if (verifiedGame && (!string.Equals(MinecraftDirectory, candidate.MinecraftDirectory, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(MinecraftVersion, candidate.MinecraftVersion, StringComparison.Ordinal))) return 0;

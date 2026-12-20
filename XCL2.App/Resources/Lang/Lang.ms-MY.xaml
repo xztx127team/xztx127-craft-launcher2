@@ -1092,7 +1092,7 @@ Kata laluan hanya dikendalikan oleh hos.</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_read">Baca projek dipilih pengguna, cari fail dan baca secara berbahagian</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">Ubah hanya draf projek pemalam dalam direktori dilindungi hos; projek luar baca sahaja, konfigurasi pelancaran dan fail boleh laksana tidak boleh ditulis ganti</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">Simpan, kemas kini dan pulihkan langkah tugas serta titik semak pemalam ini</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">Ubah kad, tajuk, warna dan kepadatan pratonton WinUI 3 asli</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">Ubah kad, tajuk, warna dan kepadatan pratonton WPF asli</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">Baca tetapan dunia Java dalam direktori dikonfigurasi</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">Ubah simpanan dunia selepas pengesahan pengguna setiap operasi dan sandaran automatik</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">Baca nama akaun dan UUID tanpa kelayakan</system:String>

@@ -1099,7 +1099,7 @@ Vaše heslo zpracovává pouze hostitelská aplikace.</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_read">Číst uživatelem vybrané projekty, vyhledávat soubory a číst je po částech</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Měnit pouze návrhy projektů zásuvného modulu v adresářích chráněných hostitelem; externí projekty jsou jen pro čtení a nelze přepisovat spouštěcí konfiguraci ani spustitelné soubory</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">Ukládat, aktualizovat a obnovovat kroky úloh a kontrolní body tohoto zásuvného modulu</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">Měnit karty, nadpisy, barvy a hustotu nativních náhledů WinUI 3</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">Měnit karty, nadpisy, barvy a hustotu nativních náhledů WPF</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">Číst nastavení světů Java v nakonfigurovaných adresářích</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Měnit uložené světy po schválení každé operace uživatelem a vytvoření automatické zálohy</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Číst názvy účtů a UUID bez přihlašovacích údajů</system:String>

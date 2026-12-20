@@ -14,6 +14,14 @@ public partial class SettingsPage
 {
     private sealed record ExperienceEditor(PropertyInfo Property, ExperiencePreferenceAttribute Preference, FrameworkElement Control);
     private readonly List<ExperienceEditor> _experienceEditors = new();
+    private readonly Dictionary<FrameworkElement, ExperienceEditor> _experienceEditorByControl = new();
+    private readonly Dictionary<Expander, (Lazy<string> SearchText, Action Build)> _lazyExperienceGroups = new();
+    private static readonly Lazy<(PropertyInfo Property, ExperiencePreferenceAttribute Preference)[]> ExperienceProperties = new(() =>
+        typeof(AppConfig).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(property => (Property: property, Preference: property.GetCustomAttribute<ExperiencePreferenceAttribute>()))
+            .Where(item => item.Preference != null && item.Property.CanRead && item.Property.CanWrite && IsExperienceType(item.Property.PropertyType))
+            .OrderBy(item => item.Preference!.Group, StringComparer.Ordinal).ThenBy(item => item.Property.MetadataToken)
+            .Select(item => (item.Property, item.Preference!)).ToArray());
     private readonly List<(Slider Slider, TextBox Editor)> _preciseSliderEditors = new();
 
     private void InitializeExperienceSettings(AppConfig cfg)
@@ -22,53 +30,73 @@ public partial class SettingsPage
         var note = new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_c6395e42a2f6dd5e", "低频功能在对应页面菜单中使用；这里仅设置行为。新设置遵循本页的保存、自动保存与撤销规则。"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10), FontSize = 12 };
         note.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         section.Children.Add(note);
-        var properties = typeof(AppConfig).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Select(property => (Property: property, Preference: property.GetCustomAttribute<ExperiencePreferenceAttribute>()))
-            .Where(item => item.Preference != null && item.Property.CanRead && item.Property.CanWrite && IsExperienceType(item.Property.PropertyType))
-            .OrderBy(item => item.Preference!.Group, StringComparer.Ordinal).ThenBy(item => item.Property.MetadataToken);
-        foreach (var group in properties.GroupBy(item => item.Preference!.Group))
+        foreach (var group in ExperienceProperties.Value.GroupBy(item => item.Preference.Group))
         {
-            var body = new StackPanel { Margin = new Thickness(8, 8, 8, 4) };
-            foreach (var (property, preference) in group)
-            {
-                var attribute = preference!;
-                var label = ExperienceText(property, ExperiencePreferenceTextPart.Label, attribute.Label);
-                var descriptionText = ExperienceText(property, ExperiencePreferenceTextPart.Description, attribute.Description);
-                var unit = ExperienceText(property, ExperiencePreferenceTextPart.Unit, attribute.Unit);
-                var control = CreateExperienceControl(property, attribute, property.GetValue(cfg));
-                control.Name = "Experience_" + property.Name;
-                control.ToolTip = descriptionText.Length == 0 ? label : descriptionText;
-                if (control is CheckBox) body.Children.Add(control);
-                else
-                {
-                    body.Children.Add(new TextBlock { Text = unit.Length == 0 ? label : Loc.F("Str_Experience_LabelWithUnit", "{0}（{1}）", label, unit), Margin = new Thickness(0, 0, 0, 4), TextWrapping = TextWrapping.Wrap });
-                    body.Children.Add(control);
-                }
-                if (attribute.Description.Length > 0)
-                {
-                    var description = new TextBlock { Text = descriptionText, TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 0, 0, 10) };
-                    description.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-                    body.Children.Add(description);
-                }
-                if (property.Name == nameof(AppConfig.EnableAprilFoolsEasterEggs) && control is CheckBox aprilFools)
-                    InitializeAprilFoolsCloseControls(aprilFools, body);
-                _experienceEditors.Add(new ExperienceEditor(property, attribute, control));
-                if (property.Name == nameof(AppConfig.Ux50InputMemoryUnits) && control is CheckBox units)
-                { units.Checked += MemoryOptions_Changed; units.Unchecked += MemoryOptions_Changed; }
-                if (property.Name == nameof(AppConfig.Ux50InputPreciseSliders) && control is CheckBox precise)
-                {
-                    precise.Checked += (_, _) => RefreshPreciseSliderEditors(validateDraft: true);
-                    precise.Unchecked += (_, _) => RefreshPreciseSliderEditors(validateDraft: true);
-                }
-            }
             var groupProperty = group.First().Property;
-            section.Children.Add(new Expander
+            var expander = new Expander
             {
                 Name = "ExperienceGroup_" + ExperiencePreferenceTextCatalog.KeyFor(groupProperty.Name, ExperiencePreferenceTextPart.Group),
-                Tag = group.Key, // Source identity is never replaced by its translated display label.
+                Tag = group.Key,
                 Header = ExperienceText(groupProperty, ExperiencePreferenceTextPart.Group, group.Key),
-                IsExpanded = false, Content = body, Margin = new Thickness(0, 0, 0, 8)
-            });
+                IsExpanded = false, Margin = new Thickness(0, 0, 0, 8)
+            };
+            bool created = false;
+            void Build()
+            {
+                if (created) return;
+                MaterializeSettingsSection(expander, () =>
+                {
+                    var firstNewEditor = _experienceEditors.Count;
+                    var body = new StackPanel { Margin = new Thickness(8, 8, 8, 4) };
+                    foreach (var (property, preference) in group)
+                    {
+                        var attribute = preference!;
+                        var label = ExperienceText(property, ExperiencePreferenceTextPart.Label, attribute.Label);
+                        var descriptionText = ExperienceText(property, ExperiencePreferenceTextPart.Description, attribute.Description);
+                        var unit = ExperienceText(property, ExperiencePreferenceTextPart.Unit, attribute.Unit);
+                        var control = CreateExperienceControl(property, attribute, property.GetValue(_owner.ConfigService.Config));
+                        control.Name = "Experience_" + property.Name;
+                        control.ToolTip = descriptionText.Length == 0 ? label : descriptionText;
+                        if (control is CheckBox) body.Children.Add(control);
+                        else
+                        {
+                            body.Children.Add(new TextBlock { Text = unit.Length == 0 ? label : Loc.F("Str_Experience_LabelWithUnit", "{0}（{1}）", label, unit), Margin = new Thickness(0, 0, 0, 4), TextWrapping = TextWrapping.Wrap });
+                            body.Children.Add(control);
+                        }
+                        if (attribute.Description.Length > 0)
+                        {
+                            var description = new TextBlock { Text = descriptionText, TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 0, 0, 10) };
+                            description.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+                            body.Children.Add(description);
+                        }
+                        if (property.Name == nameof(AppConfig.EnableAprilFoolsEasterEggs) && control is CheckBox aprilFools)
+                            InitializeAprilFoolsCloseControls(aprilFools, body);
+                        var editor = new ExperienceEditor(property, attribute, control);
+                        _experienceEditors.Add(editor);
+                        _experienceEditorByControl[control] = editor;
+                        if (property.Name == nameof(AppConfig.Ux50InputMemoryUnits) && control is CheckBox units)
+                        { units.Checked += MemoryOptions_Changed; units.Unchecked += MemoryOptions_Changed; }
+                        if (property.Name == nameof(AppConfig.Ux50InputPreciseSliders) && control is CheckBox precise)
+                        {
+                            precise.Checked += (_, _) => RefreshPreciseSliderEditors(validateDraft: true);
+                            precise.Unchecked += (_, _) => RefreshPreciseSliderEditors(validateDraft: true);
+                        }
+                    }
+                    expander.Content = body;
+                    if (_uxSettingsReady)
+                    {
+                        RegisterExperienceDefaults(firstNewEditor);
+                        if (expander.Header is string header) InstallUxGroupResetMenu(expander, header);
+                    }
+                });
+                created = true;
+            }
+            expander.Expanded += (_, e) => { if (ReferenceEquals(e.OriginalSource, expander)) Build(); };
+            var searchText = new Lazy<string>(() => FeatureSearchMatcher.Normalize(string.Join(" ", group.Select(item =>
+                ExperienceText(item.Property, ExperiencePreferenceTextPart.Label, item.Preference.Label) + " " +
+                ExperienceText(item.Property, ExperiencePreferenceTextPart.Description, item.Preference.Description)))));
+            _lazyExperienceGroups[expander] = (searchText, Build);
+            section.Children.Add(expander);
         }
         var clear = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_c612df71543c1558", "清除文件选择目录记录"), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 4, 0, 0) };
         clear.Click += (_, _) =>
@@ -88,9 +116,9 @@ public partial class SettingsPage
         groupRoot.ContextMenu = new ContextMenu();
         groupRoot.ContextMenu.Items.Add(help);
         // Keep the existing save area at the bottom; all optional preferences remain collapsed.
-        var index = Math.Max(0, SettingsRootPanel.Children.IndexOf(UxChangeSummaryButton) - 1);
-        SettingsRootPanel.Children.Insert(index, groupRoot);
-        InstallPreciseSliderEditors();
+        var index = Math.Max(0, SettingsRootPanel.Items.IndexOf(UxChangeSummaryButton) - 1);
+        SettingsRootPanel.Items.Insert(index, groupRoot);
+        InstallPreciseSliderEditors(AnimationSpeedSlider, UiZoomSlider, MouseWheelSensitivitySlider, WindowOpacitySlider, GlobalWindowOpacitySlider, TextOpacitySlider, ModSnapshotCountSlider, ModSnapshotSpaceSlider);
         RefreshPreciseSliderEditors();
         foreach (var input in new[] { MinMemBox, MaxMemBox, DynamicMinMbBox, DynamicMaxMbBox, FixedMemoryMbBox })
             InputExperienceService.SetRole(input, ExperienceInputRole.Memory);
@@ -215,16 +243,16 @@ public partial class SettingsPage
     private object MeaningfulInputValue(TextBox input)
     {
         if (InputExperienceService.GetRole(input) == ExperienceInputRole.Memory && InputExperiencePolicy.TryParseMemoryMb(input.Text, MemoryUnitsEnabled, out var mb)) return mb;
-        var editor = _experienceEditors.FirstOrDefault(item => ReferenceEquals(item.Control, input));
+        _experienceEditorByControl.TryGetValue(input, out var editor);
         return editor != null && editor.Property.PropertyType != typeof(string) && TryReadExperienceValue(editor, out var value) ? value ?? input.Text : input.Text;
     }
 
-    private void RegisterExperienceDefaults(AppConfig defaults)
+    private void RegisterExperienceDefaults(int firstNewEditor = 0)
     {
-        foreach (var editor in _experienceEditors)
+        foreach (var editor in _experienceEditors.Skip(firstNewEditor))
             RegisterUxReset(editor.Control, () =>
             {
-                var value = editor.Property.GetValue(defaults);
+                var value = editor.Property.GetValue(_pageDefaults);
                 if (editor.Control is ComboBox combo) combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, value));
                 else ApplyUxDefault(editor.Control, value);
             });
@@ -249,10 +277,10 @@ public partial class SettingsPage
         }
     }
 
-    private void InstallPreciseSliderEditors()
+    private void InstallPreciseSliderEditors(params Slider[] sliders)
     {
         // A small set of normal scalar controls; color composition and geometry editing keep their own UI.
-        foreach (var slider in new[] { AnimationSpeedSlider, UiZoomSlider, MouseWheelSensitivitySlider, WindowOpacitySlider, GlobalWindowOpacitySlider, TextOpacitySlider, PerformanceOverlayFontSlider, PerformanceOverlayOpacitySlider, ModSnapshotCountSlider, ModSnapshotSpaceSlider })
+        foreach (var slider in sliders)
         {
             if (slider.Parent is not Panel parent) continue;
             var index = parent.Children.IndexOf(slider);

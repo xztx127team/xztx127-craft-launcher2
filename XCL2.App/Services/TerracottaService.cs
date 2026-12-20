@@ -12,7 +12,7 @@ namespace XCL2.App.Services;
 /// 运行未经修改的 Terracotta；原生模式使用上游 v0.4.2 的 --hmcl 端口文件协议。
 /// 通过实际 HTTP API 为 WPF 原生控件提供房间、成员、连接与日志数据，不打开网页。
 /// </summary>
-public class TerracottaService
+public partial class TerracottaService
 {
     private static readonly object ExtractionLock = new();
     private static readonly SemaphoreSlim LaunchGate = new(1, 1);
@@ -23,6 +23,7 @@ public class TerracottaService
     public sealed record Session(Uri Endpoint, string Version, string EasyTierVersion)
     {
         public TerracottaMetadata? Metadata { get; init; }
+        public bool IsOwnedByLauncher { get; init; }
     }
 
     public Task<Session> LaunchNativeAsync(string? configuredOverridePath, CancellationToken token = default)
@@ -39,9 +40,6 @@ public class TerracottaService
         => _api.JoinRoomAsync(endpoint, roomCode, player, publicNodes, token);
     public Task<TerracottaRoomState> LeaveRoomAsync(Uri endpoint, CancellationToken token = default)
         => _api.LeaveRoomAsync(endpoint, token);
-    /// <summary>显式退出全局服务；不能用于页面离开或取消等待。</summary>
-    public Task<TerracottaServiceStopResult> StopServiceAsync(Uri endpoint, CancellationToken token = default)
-        => _api.StopServiceAsync(endpoint, token);
 
     public const string ReleasesUrl = "https://github.com/burningtnt/Terracotta/releases";
     public const string ProjectHomeUrl = "https://github.com/burningtnt/Terracotta";
@@ -107,31 +105,32 @@ public class TerracottaService
     }
 
     /// <summary>拉起陶瓦联机的窗口。内部会先确保文件已就绪(内置版本首次使用时自动释放)。</summary>
-    public void Launch(string? configuredOverridePath)
-    {
-        var executablePath = ResolveExecutable(configuredOverridePath);
-        Process.Start(new ProcessStartInfo(executablePath)
-        {
-            UseShellExecute = true,
-            WorkingDirectory = Path.GetDirectoryName(executablePath) ?? Environment.CurrentDirectory
-        });
-    }
+    public void Launch(string? configuredOverridePath) => LaunchTrackedProgram(configuredOverridePath);
 
-    public async Task<Session> LaunchEmbeddedAsync(string? configuredOverridePath, CancellationToken token = default)
+    private async Task<Session> LaunchEmbeddedTrackedAsync(string? configuredOverridePath, long revision)
     {
-        await LaunchGate.WaitAsync(token).ConfigureAwait(false);
+        await LaunchGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            var executable = await Task.Run(() => ResolveExecutable(configuredOverridePath), token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            if (CachedSession is { } cached && string.Equals(cached.Executable, executable, StringComparison.OrdinalIgnoreCase))
+            lock (LifetimeGate)
+                if (revision != _stopRevision || _stoppingSoftware)
+                    throw new InvalidOperationException(Loc.T("Str_Multiplayer_StopBusy", "联机软件正在停止，请稍候。"));
+            var executable = await Task.Run(() => ResolveExecutable(configuredOverridePath)).ConfigureAwait(false);
+            (string Executable, Session Session)? cached;
+            lock (LifetimeGate) cached = CachedSession;
+            if (cached is { } existing && string.Equals(existing.Executable, executable, StringComparison.OrdinalIgnoreCase))
             {
-                try { return await ReadSessionAsync(cached.Session.Endpoint, token).ConfigureAwait(false); }
-                catch (Exception ex) when (ex is HttpRequestException or JsonException or KeyNotFoundException or IOException) { CachedSession = null; }
-                catch (OperationCanceledException) when (!token.IsCancellationRequested) { CachedSession = null; }
+                try
+                {
+                    var refreshed = TrackSession(await ReadSessionAsync(existing.Session.Endpoint, CancellationToken.None).ConfigureAwait(false));
+                    lock (LifetimeGate) CachedSession = (executable, refreshed);
+                    return refreshed;
+                }
+                catch (Exception ex) when (ex is HttpRequestException or JsonException or KeyNotFoundException or IOException or OperationCanceledException)
+                { lock (LifetimeGate) CachedSession = null; }
             }
-            var session = await LaunchEmbeddedCoreAsync(executable, token).ConfigureAwait(false);
-            CachedSession = (executable, session);
+            var session = await LaunchEmbeddedCoreAsync(executable, CancellationToken.None).ConfigureAwait(false);
+            lock (LifetimeGate) CachedSession = (executable, session);
             return session;
         }
         finally { LaunchGate.Release(); }
@@ -156,6 +155,7 @@ public class TerracottaService
             token.ThrowIfCancellationRequested();
             helper = Process.Start(TerracottaProtocol.CreateEmbeddedStart(executable, portFile))
                 ?? throw new InvalidOperationException("陶瓦进程未能启动。");
+            TrackStartedProcess(helper);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(14));
             Exception? lastFailure = null;
@@ -167,7 +167,8 @@ public class TerracottaService
                     if (File.Exists(portFile) && new FileInfo(portFile).Length is > 0 and <= 4096)
                     {
                         var endpoint = TerracottaProtocol.ReadEndpoint(await File.ReadAllTextAsync(portFile, timeout.Token).ConfigureAwait(false));
-                        return await ReadSessionAsync(endpoint, timeout.Token).ConfigureAwait(false);
+                        var session = await ReadSessionAsync(endpoint, timeout.Token).ConfigureAwait(false);
+                        return TrackSession(session, helper);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or JsonException or HttpRequestException or KeyNotFoundException)
@@ -191,16 +192,15 @@ public class TerracottaService
         {
             // 上游父进程也会观察该端口文件，保留 15 秒让其完成握手；取消时也清理迟到文件。
             // 不结束全局 Terracotta 核心：它可能正被其他页面或启动器复用。
-            _ = CleanupHandshakeAsync(portFile, helper);
+            _ = CleanupHandshakeAsync(portFile);
         }
     }
 
-    private static async Task CleanupHandshakeAsync(string portFile, Process? helper)
+    private static async Task CleanupHandshakeAsync(string portFile)
     {
         await Task.Delay(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
         try { File.Delete(portFile); File.Delete(portFile + ".tmp"); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        finally { helper?.Dispose(); }
     }
 
     public async Task<string> ReadLogAsync(Uri endpoint, CancellationToken token)

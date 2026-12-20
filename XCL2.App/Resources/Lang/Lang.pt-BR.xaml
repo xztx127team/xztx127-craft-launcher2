@@ -1123,7 +1123,7 @@ Sua senha é processada apenas pelo anfitrião.</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_read">Ler projetos selecionados pelo usuário, pesquisar arquivos e lê-los por seções</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Modificar apenas rascunhos de projetos de plugins em diretórios protegidos pelo anfitrião; os projetos externos são somente leitura e não é possível sobrescrever configurações de inicialização ou executáveis</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">Salvar, atualizar e restaurar as etapas das tarefas e os pontos de recuperação deste plugin</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">Alterar os cartões de visualização prévia nativos do WinUI 3, os títulos, as cores e a densidade</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">Alterar os cartões de visualização prévia nativos do WPF, os títulos, as cores e a densidade</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">Ler as configurações dos mundos Java nos diretórios configurados</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Modificar os mundos salvos após aprovação do usuário para cada operação e backup automático</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Ler nomes de contas e UUIDs, sem credenciais</system:String>

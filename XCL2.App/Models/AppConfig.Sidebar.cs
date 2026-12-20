@@ -32,6 +32,10 @@ public partial class AppConfig
     public bool SidebarShowNavigationIcons { get; set; } = true;
     public bool SidebarStartCollapsed { get; set; }
 
+    public List<string> SidebarNavigationOrder { get; set; } = new();
+    public List<string> PreviewNavigationOrder { get; set; } = new();
+    public List<string> PreviewCategoryOrder { get; set; } = new();
+
     public Dictionary<string, string> SidebarLabels
     {
         get => _sidebarLabels;

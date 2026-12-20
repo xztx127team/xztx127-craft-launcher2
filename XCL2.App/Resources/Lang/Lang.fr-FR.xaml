@@ -1094,7 +1094,7 @@ Votre mot de passe est traité uniquement par l’hôte.</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_read">Lire les projets sélectionnés par l’utilisateur, rechercher des fichiers et les lire par sections</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Modifier uniquement les brouillons de projets d’extension dans les dossiers protégés par l’hôte ; les projets externes sont en lecture seule, et les configurations de lancement ou les exécutables ne peuvent pas être écrasés</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">Enregistrer, mettre à jour et restaurer les étapes des tâches et les points de reprise de cette extension</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">Modifier les cartes d’aperçu WinUI 3 natives, les titres, les couleurs et la densité</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">Modifier les cartes d’aperçu WPF natives, les titres, les couleurs et la densité</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">Lire les paramètres des mondes Java dans les dossiers configurés</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Modifier les sauvegardes des mondes après approbation de l’utilisateur pour chaque opération et sauvegarde automatique</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Lire les noms des comptes et leurs UUID, sans les identifiants d’authentification</system:String>

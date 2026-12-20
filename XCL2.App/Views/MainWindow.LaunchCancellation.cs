@@ -6,6 +6,40 @@ namespace XCL2.App.Views;
 
 public partial class MainWindow
 {
+    private void CompleteLaunchUiState(CancellationTokenSource cancellation)
+    {
+        // A completed run must never clear a later run entered from an embedded dialog.
+        if (!ReferenceEquals(_launchCts, cancellation)) return;
+        _launchCts = null;
+        _isCancelLaunchState = false;
+        // The click timestamp already protects rapid clicks; cleanup must not await a
+        // cosmetic cooldown while crash diagnostics offer a retry action.
+        _lastLaunchStateSwitchAtUtc = DateTime.UtcNow - LaunchStateSwitchGuard;
+        LaunchGameBtn.IsEnabled = true;
+        LaunchGameBtnCollapsed.IsEnabled = true;
+        SetLaunchButtonContent(cancel: false);
+        HideLaunchStatus();
+    }
+
+    private void QueueGameProcessExit(GameProcessInfo process, bool exitedDuringStartup)
+    {
+        if (_isWindowClosed || Dispatcher.HasShutdownStarted) return;
+        // Defer presentation until LaunchInternalAsync has returned and its caller
+        // has released the launch state. ShowDialog otherwise blocks that cleanup.
+        _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
+            new Action(async () =>
+            {
+                if (_isWindowClosed) return;
+                try { await HandleGameProcessExitAsync(process, exitedDuringStartup); }
+                catch (Exception ex) { ErrorPresenter.LogFallback("处理游戏退出诊断失败", ex); }
+                finally
+                {
+                    if (!_isWindowClosed && !Dispatcher.HasShutdownStarted)
+                        RefreshSidebar();
+                }
+            }));
+    }
+
     private void ShowIncompleteLaunchCancellation(GameProcessInfo session)
     {
         ReminderCenterService.Publish("launch-cancel-pending-" + session.SessionId,

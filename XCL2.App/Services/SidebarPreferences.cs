@@ -30,6 +30,26 @@ public static class SidebarPreferences
             ("experimental", "Str_Nav_Experimental", "实验性功能")
         };
 
+    public static IReadOnlyList<(string Key, string? ResourceKey, string DefaultText)> PreviewCategories { get; } =
+        new (string, string?, string)[]
+        {
+            ("launch", "Str_Legacy_86c8c979b85c5ff6", "启动"),
+            ("downloads", "Str_Nav_Download", "下载"),
+            ("multiplayer", "Str_Nav_Multiplayer", "联机"),
+            ("tools", "Str_Legacy_49299df8095595a9", "工具"),
+            ("settings", "Str_Home_Tile_Settings_Title", "设置")
+        };
+
+    public static List<string> NormalizeOrder(IEnumerable<string>? order,
+        IReadOnlyList<(string Key, string? ResourceKey, string DefaultText)>? definitions = null)
+    {
+        definitions ??= Labels;
+        var known = definitions.Select(item => item.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return (order ?? Array.Empty<string>()).Where(key => key != null && known.Contains(key))
+            .Select(key => key.ToLowerInvariant()).Concat(definitions.Select(item => item.Key))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     public static string NormalizeLabel(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return "";

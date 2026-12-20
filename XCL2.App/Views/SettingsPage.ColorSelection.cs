@@ -22,14 +22,21 @@ public partial class SettingsPage
 
     // 只遍历真正的逻辑设置控件，不包含模板临时生成的输入框/滚动条/列表行。
     // 下拉打开、收起、主题重套和滚动虚拟化不会增删指纹中的“设置”。
+    private static bool IsIndependentSettingsEditor(DependencyObject child)
+        => child is PreviewStyleEditor or ExperimentalKeySettingsPanel or GlobalInstanceDefaultsEditor
+            or GameProcessModeSettingsPanel or ColorSpectrumPicker
+            || child is FrameworkElement { Name: nameof(PluginSettingsHost) };
+
     private static IEnumerable<T> FindSettingsControls<T>(DependencyObject root) where T : DependencyObject
     {
         foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
         {
-            // This editor owns an explicit save action and must not enter the page-wide
-            // dirty fingerprint merely because its expandable section was opened.
-            if (child is PreviewStyleEditor or ExperimentalKeySettingsPanel or GlobalInstanceDefaultsEditor or GameProcessModeSettingsPanel or ColorSpectrumPicker) continue;
+            // Composite editors expose their own draft model or save action. Do not
+            // fingerprint their preview controls when an expandable section opens.
+            if (IsIndependentSettingsEditor(child)) continue;
             if (child is T match) yield return match;
+            // Selection belongs to the list itself. Its option items are not form fields.
+            if (child is ItemsControl and not SettingsRows) continue;
             foreach (var descendant in FindSettingsControls<T>(child)) yield return descendant;
         }
     }

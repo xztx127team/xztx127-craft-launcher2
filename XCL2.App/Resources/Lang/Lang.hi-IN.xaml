@@ -1097,7 +1097,7 @@
     <system:String x:Key="Str_Plugin_Permission_projects_read">उपयोगकर्ता द्वारा चुने गए प्रोजेक्ट पढ़ें, फ़ाइलें खोजें और उन्हें खंडों में पढ़ें</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">केवल होस्ट द्वारा सुरक्षित डायरेक्टरी में प्लगइन प्रोजेक्ट के मसौदे बदलें; बाहरी प्रोजेक्ट केवल पढ़े जा सकते हैं और लॉन्च कॉन्फ़िगरेशन या निष्पादन योग्य फ़ाइलें ओवरराइट नहीं की जा सकतीं</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">इस प्लगइन के कार्य चरणों और चेकपॉइंट को सहेजें, अपडेट करें और बहाल करें</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">मूल WinUI 3 पूर्वावलोकन कार्ड, शीर्षक, रंग और घनत्व बदलें</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">मूल WPF पूर्वावलोकन कार्ड, शीर्षक, रंग और घनत्व बदलें</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">कॉन्फ़िगर की गई डायरेक्टरी में Java दुनिया की सेटिंग पढ़ें</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">हर कार्रवाई के लिए उपयोगकर्ता की मंज़ूरी और स्वचालित बैकअप के बाद दुनिया के सहेजे गए डेटा बदलें</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">खातों के नाम और UUID पढ़ें, प्रमाणीकरण जानकारी को छोड़कर</system:String>

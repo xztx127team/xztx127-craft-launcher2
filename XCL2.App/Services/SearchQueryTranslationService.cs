@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 
 namespace XCL2.App.Services;
@@ -18,10 +19,8 @@ namespace XCL2.App.Services;
 /// </summary>
 public static class SearchQueryTranslationService
 {
-    private static readonly HttpClient Http = new()
-    {
-        Timeout = TimeSpan.FromSeconds(4)
-    };
+    private static readonly HttpClient Http = LauncherHttpClientFactory.Create(TimeSpan.FromSeconds(4),
+        allowAutoRedirect: false, decompression: DecompressionMethods.GZip | DecompressionMethods.Deflate, useCookies: false);
 
     private static readonly ConcurrentDictionary<string, string> Cache = new(StringComparer.Ordinal);
 
@@ -85,13 +84,20 @@ public static class SearchQueryTranslationService
     {
         try
         {
+            ct.ThrowIfCancellationRequested();
+            if (Encoding.UTF8.GetByteCount(query) > 500 || !await MyMemoryAnonymousQuota.TryReserveAsync(query, ct: ct).ConfigureAwait(false)) return null;
             var url = "https://api.mymemory.translated.net/get" +
                       "?langpair=zh-CN%7Cen-US&q=" + Uri.EscapeDataString(query);
             using var response = await Http.GetAsync(url, ct);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            { await MyMemoryAnonymousQuota.PauseAfterQuotaResponseAsync().ConfigureAwait(false); return null; }
             response.EnsureSuccessStatusCode();
             var json = await response.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("responseData", out var data) ||
+            if (MyMemoryAnonymousQuota.IsQuotaResponse(doc.RootElement))
+            { await MyMemoryAnonymousQuota.PauseAfterQuotaResponseAsync().ConfigureAwait(false); return null; }
+            if (MyMemoryAnonymousQuota.ResponseStatus(doc.RootElement) != 200 ||
+                !doc.RootElement.TryGetProperty("responseData", out var data) || data.ValueKind != JsonValueKind.Object ||
                 !data.TryGetProperty("translatedText", out var text) || text.ValueKind != JsonValueKind.String)
                 return null;
             return WebUtility.HtmlDecode(text.GetString());

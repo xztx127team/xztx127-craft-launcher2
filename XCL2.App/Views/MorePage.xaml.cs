@@ -1,3 +1,4 @@
+using XCL2.App.Services;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -16,6 +17,10 @@ public partial class MorePage : UserControl
     {
         _owner = owner;
         InitializeComponent();
+        TileGrid.Margin = new Thickness(-6);
+        foreach (var child in TileGrid.Children.OfType<Button>()) child.Margin = new Thickness(6);
+        SizeChanged += (_,_) => TileGrid.Columns = ActualWidth < 440 ? 1 : ActualWidth < 760 ? 2 : 3;
+        Loaded += (_,_) => ApplyTileVisibility();
     }
 
     private void MultiplayerTile_Click(object sender, RoutedEventArgs e) => _owner.NavigateToMultiplayer();
@@ -35,4 +40,18 @@ public partial class MorePage : UserControl
     private void AiAssistantTile_Click(object sender, RoutedEventArgs e) => _owner.NavigateToAiAssistant();
 
     private void ExperimentalTile_Click(object sender, RoutedEventArgs e) => _owner.OpenExperimentalFeatures();
+
+    internal void ApplyTileVisibility()
+    {
+        var config = _owner.ConfigService.Config;
+        MultiplayerTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavMultiplayer) ? Visibility.Visible : Visibility.Collapsed;
+        ModManagerTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavModManager) ? Visibility.Visible : Visibility.Collapsed;
+        ServerManagerTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavServerManager) ? Visibility.Visible : Visibility.Collapsed;
+        ToolboxTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavToolbox) ? Visibility.Visible : Visibility.Collapsed;
+        BedrockTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavBedrock) ? Visibility.Visible : Visibility.Collapsed;
+        AboutHelpTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavAboutHelp) ? Visibility.Visible : Visibility.Collapsed;
+        LogsTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavLogs) ? Visibility.Visible : Visibility.Collapsed;
+        AiAssistantTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavAiAssistant) ? Visibility.Visible : Visibility.Collapsed;
+        ExperimentalTile.Visibility = FeatureVisibilityService.IsVisible(config, FeatureVisibilityService.NavExperimental) ? Visibility.Visible : Visibility.Collapsed;
+    }
 }

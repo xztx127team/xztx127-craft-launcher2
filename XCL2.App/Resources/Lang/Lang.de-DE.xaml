@@ -1108,7 +1108,7 @@ Ihr Passwort wird ausschließlich vom Host verarbeitet.</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_read">Vom Benutzer ausgewählte Projekte lesen, Dateien durchsuchen und abschnittsweise lesen</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">Nur Plugin-Projektentwürfe in vom Host geschützten Verzeichnissen ändern; externe Projekte sind schreibgeschützt, Startkonfigurationen und ausführbare Dateien können nicht überschrieben werden</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">Aufgabenschritte und Prüfpunkte dieses Plugins speichern, aktualisieren und wiederherstellen</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">Native WinUI-3-Vorschaukarten, Titel, Farben und Dichte ändern</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">Native WPF-Vorschaukarten, Titel, Farben und Dichte ändern</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">Java-Welteinstellungen in konfigurierten Verzeichnissen lesen</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">Spielwelten nach Benutzerbestätigung für jeden Vorgang und automatischer Sicherung ändern</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">Kontonamen und UUIDs ohne Anmeldedaten lesen</system:String>

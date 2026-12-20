@@ -60,8 +60,10 @@ public partial class SettingsPage
             {
                 // Unusual templated hosts still get persistent red text beside the nearest settings frame.
                 DependencyObject? ancestor = LogicalTreeHelper.GetParent(input);
-                while (ancestor != null && ancestor is not Panel) ancestor = LogicalTreeHelper.GetParent(ancestor);
-                (ancestor as Panel ?? SettingsRootPanel).Children.Add(hint);
+                while (ancestor != null && ancestor is not Panel and not SettingsRows) ancestor = LogicalTreeHelper.GetParent(ancestor);
+                if (ancestor is Panel host) host.Children.Add(hint);
+                else if (ResolveTopLevelRow(input) is { } row) SettingsRootPanel.Items.Insert(SettingsRootPanel.Items.IndexOf(row) + 1, hint);
+                else SettingsRootPanel.Items.Add(hint);
             }
             _validationHints[input] = hint;
         }
@@ -87,6 +89,7 @@ public partial class SettingsPage
         // Expand ancestors only. No value assignment, normalization, or validation runs during navigation.
         for (DependencyObject? node = target; node != null; node = LogicalTreeHelper.GetParent(node))
             if (node is Expander expander) expander.IsExpanded = true;
+        RealizeSettingsRow(target);
         Dispatcher.BeginInvoke(new Action(() => { target.BringIntoView(); target.Focus(); }), DispatcherPriority.Loaded);
     }
 
@@ -121,6 +124,7 @@ public partial class SettingsPage
         foreach (var input in _validationErrors.Keys.ToArray()) SetSettingError(input, null);
         ValidateExperienceSettings();
         ValidateAdditionalSettings();
+        ValidateNetworkProxySettings();
         foreach (var (slider, editor) in _preciseSliderEditors)
         {
             if (!IsPreciseSettingActive(slider, editor)) continue;

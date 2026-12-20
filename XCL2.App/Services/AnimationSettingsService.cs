@@ -20,7 +20,8 @@ public enum AnimationKind
     SkinMotion,
     SkinAttack,
     SkinHurt,
-    Transparency
+    Transparency,
+    More
 }
 
 /// <summary>统一动画偏好入口。设置页的即时预览独立于配置，撤销时不会留下未保存值。</summary>
@@ -77,7 +78,8 @@ public static class AnimationSettingsService
             (AnimationKind.SkinMotion, "3D 皮肤日常动作"),
             (AnimationKind.SkinAttack, "3D 皮肤攻击动作"),
             (AnimationKind.SkinHurt, "3D 皮肤受伤动作 / 红色闪光"),
-            (AnimationKind.Transparency, "透明渐入（起始不透明度）")
+            (AnimationKind.Transparency, "透明渐入（起始不透明度）"),
+            (AnimationKind.More, "更多动画")
         };
 
     private sealed record PreviewState(bool Enabled, bool LowPerformance, bool PageEnabled,
@@ -170,7 +172,7 @@ public static class AnimationSettingsService
     }
 
     private static AnimationOption DefaultOption(AnimationKind kind)
-        => new() { Enabled = kind != AnimationKind.Transparency,
+        => new() { Enabled = kind is not (AnimationKind.Transparency or AnimationKind.More),
             IntensityPercent = kind is AnimationKind.Popup or AnimationKind.Toast or AnimationKind.Transparency ? 30 : 100 };
 
     private static AnimationOption GetEffectiveOption(AnimationKind kind)

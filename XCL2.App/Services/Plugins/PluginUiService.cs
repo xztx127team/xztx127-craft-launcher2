@@ -176,6 +176,35 @@ public sealed partial class PluginUiService : IDisposable
         });
     }
 
+    private int _browserPrompt;
+
+    /// <summary>Ask the user to open a web page with their default browser, including from AppContainer.</summary>
+    public Task<bool> OpenUrlAsync(string url)
+    {
+        if (url == null || url.Length > 4096 || !ExternalLinkService.TryGetWebUri(url, out var uri))
+            throw new ArgumentException("请输入有效的 HTTP 或 HTTPS 网址。", nameof(url));
+        if (_context.Remote is { } remote)
+            return remote.RequestAsync<bool>("ui.openUrl", new { url = uri!.AbsoluteUri }, _context.Stopping);
+        return Invoke<Task<bool>>(async () =>
+        {
+            EnsureActive();
+            if (Interlocked.Exchange(ref _browserPrompt, 1) != 0) return false;
+            try
+            {
+                var address = uri!.AbsoluteUri;
+                var accepted = await MessageBoxDialog.ShowSafetyConfirmAsync(
+                    $"插件「{_context.PluginId}」请求使用默认浏览器打开网页。\n\n站点  {uri.IdnHost}\n{address}",
+                    "打开外部网页", "打开网页");
+                EnsureActive();
+                _context.Log($"浏览器 · {uri.IdnHost} · {(accepted == true ? "允许" : "取消")}");
+                if (accepted != true) return false;
+                ExternalLinkService.OpenInBrowser(address);
+                return true;
+            }
+            finally { Volatile.Write(ref _browserPrompt, 0); }
+        });
+    }
+
     public Task<bool?> ShowMessageAsync(string title, string message)
         => _context.Remote is { } remote ? remote.RequestAsync<bool?>("ui.showMessage", new { title, message }, _context.Stopping)
             : ShowPromptAsync(title, message, false);

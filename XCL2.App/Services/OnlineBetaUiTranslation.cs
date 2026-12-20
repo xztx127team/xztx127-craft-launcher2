@@ -19,17 +19,11 @@ namespace XCL2.App.Services;
 /// </summary>
 internal static partial class OnlineBetaUiTranslation
 {
-    // Public, best-effort Google Translate endpoint. This endpoint is unofficial;
-    // rate limits and language support may change. Fail closed to offline English.
     private const string Endpoint = "https://translate.googleapis.com/translate_a/single";
     private const int MaxSourceLength = 1700;
-    private static readonly HttpClient Http = new(new SocketsHttpHandler
-    {
-        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
-        MaxConnectionsPerServer = 2,
-        ConnectTimeout = TimeSpan.FromSeconds(3),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
-    }) { Timeout = Timeout.InfiniteTimeSpan };
+    internal const string ProbeSample = "Open the launcher settings and choose a language.";
+    private static readonly HttpClient Http = LauncherHttpClientFactory.Create(Timeout.InfiniteTimeSpan,
+        allowAutoRedirect: false, decompression: DecompressionMethods.GZip | DecompressionMethods.Deflate, useCookies: false);
 
     internal sealed class Entry
     {
@@ -89,9 +83,8 @@ internal static partial class OnlineBetaUiTranslation
         // Split long UI help paragraphs on human-readable boundaries, never
         // truncate a bundled text string merely because the GET URL has a limit.
         if (source.Length == 0 || source.Length > 65536) return null;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(12));
-        ct = timeout.Token;
+        var revision = OnlineTranslationProviderSettings.Revision;
+        var providers = OnlineTranslationProviderSettings.Read();
         var output = new StringBuilder();
         for (int start = 0; start < source.Length;)
         {
@@ -111,8 +104,9 @@ internal static partial class OnlineBetaUiTranslation
                 if (length == 0) return null;
             }
             string fragment = source.Substring(start, length);
-            var translated = await TranslateFragmentAsync(fragment, target, ct);
-            if (translated is null) return null;
+            if (revision != OnlineTranslationProviderSettings.Revision) return null;
+            var translated = await TranslateFragmentAsync(fragment, target, providers, revision, ct);
+            if (translated is null || revision != OnlineTranslationProviderSettings.Revision) return null;
             output.Append(translated);
             start += length;
         }
@@ -122,11 +116,35 @@ internal static partial class OnlineBetaUiTranslation
 
     internal static async Task<bool> ProbeAsync(string target, CancellationToken ct)
     {
-        const string sample = "Open the launcher settings and choose a language.";
         try
         {
-            var translated = await TranslateAsync(sample, target, ct).ConfigureAwait(false);
-            return translated is not null && !string.Equals(sample, translated, StringComparison.OrdinalIgnoreCase);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(ProbeTimeout);
+            // A language probe starts a new user-requested attempt. The shared
+            // quota ledger and any Retry-After deadline still apply.
+            var myMemoryKey = OnlineTranslationProviderSettings.Revision + ":" + XCL2.App.Models.OnlineTranslationProviderKind.MyMemory;
+            if (ProviderStates.TryGetValue(myMemoryKey, out var previousAttempt))
+            {
+                await previousAttempt.Gate.WaitAsync(timeout.Token).ConfigureAwait(false);
+                try { previousAttempt.Stopped = false; }
+                finally { previousAttempt.Gate.Release(); }
+            }
+            // Probe enabled endpoints together. A hanging first endpoint must not
+            // consume the whole 30 s budget before the other providers can reply.
+            var revision = OnlineTranslationProviderSettings.Revision;
+            var probes = OnlineTranslationProviderSettings.Read().Where(p => p.Enabled)
+                .Select(p => TranslateFragmentAsync(ProbeSample, target, new[] { p }, revision, timeout.Token, true)).ToList();
+            while (probes.Count != 0)
+            {
+                var completed = await Task.WhenAny(probes).ConfigureAwait(false);
+                probes.Remove(completed);
+                var translated = await completed.ConfigureAwait(false);
+                if (translated == null || string.Equals(ProbeSample, translated, StringComparison.OrdinalIgnoreCase)) continue;
+                timeout.Cancel();
+                ct.ThrowIfCancellationRequested();
+                return true;
+            }
+            return false;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException)
@@ -136,9 +154,10 @@ internal static partial class OnlineBetaUiTranslation
     private static readonly Regex ProtectedItems = new(@"\{\{|\}\}|(?<!\{)\{(?:[0-9]+(?:,[+-]?[0-9]+)?(?::[^{}]*)?|[A-Za-z_][A-Za-z0-9_]*)\}(?!\})",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    private static async Task<string?> TranslateFragmentAsync(string source, string target, CancellationToken ct)
+    private static async Task<string?> TranslateFragmentAsync(string source, string target,
+        IReadOnlyList<XCL2.App.Models.OnlineTranslationProvider> providers, int revision, CancellationToken ct, bool probe = false)
     {
-        // Protect executable format tokens before sending bundled UI text.
+        if (string.IsNullOrWhiteSpace(source)) return source;
         var items = new List<string>();
         var protectedSource = ProtectedItems.Replace(source, match =>
         {
@@ -146,29 +165,34 @@ internal static partial class OnlineBetaUiTranslation
             items.Add(match.Value);
             return marker;
         });
-        var query = Endpoint + "?client=gtx&sl=en&tl=" + Uri.EscapeDataString(target)
-                    + "&dt=t&q=" + Uri.EscapeDataString(protectedSource);
-        if (query.Length > 7500) return null;
-        // ResponseHeadersRead does NOT apply HttpClient.Timeout to the response body.
-        // One linked deadline covers DNS, headers, and every streamed response byte.
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(4));
-        using var response = await Http.GetAsync(query, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) return null;
-        const int maximumResponseBytes = 128 * 1024;
-        if (response.Content.Headers.ContentLength > maximumResponseBytes) return null;
-        await using var body = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        using var bytes = new MemoryStream();
-        var buffer = new byte[4096];
-        int read;
-        while ((read = await body.ReadAsync(buffer, timeout.Token).ConfigureAwait(false)) != 0)
+        var order = providers.Where(p => p.Enabled && OnlineTranslationProviderSettings.Validate(p) == null).ToArray();
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(ProbeTimeout);
+        foreach (var provider in order)
         {
-            if (bytes.Length + read > maximumResponseBytes) return null;
-            bytes.Write(buffer, 0, read);
+            ct.ThrowIfCancellationRequested();
+            if (budget.IsCancellationRequested || revision != OnlineTranslationProviderSettings.Revision) return null;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
+            deadline.CancelAfter(probe ? ProbeTimeout : TimeSpan.FromSeconds(8));
+            try
+            {
+                var raw = await TranslateWithProviderAsync(provider, protectedSource, target, revision, deadline.Token).ConfigureAwait(false);
+                if (raw == null || (protectedSource.Length > 18 && protectedSource.Contains(' ')
+                    && string.Equals(raw.Trim(), protectedSource.Trim(), StringComparison.OrdinalIgnoreCase))) continue;
+                var result = RestoreFragment(source, raw, items);
+                if (result == null) continue;
+                ct.ThrowIfCancellationRequested();
+                return revision == OnlineTranslationProviderSettings.Revision ? result : null;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+            catch (Exception error) when (error is HttpRequestException or IOException or JsonException) { }
         }
-        using var doc = JsonDocument.Parse(bytes.ToArray(), new JsonDocumentOptions { MaxDepth = 12 });
-        var result = ParseResponse(protectedSource, doc.RootElement);
-        if (result is null) return null;
+        ct.ThrowIfCancellationRequested();
+        return null;
+    }
+
+    private static string? RestoreFragment(string source, string result, List<string> items)
+    {
         for (int i = 0; i < items.Count; i++)
         {
             var marker = "XCL2PH" + i.ToString(CultureInfo.InvariantCulture) + "X";

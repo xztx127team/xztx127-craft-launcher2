@@ -16,6 +16,17 @@ namespace XCL2.App.Services;
 public static class FeatureVisibilityService
 {
     // ===== 主页面 =====
+    public const string NavVersions = "Nav.Versions";
+    public const string NavAccounts = "Nav.Accounts";
+    public const string NavMultiplayer = "Nav.Multiplayer";
+    public const string NavWorlds = "Nav.Worlds";
+    public const string NavModManager = "Nav.ModManager";
+    public const string NavServerManager = "Nav.ServerManager";
+    public const string NavBedrock = "Nav.Bedrock";
+    public const string NavAboutHelp = "Nav.AboutHelp";
+    public const string NavPlugins = "Nav.Plugins";
+    public const string NavLogs = "Nav.Logs";
+    public const string NavExperimental = "Nav.Experimental";
     public const string NavDownload = "Nav.Download";
     public const string NavSettings = "Nav.Settings";
     public const string NavToolbox = "Nav.Toolbox";
@@ -79,6 +90,17 @@ public static class FeatureVisibilityService
             GroupLabel = "主页面",
             Items = new[]
             {
+                new FeatureItem { Key = NavVersions, Label = "版本选择" },
+                new FeatureItem { Key = NavAccounts, Label = "账户管理" },
+                new FeatureItem { Key = NavMultiplayer, Label = "联机大厅" },
+                new FeatureItem { Key = NavWorlds, Label = "世界存档" },
+                new FeatureItem { Key = NavModManager, Label = "模组管理" },
+                new FeatureItem { Key = NavServerManager, Label = "服务器管理" },
+                new FeatureItem { Key = NavBedrock, Label = "基岩版" },
+                new FeatureItem { Key = NavAboutHelp, Label = "关于与帮助" },
+                new FeatureItem { Key = NavPlugins, Label = "插件管理" },
+                new FeatureItem { Key = NavLogs, Label = "日志" },
+                new FeatureItem { Key = NavExperimental, Label = "实验性功能" },
                 new FeatureItem { Key = NavDownload, Label = "下载" },
                 new FeatureItem { Key = NavSettings, Label = "设置" },
                 new FeatureItem { Key = NavToolbox, Label = "工具" },

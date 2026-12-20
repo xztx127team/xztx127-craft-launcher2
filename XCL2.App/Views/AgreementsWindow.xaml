@@ -3,9 +3,9 @@
                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                             xmlns:local="clr-namespace:XCL2.App.Views"
                             xmlns:services="clr-namespace:XCL2.App.Services"
-                            MinWidth="780"
+                            MinWidth="0"
                             MaxWidth="780"
-                            MinHeight="640"
+                            MinHeight="0"
                             MaxHeight="640">
     
     <Grid Margin="24">
@@ -38,7 +38,7 @@
         </Grid>
 
         <!-- 步骤指示条：只读模式/基本模式单页流程下隐藏，不需要"第几步"的概念 -->
-        <UniformGrid x:Name="StepDots" Grid.Row="1" Columns="4" Margin="0,0,0,16">
+        <UniformGrid x:Name="StepDots" Grid.Row="1" Columns="3" Margin="0,0,0,16">
             <Border x:Name="StepDot1" CornerRadius="6" Height="6" Margin="0,0,4,0" Background="{DynamicResource AccentBrush}"/>
             <Border x:Name="StepDot2" CornerRadius="6" Height="6" Margin="4,0,4,0" Background="{DynamicResource DividerBrush}"/>
             <Border x:Name="StepDot3" CornerRadius="6" Height="6" Margin="4,0,4,0" Background="{DynamicResource DividerBrush}"/>
@@ -50,7 +50,7 @@
             <ScrollViewer x:Name="DocScroll" VerticalScrollBarVisibility="Auto"
                           services:ScrollWheelBehavior.EnableFastWheel="True" HorizontalScrollBarVisibility="Disabled">
                 <Grid>
-                    <!-- 第 1 页：用户协议（需拖到底部 + 满 5 秒） -->
+                    <!-- 第 1 页：用户协议（累计阅读 3 秒并滚到底部） -->
                     <StackPanel x:Name="Page1Panel" Visibility="Visible">
                         <TextBlock Text="{DynamicResource Str_Legacy_9ab99d8d5b1b0636}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
                         <TextBlock x:Name="Page1Text" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
@@ -70,7 +70,7 @@
                         </Border>
                     </StackPanel>
 
-                    <!-- 第 2 页：隐私协议（需拖到底部 + 满 5 秒） -->
+                    <!-- 第 2 页：隐私协议（累计阅读 3 秒并滚到底部） -->
                     <StackPanel x:Name="Page2Panel" Visibility="Collapsed">
                         <TextBlock Text="{DynamicResource Str_Legacy_5af7b02f2ea9b555}" FontSize="18" FontWeight="Bold" Margin="0,0,0,8"/>
                         <TextBlock x:Name="Page2Text" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"
@@ -139,15 +139,7 @@
         </Border>
 
         <!-- 底部按钮 -->
-        <Grid Grid.Row="3" Margin="0,16,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-
+        <WrapPanel Grid.Row="3" Margin="0,12,0,0" HorizontalAlignment="Right">
             <Button Grid.Column="0" x:Name="BackBtn" Content="{DynamicResource Str_Common_Back}" Padding="16,8" Click="Back_Click" IsEnabled="False"/>
             <Button Grid.Column="1" x:Name="DisagreeBtn" Content="{DynamicResource Str_Legacy_cc93a9770e4973ba}" Padding="16,8" Margin="8,0,0,0" Click="Disagree_Click"/>
             <!-- 「去基本模式」：不想看完整协议时的快捷入口，效果等价于在「不同意」的三选一里
@@ -160,11 +152,11 @@
                  一步直接切回完整四步协议流程。跟 GoBasicModeBtn 共用同一个 Grid.Column，
                  两者可见性互斥，不会叠在一起占地方。 -->
             <Button Grid.Column="2" x:Name="GoFullModeBtn" Content="{DynamicResource Str_Legacy_10e58997f0e41536}" Padding="16,8" Margin="8,0,0,0"
-                    Click="GoFullMode_Click" Visibility="Collapsed" IsEnabled="False"/>
+                    Click="GoFullMode_Click" Visibility="Collapsed"/>
 
-            <!-- 前两页由代码在"已拖到底部 + 满 5 秒"后启用；第三页进入即为可用 -->
+            <!-- 前两页由代码在"累计阅读 3 秒并滚到底部"后启用；第三页进入即为可用 -->
             <Button Grid.Column="4" x:Name="AgreeBtn" Content="{DynamicResource Str_Legacy_2d22fa9fa9bdfa20}" Style="{StaticResource PrimaryButton}"
-                    Padding="20,8" Click="Agree_Click" IsEnabled="False"/>
-        </Grid>
+                    Margin="8,0,0,0" Padding="16,8" Click="Agree_Click" IsEnabled="False"/>
+        </WrapPanel>
     </Grid>
 </local:OverlayDialogControl>

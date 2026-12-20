@@ -28,7 +28,15 @@ public partial class DownloadCenterPage
             stack.Children.Add(action);
             var host = new Border { Child = stack, Padding = new Thickness(20), MaxWidth = 440,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed };
+                Tag = false };
+            var visibility = new Style(typeof(Border));
+            visibility.Setters.Add(new Setter(VisibilityProperty, Visibility.Collapsed));
+            var empty = new MultiDataTrigger();
+            empty.Conditions.Add(new System.Windows.Condition(new System.Windows.Data.Binding(nameof(ItemsControl.HasItems)) { Source = list }, false));
+            empty.Conditions.Add(new System.Windows.Condition(new System.Windows.Data.Binding(nameof(Tag)) { Source = host }, true));
+            empty.Setters.Add(new Setter(VisibilityProperty, Visibility.Visible));
+            visibility.Triggers.Add(empty);
+            host.Style = visibility;
             Grid.SetRow(host, Grid.GetRow(list));
             Grid.SetColumn(host, Grid.GetColumn(list));
             grid.Children.Add(host);
@@ -86,8 +94,7 @@ public partial class DownloadCenterPage
     private void SetContextHint(ListBox list, string? message, string actionLabel = "", Action? action = null)
     {
         if (!_contextHints.TryGetValue(list, out var hint)) return;
-        hint.Host.Visibility = list.Items.Count == 0 && !string.IsNullOrWhiteSpace(message)
-            ? Visibility.Visible : Visibility.Collapsed;
+        hint.Host.Tag = !string.IsNullOrWhiteSpace(message);
         hint.Text.Text = message ?? "";
         hint.Action.Content = actionLabel;
         hint.Action.Tag = action;
@@ -100,6 +107,16 @@ public partial class DownloadCenterPage
         VersionCatalogStatus.Text = message ?? "";
         VersionCatalogStatus.Visibility = string.IsNullOrWhiteSpace(message)
             ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void UpdateVersionEmptyState(int resultCount, string keyword)
+    {
+        if (resultCount != 0) SetContextHint(OnlineListBox, null);
+        else if (keyword.Length == 0)
+            SetContextHint(OnlineListBox, Loc.T("Str_Download_CategoryEmpty", "此版本分类暂无可用版本。"));
+        else
+            SetContextHint(OnlineListBox, Loc.T("Str_Legacy_1025e82a0d112c84", "没有找到匹配的游戏版本。可以清除搜索词，或切换上方的版本分类。"),
+                Loc.T("Str_Legacy_2c41b8daded4b424", "清除搜索词"), ResetVersionSearch);
     }
 
     private void ResetVersionSearch()

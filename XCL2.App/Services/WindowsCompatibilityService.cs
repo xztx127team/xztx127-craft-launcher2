@@ -31,7 +31,6 @@ public sealed record WindowsCompatibilityProfile(
     public bool SupportsSystemTheme => IsAtLeast(10, 0, 17763);
     public bool SupportsNativeToasts => IsAtLeast(10) && !IsEnabled;
     public bool SupportsPerMonitorDpi => AllowsApi(6, 3);
-    public bool SupportsWinUi => IsAtLeast(10, 0, 17763) && !IsEnabled;
     public bool SupportsCpuRateControl => AllowsApi(6, 2);
     public bool SupportsPointerInput => AllowsApi(6, 2);
     public bool SupportsNativeDarkTitleBar => SupportsSystemTheme && !IsEnabled;

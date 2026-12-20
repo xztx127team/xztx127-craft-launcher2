@@ -17,7 +17,7 @@ internal sealed class PluginApiSettingsDialog : OverlayDialogControl
         close.Click += (_, _) => CloseWith(false); DockPanel.SetDock(close, Dock.Right); title.Children.Add(close);
         title.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_ab63c3da943be32e", "扩展 API 2.1"), FontSize = 23, FontWeight = FontWeights.Bold });
         panel.Children.Add(title);
-        var preview = new CheckBox { Content = XCL2.App.Services.Loc.T("Str_Legacy_175f183f1c36baaa", "允许原生预览扩展 API"), IsChecked = config.EnablePreviewPluginApi, Margin = new Thickness(0, 14, 0, 8) };
+        var preview = new CheckBox { Content = XCL2.App.Services.Loc.T("Str_Legacy_175f183f1c36baaa", "允许新界面预览扩展 API"), IsChecked = config.EnablePreviewPluginApi, Margin = new Thickness(0, 14, 0, 8) };
         var worlds = new CheckBox { Content = XCL2.App.Services.Loc.T("Str_Legacy_6e95734fb13c7d52", "允许存档 API"), IsChecked = config.EnableWorldPluginApi, Margin = new Thickness(0, 14, 0, 8) };
         panel.Children.Add(preview);
         panel.Children.Add(new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_061eaec427623e00", "插件可以注册和更新预览卡片、标题、强调色与布局密度。需要 ui.preview 授权。"), TextWrapping = TextWrapping.Wrap });

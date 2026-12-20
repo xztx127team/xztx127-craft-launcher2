@@ -25,7 +25,9 @@ public partial class SettingsPage
         _performanceControlsReady = false;
         _performanceLayoutDraft = null;
         InitializePerformanceLayoutControls();
-        foreach (var property in PerformanceConfigProperties) ApplyPerformanceConfigValue(cfg, property.Name);
+        foreach (var property in PerformanceConfigProperties)
+            if (property.Name is not (nameof(AppConfig.PerformanceOverlayInstanceId) or nameof(AppConfig.PerformanceOverlayInstanceName)))
+                ApplyPerformanceConfigValue(cfg, property.Name);
         RefreshPerformanceInstanceChoices();
         _performanceConfigSnapshot = CapturePerformanceConfig(cfg);
         _performanceControlsReady = true;
@@ -102,6 +104,7 @@ public partial class SettingsPage
 
     private void SavePerformanceOverlaySettings(AppConfig cfg)
     {
+        if (!_performanceControlsReady) return;
         CapturePerformanceOverlayControls(cfg);
         PerformanceOverlayService.PreviewHardwareSettings(null);
         _performanceConfigSnapshot = CapturePerformanceConfig(cfg);
@@ -142,10 +145,10 @@ public partial class SettingsPage
 
     private void SubscribePerformanceOverlayUpdates()
     {
+        if (!_performanceControlsReady) return;
         PerformanceOverlayService.SettingsChanged -= PerformanceSettingsChanged;
         PerformanceOverlayService.SettingsChanged += PerformanceSettingsChanged;
-        PerformanceOverlayService.SnapshotUpdated -= PerformanceLayoutSampleUpdated;
-        PerformanceOverlayService.SnapshotUpdated += PerformanceLayoutSampleUpdated;
+        RefreshPerformanceSampleSubscription();
         _owner.ProcessManager.Changed -= PerformanceProcessesChanged;
         _owner.ProcessManager.Changed += PerformanceProcessesChanged;
         PerformanceSettingsChanged(_owner.ConfigService.Config);
@@ -156,6 +159,11 @@ public partial class SettingsPage
     {
         PerformanceOverlayService.SettingsChanged -= PerformanceSettingsChanged;
         PerformanceOverlayService.SnapshotUpdated -= PerformanceLayoutSampleUpdated;
+        _performanceSampleSubscribed = false;
+        _performancePreviewOperation?.Abort();
+        _performancePreviewOperation = null;
+        _performancePreviewEditPending = false;
+        _latestPerformancePreviewSample = null;
         PerformanceOverlayService.PreviewHardwareSettings(null);
         _owner.ProcessManager.Changed -= PerformanceProcessesChanged;
     }
@@ -239,6 +247,8 @@ public partial class SettingsPage
         if (!string.IsNullOrEmpty(selectedId) && targets.All(choice => choice.Id != selectedId))
             targets.Insert(0, new PerformanceInstanceChoice(selectedId, selectedName ?? "", XCL2.App.Services.Loc.F("Str_Legacy_761b69182422d41d", "{0}（未运行）", ((selectedName ?? "已选实例")))));
         targets.Insert(0, new PerformanceInstanceChoice("", "", XCL2.App.Services.Loc.T("Str_Legacy_8e587bd5c64d54e1", "请选择一个运行实例")));
+        if (PerformanceOverlayInstanceCombo.ItemsSource is List<PerformanceInstanceChoice> current &&
+            current.SequenceEqual(targets) && string.Equals(previous?.Id, selectedId, StringComparison.Ordinal)) return;
         var suppress = _suppressDirtyTracking;
         _suppressDirtyTracking = true;
         try
@@ -329,6 +339,7 @@ public partial class SettingsPage
 
     public void RevealPerformanceSettings()
     {
+        RealizeSettingsRow(PerformanceOverlaySettingsGroup);
         PerformanceOverlaySettingsGroup.IsExpanded = true;
         PerformanceOverlaySettingsGroup.BringIntoView();
     }

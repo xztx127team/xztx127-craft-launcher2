@@ -27,6 +27,7 @@ public class ServerCoreDownloadService
         // 这里统一给所有请求都带上，Fabric/Forge 等其他源不介意多该头，不需要按源单独区分。
         _http.DefaultRequestHeaders.UserAgent.Clear();
         _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("XCL2Launcher", "1.0"));
+        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("(https://github.com/adorable0127/xztx127-craft-launcher2)"));
     }
 
     // ============================================================
@@ -36,7 +37,7 @@ public class ServerCoreDownloadService
     /// <summary>Vanilla：可安装服务端的 MC 版本列表（复用官方 manifest，release 类型优先展示）。</summary>
     public async Task<List<string>> GetVanillaVersionsAsync(bool includeSnapshots, CancellationToken ct = default)
     {
-        var json = await _http.GetStringAsync(MojangManifestUrl, ct);
+        var json = await DownloadMetadataAsync(MojangManifestUrl, ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<string>();
         foreach (var v in doc.RootElement.GetProperty("versions").EnumerateArray())
@@ -51,7 +52,7 @@ public class ServerCoreDownloadService
     /// <summary>Paper：fill.papermc.io/v3/projects/paper 返回所有支持的 MC 版本。</summary>
     public async Task<List<string>> GetPaperVersionsAsync(CancellationToken ct = default)
     {
-        var json = await _http.GetStringAsync($"{PaperApiBase}/projects/paper", ct);
+        var json = await DownloadMetadataAsync($"{PaperApiBase}/projects/paper", ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<string>();
         // v3 结构: { "project": "paper", "versions": { "1.21": [...builds 或分组], ... } }
@@ -81,7 +82,7 @@ public class ServerCoreDownloadService
     /// <summary>Paper：某个 MC 版本下所有可用的 build 号，按新到旧排列，Recommended 标记稳定版。</summary>
     public async Task<List<ServerCoreBuild>> GetPaperBuildsAsync(string mcVersion, CancellationToken ct = default)
     {
-        var json = await _http.GetStringAsync($"{PaperApiBase}/projects/paper/versions/{mcVersion}/builds", ct);
+        var json = await DownloadMetadataAsync($"{PaperApiBase}/projects/paper/versions/{mcVersion}/builds", ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<ServerCoreBuild>();
         foreach (var b in doc.RootElement.EnumerateArray())
@@ -91,17 +92,17 @@ public class ServerCoreDownloadService
             result.Add(new ServerCoreBuild
             {
                 DisplayVersion = buildNum.ToString(),
-                IsRecommended = channel == "STABLE" || channel == "default"
+                IsRecommended = string.Equals(channel, "STABLE", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(channel, "RECOMMENDED", StringComparison.OrdinalIgnoreCase) || channel == "default"
             });
         }
-        result.Reverse(); // API 通常按旧到新返回，反转成新到旧方便 UI 默认选中最新
-        return result;
+        return result.OrderByDescending(build => int.Parse(build.DisplayVersion, System.Globalization.CultureInfo.InvariantCulture)).ToList();
     }
 
     /// <summary>Fabric：所有支持的 MC 版本（服务端支持的版本和客户端是同一份列表）。</summary>
     public async Task<List<string>> GetFabricMcVersionsAsync(CancellationToken ct = default)
     {
-        var json = await _http.GetStringAsync($"{FabricMetaBase}/versions/game", ct);
+        var json = await DownloadMetadataAsync($"{FabricMetaBase}/versions/game", ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<string>();
         foreach (var v in doc.RootElement.EnumerateArray())
@@ -115,7 +116,7 @@ public class ServerCoreDownloadService
     /// <summary>Fabric：可用的 loader 版本列表，stable 标记稳定版。</summary>
     public async Task<List<ServerCoreBuild>> GetFabricLoaderVersionsAsync(CancellationToken ct = default)
     {
-        var json = await _http.GetStringAsync($"{FabricMetaBase}/versions/loader", ct);
+        var json = await DownloadMetadataAsync($"{FabricMetaBase}/versions/loader", ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<ServerCoreBuild>();
         foreach (var v in doc.RootElement.EnumerateArray())
@@ -133,7 +134,7 @@ public class ServerCoreDownloadService
     /// 按官方给出的顺序展示即可（一般是旧到新）。</summary>
     public async Task<List<string>> GetPurpurVersionsAsync(CancellationToken ct = default)
     {
-        var json = await _http.GetStringAsync(PurpurApiBase, ct);
+        var json = await DownloadMetadataAsync(PurpurApiBase, ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<string>();
         if (doc.RootElement.TryGetProperty("versions", out var versionsEl))
@@ -149,7 +150,7 @@ public class ServerCoreDownloadService
     /// channel/推荐标记，这里把 API 报告的 "latest" build 号标记为推荐，其余不标记。</summary>
     public async Task<List<ServerCoreBuild>> GetPurpurBuildsAsync(string mcVersion, CancellationToken ct = default)
     {
-        var json = await _http.GetStringAsync($"{PurpurApiBase}/{mcVersion}", ct);
+        var json = await DownloadMetadataAsync($"{PurpurApiBase}/{mcVersion}", ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<ServerCoreBuild>();
         if (!doc.RootElement.TryGetProperty("builds", out var buildsEl)) return result;
@@ -172,7 +173,7 @@ public class ServerCoreDownloadService
     /// 抽成通用方法用 projectKey 参数化，避免三份重复代码。</summary>
     private async Task<List<string>> GetPaperFamilyVersionsAsync(string projectKey, CancellationToken ct)
     {
-        var json = await _http.GetStringAsync($"{PaperApiBase}/projects/{projectKey}", ct);
+        var json = await DownloadMetadataAsync($"{PaperApiBase}/projects/{projectKey}", ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<string>();
         if (doc.RootElement.TryGetProperty("versions", out var versionsEl))
@@ -198,7 +199,7 @@ public class ServerCoreDownloadService
     /// project key 参数化。</summary>
     private async Task<List<ServerCoreBuild>> GetPaperFamilyBuildsAsync(string projectKey, string mcVersion, CancellationToken ct)
     {
-        var json = await _http.GetStringAsync($"{PaperApiBase}/projects/{projectKey}/versions/{mcVersion}/builds", ct);
+        var json = await DownloadMetadataAsync($"{PaperApiBase}/projects/{projectKey}/versions/{mcVersion}/builds", ct);
         using var doc = JsonDocument.Parse(json);
         var result = new List<ServerCoreBuild>();
         foreach (var b in doc.RootElement.EnumerateArray())
@@ -210,11 +211,11 @@ public class ServerCoreDownloadService
                 DisplayVersion = buildNum.ToString(),
                 // RECOMMENDED 是 Fill v3 新增的channel，文档里提到目前只有 Velocity 在用；
                 // 其余项目(Folia/Waterfall)沿用 Paper 那套 STABLE 标记，两种都判断一下更保险。
-                IsRecommended = channel == "STABLE" || channel == "RECOMMENDED" || channel == "default"
+                IsRecommended = string.Equals(channel, "STABLE", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(channel, "RECOMMENDED", StringComparison.OrdinalIgnoreCase) || channel == "default"
             });
         }
-        result.Reverse();
-        return result;
+        return result.OrderByDescending(build => int.Parse(build.DisplayVersion, System.Globalization.CultureInfo.InvariantCulture)).ToList();
     }
 
     public Task<List<string>> GetFoliaVersionsAsync(CancellationToken ct = default) => GetPaperFamilyVersionsAsync("folia", ct);
@@ -267,15 +268,17 @@ public class ServerCoreDownloadService
         IProgress<ProgressInfo>? progress, CancellationToken ct)
     {
         progress?.Report(new ProgressInfo("查询版本信息", 0, 3, req.McVersion));
-        var manifestJson = await _http.GetStringAsync(MojangManifestUrl, ct);
+        var manifestJson = await DownloadMetadataAsync(MojangManifestUrl, ct);
         using var manifestDoc = JsonDocument.Parse(manifestJson);
 
         string? versionJsonUrl = null;
+        string? versionJsonSha1 = null;
         foreach (var v in manifestDoc.RootElement.GetProperty("versions").EnumerateArray())
         {
             if (v.GetProperty("id").GetString() == req.McVersion)
             {
                 versionJsonUrl = v.GetProperty("url").GetString();
+                versionJsonSha1 = v.TryGetProperty("sha1", out var metadataHash) ? metadataHash.GetString() : null;
                 break;
             }
         }
@@ -283,8 +286,10 @@ public class ServerCoreDownloadService
             throw new InvalidOperationException($"在版本清单中找不到 MC 版本 {req.McVersion}。");
 
         progress?.Report(new ProgressInfo("下载版本详情", 1, 3, req.McVersion));
-        var versionJson = await _http.GetStringAsync(versionJsonUrl, ct);
+        var versionJson = await DownloadMetadataAsync(versionJsonUrl, ct, versionJsonSha1);
         using var versionDoc = JsonDocument.Parse(versionJson);
+        if (!versionDoc.RootElement.TryGetProperty("id", out var versionId) || versionId.GetString() != req.McVersion)
+            throw new InvalidDataException("服务端版本资料与所选版本不一致，请刷新版本列表后重试。");
 
         if (!versionDoc.RootElement.TryGetProperty("downloads", out var downloads) ||
             !downloads.TryGetProperty("server", out var serverArtifact))
@@ -295,6 +300,7 @@ public class ServerCoreDownloadService
 
         var url = serverArtifact.GetProperty("url").GetString()!;
         var sha1 = serverArtifact.TryGetProperty("sha1", out var s) ? s.GetString() ?? "" : "";
+        long? size = serverArtifact.TryGetProperty("size", out var sizeElement) && sizeElement.TryGetInt64(out var bytes) ? bytes : null;
         var destPath = Path.Combine(req.TargetDir, "server.jar");
 
         // 权威来源：version.json 自带的 javaVersion.majorVersion 字段，就是 Mojang 官方声明的
@@ -313,7 +319,7 @@ public class ServerCoreDownloadService
         }
 
         progress?.Report(new ProgressInfo(Loc.T("Str_Cs_Downloading_The_Server_Binary", "下载服务端主程序"), 2, 3, "server.jar"));
-        await DownloadFileAsync(url, destPath, sha1, ct);
+        await DownloadFileAsync(url, destPath, sha1, ct, size);
 
         progress?.Report(new ProgressInfo(Loc.T("Str_Common_Finish", "完成"), 3, 3, "server.jar"));
         return new ServerCoreDownloadResult
@@ -367,7 +373,7 @@ public class ServerCoreDownloadService
                 // 这正是"Paper 换了好几个 build 号还是全部下载失败"的根因，不是某个 build 本身
                 // 下架了，是 URL 拼接方式过时了。
                 progress?.Report(new ProgressInfo(Loc.T("Str_Cs_Fetching_Build_Details", "查询构建详情"), 1, 2, build));
-                var buildDetailJson = await _http.GetStringAsync(
+                var buildDetailJson = await DownloadMetadataAsync(
                     $"{PaperApiBase}/projects/paper/versions/{req.McVersion}/builds/{build}", ct);
                 using var buildDoc = JsonDocument.Parse(buildDetailJson);
 
@@ -387,21 +393,14 @@ public class ServerCoreDownloadService
                     fileName = $"paper-{req.McVersion}-{build}.jar";
                 }
 
-                // 兜底：万一某天响应里真的没有 url 字段（API 再次变动），退回手动拼接旧格式，
-                // 好过直接崩溃；但正常情况下应该总是走上面拿到的官方 url。
-                url ??= $"{PaperApiBase}/projects/paper/versions/{req.McVersion}/builds/{build}/downloads/{fileName}";
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var downloadUri) || downloadUri.Scheme is not ("https" or "http"))
+                    throw new InvalidDataException("Paper 构建资料没有提供有效下载地址，请刷新构建列表后重试。");
 
                 progress?.Report(new ProgressInfo(
                     i == 0 ? "下载服务端主程序" : $"该构建已不可用，改用 build {build} 重试",
                     2, 2, fileName));
                 // 在临时文件提交前校验 Paper 的 SHA256；错误镜像不会覆盖现有核心。
-                await DownloadFileNoHashCheckAsync(url, destPath, ct, sha256);
-                if (sha256 != null)
-                {
-                    var actualSha256 = ComputeSha256(destPath);
-                    if (!string.Equals(actualSha256, sha256, StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("Paper 服务端下载文件 SHA256 校验失败，文件可能损坏，请重试。");
-                }
+                await DownloadFileNoHashCheckAsync(downloadUri.AbsoluteUri, destPath, ct, sha256);
 
                 succeeded = true;
                 break;
@@ -494,7 +493,7 @@ public class ServerCoreDownloadService
             try
             {
                 progress?.Report(new ProgressInfo(Loc.T("Str_Cs_Fetching_Build_Details", "查询构建详情"), 1, 2, build));
-                var buildDetailJson = await _http.GetStringAsync(
+                var buildDetailJson = await DownloadMetadataAsync(
                     $"{PaperApiBase}/projects/{projectKey}/versions/{req.McVersion}/builds/{build}", ct);
                 using var buildDoc = JsonDocument.Parse(buildDetailJson);
 
@@ -514,18 +513,14 @@ public class ServerCoreDownloadService
                     fileName = $"{projectKey}-{req.McVersion}-{build}.jar";
                 }
 
-                url ??= $"{PaperApiBase}/projects/{projectKey}/versions/{req.McVersion}/builds/{build}/downloads/{fileName}";
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var downloadUri) || downloadUri.Scheme is not ("https" or "http"))
+                    throw new InvalidDataException($"{projectKey} 构建资料没有提供有效下载地址，请刷新构建列表后重试。");
 
                 progress?.Report(new ProgressInfo(
                     i == 0 ? "下载服务端主程序" : $"该构建已不可用，改用 build {build} 重试",
                     2, 2, fileName));
-                await DownloadFileNoHashCheckAsync(url, destPath, ct);
-                if (sha256 != null)
-                {
-                    var actualSha256 = ComputeSha256(destPath);
-                    if (!string.Equals(actualSha256, sha256, StringComparison.OrdinalIgnoreCase))
-                        throw new IOException($"{projectKey} 服务端下载文件 SHA256 校验失败，文件可能损坏，请重试。");
-                }
+                // Verify the publisher digest before replacing an existing server.jar.
+                await DownloadFileNoHashCheckAsync(downloadUri.AbsoluteUri, destPath, ct, sha256);
 
                 succeeded = true;
                 break;
@@ -589,7 +584,7 @@ public class ServerCoreDownloadService
         // 需要 installer 版本；用最新稳定版即可，Fabric 服务端 jar 是把 installer 逻辑打包进最终 jar，
         // 用户不需要关心该版本号，这里自动取最新稳定版。
         progress?.Report(new ProgressInfo("查询 installer 版本", 1, 2, loaderVersion));
-        var installerJson = await _http.GetStringAsync($"{FabricMetaBase}/versions/installer", ct);
+        var installerJson = await DownloadMetadataAsync($"{FabricMetaBase}/versions/installer", ct);
         using var installerDoc = JsonDocument.Parse(installerJson);
         string? installerVersion = null;
         foreach (var v in installerDoc.RootElement.EnumerateArray())
@@ -821,11 +816,52 @@ public class ServerCoreDownloadService
     // 下载/校验 辅助方法
     // ============================================================
 
-    private async Task DownloadFileAsync(string url, string destPath, string expectedSha1, CancellationToken ct)
+    private async Task<string> DownloadMetadataAsync(string url, CancellationToken ct, string? expectedSha1 = null)
     {
-        if (File.Exists(destPath) && !string.IsNullOrEmpty(expectedSha1) && VerifySha1(destPath, expectedSha1)) return;
+        for (var attempt = 0; ; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                return await DownloadEndpoints.GetStringWithFallbackAsync(_http, url, DownloadEndpoints.PreferMirror,
+                    "无法获取服务端版本资料，请检查网络后重试。", ct, expectedSha1: expectedSha1).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) when (attempt == 0 && ex is not Plugins.PluginFlowCanceledException && !IsPermanentMetadataFailure(ex))
+            {
+                await DownloadEndpoints.WaitBeforeRetryAsync(DownloadEndpoints.Candidates(url, DownloadEndpoints.PreferMirror), ct, ex.Message);
+            }
+        }
+    }
+
+    private static bool IsPermanentMetadataFailure(Exception error)
+    {
+        for (Exception? current = error; current != null; current = current.InnerException)
+            if (current is HttpRequestException { StatusCode: System.Net.HttpStatusCode.BadRequest or
+                System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound })
+                return true;
+        return false;
+    }
+
+    private async Task DownloadFileAsync(string url, string destPath, string expectedSha1, CancellationToken ct, long? expectedSize = null)
+    {
+        if (!string.IsNullOrWhiteSpace(expectedSha1) && File.Exists(destPath))
+        {
+            var reusable = await Task.Run(() =>
+            {
+                try
+                {
+                    DownloadEndpoints.VerifyFile(destPath, expectedSha1, null, null, expectedSize, ct: ct);
+                    DownloadService.ValidateArchiveFile(destPath, ct);
+                    return true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+            }, ct);
+            if (reusable) return;
+        }
         await DownloadEndpoints.DownloadFileWithFallbackAsync(_http, url, DownloadEndpoints.PreferMirror,
-            destPath, "服务端核心下载失败", ct: ct, expectedSha1: expectedSha1);
+            destPath, "服务端核心下载失败", ct: ct, expectedSha1: expectedSha1, expectedSize: expectedSize,
+            validateFile: path => DownloadService.ValidateArchiveFile(path, ct));
     }
 
     private async Task DownloadFileNoHashCheckAsync(string url, string destPath, CancellationToken ct, string? expectedSha256 = null)
@@ -852,24 +888,6 @@ public class ServerCoreDownloadService
             probe = probe.InnerException;
         }
         return false;
-    }
-
-    private static bool VerifySha1(string filePath, string expectedSha1)
-    {
-        if (string.IsNullOrEmpty(expectedSha1)) return true;
-        using var sha1 = System.Security.Cryptography.SHA1.Create();
-        using var fs = File.OpenRead(filePath);
-        var hash = sha1.ComputeHash(fs);
-        var hex = Convert.ToHexString(hash).ToLowerInvariant();
-        return hex == expectedSha1.ToLowerInvariant();
-    }
-
-    private static string ComputeSha256(string filePath)
-    {
-        using var sha256 = System.Security.Cryptography.SHA256.Create();
-        using var fs = File.OpenRead(filePath);
-        var hash = sha256.ComputeHash(fs);
-        return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
     private static void TryDelete(string path)

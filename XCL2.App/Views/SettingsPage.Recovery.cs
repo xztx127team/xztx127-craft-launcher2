@@ -1,12 +1,17 @@
 using System.Windows;
 using XCL2.App.Models;
+using XCL2.App.Services;
 
 namespace XCL2.App.Views;
 
 public partial class SettingsPage
 {
+    private NotificationButtonLayout _pendingNotificationLayout = new(false, 1, 1, 118, 38);
+    private NotificationButtonLayout _initialNotificationLayout = new(false, 1, 1, 118, 38);
     private void InitializeRecoverySettings(AppConfig cfg)
     {
+        _pendingNotificationLayout = NotificationButtonLayout.FromConfig(cfg);
+        _initialNotificationLayout = _pendingNotificationLayout;
         BubbleCorner.ItemsSource = BadgeCorner.ItemsSource = new[] { "左上", "右上", "左下", "右下" };
         BubbleCorner.SelectedIndex = Math.Clamp(cfg.NotificationBubbleCorner, 0, 3);
         BadgeCorner.SelectedIndex = Math.Clamp(cfg.NotificationButtonCorner, 0, 3);
@@ -24,6 +29,10 @@ public partial class SettingsPage
     }
     private void SaveRecoverySettings(AppConfig cfg)
     {
+        // Direct dragging can update the live button while this settings page is open.
+        // Preserve that newer value unless the layout editor itself has a pending edit.
+        if (_pendingNotificationLayout != _initialNotificationLayout) _pendingNotificationLayout.Apply(cfg);
+        _initialNotificationLayout = _pendingNotificationLayout = NotificationButtonLayout.FromConfig(cfg);
         cfg.NotificationBubbleCorner = BubbleCorner.SelectedIndex;
         cfg.NotificationButtonCorner = BadgeCorner.SelectedIndex;
         cfg.NotificationButtonScale = (int)BadgeScale.Value;
@@ -50,5 +59,24 @@ public partial class SettingsPage
     }
 
     private void OpenReminders_Click(object sender, RoutedEventArgs e) => _owner.OpenReminderCenter();
+    private void EditNotificationButtonLayout_Click(object sender, RoutedEventArgs e)
+    {
+        var initial = _pendingNotificationLayout;
+        if (!initial.Custom)
+            initial = initial with { X = BadgeCorner.SelectedIndex is 0 or 2 ? 0 : 1,
+                Y = BadgeCorner.SelectedIndex is 0 or 1 ? 0 : 1,
+                Width = 118 * BadgeScale.Value / 100, Height = 38 * BadgeScale.Value / 100 };
+        var editor = new NotificationButtonLayoutEditor(initial);
+        if (OverlayDialogService.ShowModal(editor, forceVisible: true) != true) return;
+        _initialNotificationLayout = NotificationButtonLayout.FromConfig(_owner.ConfigService.Config);
+        _pendingNotificationLayout = editor.Layout;
+        OnSettingsEdited();
+    }
+    private void ResetNotificationButtonLayout_Click(object sender, RoutedEventArgs e)
+    {
+        _initialNotificationLayout = NotificationButtonLayout.FromConfig(_owner.ConfigService.Config);
+        _pendingNotificationLayout = new(false, 1, 1, 118, 38);
+        OnSettingsEdited();
+    }
     private void OpenModSnapshots_Click(object sender, RoutedEventArgs e) => _owner.OpenModUpdateSnapshots();
 }

@@ -27,7 +27,7 @@ public static class AprilFoolsService
     public static string? PersistenceWarning { get; private set; }
     public static event Action<string>? PersistenceWarningRaised;
     private static AprilFoolsState? _state;
-    private static Effect _sessionEffects;
+    private static Effect _sessionEffects, _playedEffects, _lastPicked;
     private static bool _forceAprilForSession, _sessionEffectsDismissed;
     private static readonly Random Rng = new();
     public static event Action? StateChanged;
@@ -45,12 +45,9 @@ public static class AprilFoolsService
         None = 0, RickRoll1 = 1 << 0, FakeWin32Error = 1 << 1,
         DodgeLaunchButton = 1 << 2, RickRoll2 = 1 << 3, WindowChaos = 1 << 4,
         LauncherRefuses = 1 << 5, TileChaos = 1 << 6,
-        Rise = 1 << 7, Fall = 1 << 8, Spin = 1 << 9, Pendulum = 1 << 10,
-        Orbit = 1 << 11, Shake = 1 << 12, Breathe = 1 << 13, Flip = 1 << 14,
-        Skew = 1 << 15, Wave = 1 << 16, Bounce = 1 << 17, Zoom = 1 << 18,
-        Confetti = 1 << 19, Stars = 1 << 20, Matrix = 1 << 21
+        Parcel = 1 << 22, MirrorCode = 1 << 23, Forge = 1 << 24
     }
-    public const Effect ExtraEffects = (Effect)(((1 << 22) - 1) & ~((1 << 7) - 1));
+    public const Effect ExtraEffects = Effect.Parcel | Effect.MirrorCode | Effect.Forge;
     public const Effect MotionEffects = Effect.DodgeLaunchButton | Effect.WindowChaos | Effect.TileChaos | ExtraEffects;
     private static readonly Dictionary<int, (Effect Effect, string Description)> Catalog = new()
     {
@@ -61,21 +58,9 @@ public static class AprilFoolsService
         [5] = (Effect.WindowChaos, "愚人节彩蛋 5：窗口在当前显示器工作区快速移动。F1 可立即恢复。"),
         [7] = (Effect.LauncherRefuses, "愚人节彩蛋 7：已自行允许的拒绝启动台词，可在趣味与彩蛋设置中关闭。"),
         [8] = (Effect.TileChaos, "愚人节彩蛋 8：首页磁贴快速跳动。真正触发启动就结束当天整蛊。"),
-        [9] = (Effect.Rise, "反重力上浮 · 按 F1 恢复。"),
-        [10] = (Effect.Fall, "重力下坠 · 按 F1 恢复。"),
-        [11] = (Effect.Spin, "旋转舞台 · 按 F1 恢复。"),
-        [12] = (Effect.Pendulum, "钟摆摇晃 · 按 F1 恢复。"),
-        [13] = (Effect.Orbit, "环绕飞行 · 按 F1 恢复。"),
-        [14] = (Effect.Shake, "地震模式 · 按 F1 恢复。"),
-        [15] = (Effect.Breathe, "呼吸缩放 · 按 F1 恢复。"),
-        [16] = (Effect.Flip, "镜面翻转 · 按 F1 恢复。"),
-        [17] = (Effect.Skew, "果冻倾斜 · 按 F1 恢复。"),
-        [18] = (Effect.Wave, "海浪漂移 · 按 F1 恢复。"),
-        [19] = (Effect.Bounce, "弹跳窗口 · 按 F1 恢复。"),
-        [20] = (Effect.Zoom, "远近穿梭 · 按 F1 恢复。"),
-        [21] = (Effect.Confetti, "彩纸雨 · 按 F1 恢复。"),
-        [22] = (Effect.Stars, "星际穿行 · 按 F1 恢复。"),
-        [23] = (Effect.Matrix, "像素字符雨 · 按 F1 恢复。")
+        [24] = (Effect.Parcel, "快递调包 · 盯住藏着钻石的箱子，交换结束后找出它。"),
+        [25] = (Effect.MirrorCode, "反向密码 · 记住亮灯顺序，倒着输入。"),
+        [26] = (Effect.Forge, "捣蛋熔炉 · 操作相邻开关，修复所有炉火。")
     };
     private sealed class AprilFoolsState
     {
@@ -91,8 +76,8 @@ public static class AprilFoolsService
     public static bool IsActive => ActiveEffects != Effect.None;
     public static bool HasMotionEffects => (ActiveEffects & MotionEffects) != Effect.None;
     public static Effect ActiveEffects => !Enabled ? Effect.None : AllowedEffects(
-        (DateEffectsActive ? _state!.Effects : Effect.None) |
-        (!_sessionEffectsDismissed ? _sessionEffects : Effect.None));
+        !_sessionEffectsDismissed && _sessionEffects != Effect.None ? _sessionEffects :
+        DateEffectsActive ? _state!.Effects : Effect.None);
     public static bool Has(Effect effect) => effect != Effect.None && (ActiveEffects & effect) == effect;
     public static Effect AllowedEffects(Effect requested)
     {
@@ -144,7 +129,7 @@ public static class AprilFoolsService
         var today = SelectedDate;
         if (_state?.SelectedDate == today) return;
         if (!_forceAprilForSession) LoadState();
-        if (_state?.SelectedDate != today)
+        if (_state?.SelectedDate != today || ((int)_state.Effects & 0x3fff80) != 0)
         {
             _state = new AprilFoolsState { SelectedDate = today, Effects = RollRandomEffects() };
             if (!_forceAprilForSession) { SaveState(); PersistTriggeredDescriptions(AllowedEffects(_state.Effects)); }
@@ -156,15 +141,25 @@ public static class AprilFoolsService
     {
         var pool = Catalog.Values.Select(value => value.Effect).Where(effect => AllowedEffects(effect) != Effect.None).ToArray();
         if (pool.Length == 0) return Effect.None;
-        var result = pool[Rng.Next(pool.Length)] | AllowedEffects(Effect.DodgeLaunchButton | Effect.WindowChaos | Effect.TileChaos);
-        if (Rng.NextDouble() < .30) result |= pool[Rng.Next(pool.Length)];
-        if (Rng.NextDouble() < .15) result |= pool[Rng.Next(pool.Length)];
-        return result;
+        // Play one clear challenge at a time. A moving window would make a puzzle unusable.
+        return pool[Rng.Next(pool.Length)];
     }
     public static Effect ActivateRandomSessionEffect()
     {
         if (!Enabled) return Effect.None;
-        _sessionEffects = RollRandomEffects();
+        var allowed = AllowedEffects((Effect)(-1));
+        if (allowed == Effect.None) return Effect.None;
+        var remaining = allowed & ~_playedEffects;
+        if (remaining == Effect.None)
+        {
+            _playedEffects = Effect.None;
+            remaining = allowed & ~_lastPicked;
+            if (remaining == Effect.None) remaining = allowed;
+        }
+        var choices = Catalog.Values.Where(entry => (entry.Effect & remaining) != 0).ToArray();
+        _sessionEffects = choices[Rng.Next(choices.Length)].Effect;
+        _playedEffects |= _sessionEffects;
+        _lastPicked = _sessionEffects;
         _sessionEffectsDismissed = false;
         NotifyStateChanged();
         return _sessionEffects;

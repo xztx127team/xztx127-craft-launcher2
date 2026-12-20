@@ -13,6 +13,7 @@ public partial class MainWindow
     private bool _sidebarPreferencesReady;
     private bool _sidebarPreferencesRefreshQueued;
     private string? _appliedSidebarPreferences;
+    private string? _appliedNavigationOrder;
 
     private void InitializeSidebarPreferences()
     {
@@ -45,6 +46,7 @@ public partial class MainWindow
         {
             config.SidebarPlacement, config.SidebarExpandedWidth, config.SidebarLabelFontSize,
             config.SidebarShowNavigationIcons,
+            config.SidebarNavigationOrder, config.PreviewNavigationOrder, config.PreviewCategoryOrder,
             Language = LocalizationService.CurrentLanguageCode,
             Labels = config.SidebarLabels.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).ToArray()
         });
@@ -64,9 +66,42 @@ public partial class MainWindow
             label.ToolTip = label.Text;
             AutomationProperties.SetName(button, label.Text);
         }
+        ApplyNavigationOrder();
         ApplySidebarCollapsedState(_sidebarCollapsed);
         ApplyResponsiveLayout();
         _appliedSidebarPreferences = fingerprint;
+    }
+
+    private void ApplyNavigationOrder()
+    {
+        var config = ConfigService.Config;
+        var requested = _previewVisualMode ? config.PreviewNavigationOrder : config.SidebarNavigationOrder;
+        var signature = (_previewVisualMode ? "preview|" : "classic|") + NavButtonsPanel.Children.Count + "|"
+            + string.Join("\u001f", requested ?? new()) + "|" + string.Join("\u001f", config.PreviewCategoryOrder ?? new());
+        if (signature == _appliedNavigationOrder) return;
+        var order = SidebarPreferences.NormalizeOrder(_previewVisualMode
+            ? config.PreviewNavigationOrder : config.SidebarNavigationOrder);
+        var ranks = order.Select((key, index) => (key, index)).ToDictionary(item => item.key, item => item.index,
+            StringComparer.OrdinalIgnoreCase);
+        var sorted = NavButtonsPanel.Children.Cast<UIElement>()
+            .OrderBy(child => child is FrameworkElement { Tag: string key } && ranks.TryGetValue(key, out var rank)
+                ? rank : int.MaxValue).ToArray();
+        for (var i = 0; i < sorted.Length; i++)
+        {
+            if (ReferenceEquals(NavButtonsPanel.Children[i], sorted[i])) continue;
+            NavButtonsPanel.Children.Remove(sorted[i]);
+            NavButtonsPanel.Children.Insert(i, sorted[i]);
+        }
+        var categories = SidebarPreferences.NormalizeOrder(config.PreviewCategoryOrder, SidebarPreferences.PreviewCategories);
+        var categoryButtons = PreviewCategoryTabs.Children.OfType<Button>()
+            .OrderBy(button => categories.IndexOf(button.CommandParameter as string ?? "")).ToArray();
+        for (var i = 0; i < categoryButtons.Length; i++)
+        {
+            if (ReferenceEquals(PreviewCategoryTabs.Children[i], categoryButtons[i])) continue;
+            PreviewCategoryTabs.Children.Remove(categoryButtons[i]);
+            PreviewCategoryTabs.Children.Insert(i, categoryButtons[i]);
+        }
+        _appliedNavigationOrder = signature;
     }
 
     private void ApplySidebarPlacement(bool drawerOpen)

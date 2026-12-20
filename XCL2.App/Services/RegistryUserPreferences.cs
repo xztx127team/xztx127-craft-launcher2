@@ -52,6 +52,7 @@ internal static class RegistryUserPreferences
             catch (ArgumentException) { /* Invalid collection key. */ }
         }
 
+        Field(nameof(c.LauncherPinDefaultMigrated), c.LauncherPinDefaultMigrated, v => c.LauncherPinDefaultMigrated = v);
         Field(nameof(c.AlwaysOnTop), c.AlwaysOnTop, v => c.AlwaysOnTop = v);
         Field(nameof(c.LauncherForceTopmost), c.LauncherForceTopmost, v => c.LauncherForceTopmost = v);
         Field(nameof(c.ForceGameWindowsOnTop), c.ForceGameWindowsOnTop, v => c.ForceGameWindowsOnTop = v);

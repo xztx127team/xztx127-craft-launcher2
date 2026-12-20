@@ -1099,7 +1099,7 @@ Jelszavát kizárólag a gazdaalkalmazás kezeli.</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_read">A felhasználó által kiválasztott projektek olvasása, fájlok keresése és szakaszonkénti olvasása</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Csak a gazdaalkalmazás által védett könyvtárakban lévő bővítményprojektek piszkozatainak módosítása; a külső projektek csak olvashatók, az indítási beállítások és futtatható fájlok nem írhatók felül</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">A bővítmény feladatlépéseinek és ellenőrzőpontjainak mentése, frissítése és visszaállítása</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">A natív WinUI 3 előnézetek kártyáinak, címeinek, színeinek és sűrűségének módosítása</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">A natív WPF előnézetek kártyáinak, címeinek, színeinek és sűrűségének módosítása</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">A Java-világok beállításainak olvasása a beállított könyvtárakból</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Világmentések módosítása minden művelet külön felhasználói jóváhagyása és automatikus biztonsági mentés után</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Fióknevek és UUID-k olvasása hitelesítő adatok nélkül</system:String>

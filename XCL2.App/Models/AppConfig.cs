@@ -676,6 +676,13 @@ public partial class AppConfig
     /// </summary>
     public bool GuestModeEnabled { get; set; } = false;
 
+    internal AppConfig ForPersistentStorage()
+    {
+        var snapshot = (AppConfig)MemberwiseClone();
+        snapshot.GuestModeEnabled = false;
+        return snapshot;
+    }
+
     /// <summary>
     /// "新界面预览"开关：跟 GuestModeEnabled 刻意相反——该要落盘持久化，下次正常双击
     /// 启动（不带任何隐藏命令行参数）也要记住用户上次选的是"预览"还是"默认界面"，
@@ -763,7 +770,8 @@ public partial class AppConfig
     public bool LowPerformanceMode { get; set; } = false;
 
     /// <summary>启动器是否默认置于其它窗口之上；F3 可在当前会话临时切换。</summary>
-    public bool AlwaysOnTop { get; set; } = false;
+    public bool AlwaysOnTop { get; set; }
+    public bool LauncherPinDefaultMigrated { get; set; }
 
     public bool ScheduledInstanceBackupEnabled { get; set; } = false;
     public int ScheduledInstanceBackupIntervalHours { get; set; } = 24;
@@ -803,7 +811,7 @@ public partial class AppConfig
 
     private Dictionary<string, AnimationOption> _animationSettings = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>分类动画开关和强度。旧配置缺省时全部默认开启；null 条目恢复默认值。</summary>
+    /// <summary>分类动画开关和强度。缺省和 null 条目沿用各分类的默认值。</summary>
     public Dictionary<string, AnimationOption> AnimationSettings
     {
         get => _animationSettings;
@@ -812,11 +820,10 @@ public partial class AppConfig
             _animationSettings = new Dictionary<string, AnimationOption>(StringComparer.OrdinalIgnoreCase);
             if (value == null) return;
             foreach (var pair in value)
-                _animationSettings[pair.Key] = pair.Value ?? new AnimationOption
-                {
-                    IntensityPercent = pair.Key.Equals("Popup", StringComparison.OrdinalIgnoreCase)
-                        || pair.Key.Equals("Toast", StringComparison.OrdinalIgnoreCase) ? 30 : 100
-                };
+            {
+                if (pair.Value != null) _animationSettings[pair.Key] = pair.Value;
+                else _animationSettings.Remove(pair.Key);
+            }
         }
     }
 
@@ -911,9 +918,6 @@ public partial class AppConfig
     /// <summary>Custom 自定义主题使用的主色。只有 UiSkin=Custom 时作为主题强调色生效；
     /// 选择其它预设色系时会保留该值但不覆盖预设主题，方便之后切回自定义继续使用。</summary>
     public string? CustomAccentColor { get; set; }
-
-    /// <summary>是否启用 WinUI 3 风格外观。仅保存设置，修改后提示重启启动器。</summary>
-    public bool EnableWinUi3Design { get; set; } = false;
 
     public string AppFontFamily { get; set; } = "";
 
@@ -1014,7 +1018,7 @@ public partial class AppConfig
     public int TodayLauncherStartCount { get; set; } = 0;
 
     /// <summary>
-    /// 动态内存分配开关。开启后每次启动按总物理内存重新计算，不覆盖手动 Min/MaxMemoryMb。
+    /// 动态内存分配开关。开启后每次启动根据总量和当前可用物理内存重新计算，不覆盖手动 Min/MaxMemoryMb。
     /// 默认关闭以保留旧配置的手动数值；实例显式内存覆盖优先，除非实例明确开启动态分配。
     /// </summary>
     public bool EnableMemoryOptimization { get; set; } = false;
@@ -1028,7 +1032,7 @@ public partial class AppConfig
     public int? FixedMemoryAllocationMb { get; set; }
     public MemoryDisplayBasis MemoryDisplayBasis { get; set; } = MemoryDisplayBasis.Total;
 
-    /// <summary>兼容旧配置保留；新动态模式使用总物理内存比例，不再从剩余内存扣减预留量。</summary>
+    /// <summary>兼容旧配置保留；当前动态模式由可用物理内存及系统预留策略决定本次上限。</summary>
     public int MemoryOptimizationReserveMb { get; set; } = 1536;
 
     /// <summary>兼容旧版的启动器打开时预览设置。所有动态分配在实际启动时都会重新采样。</summary>

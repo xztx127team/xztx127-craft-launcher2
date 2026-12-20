@@ -20,8 +20,15 @@ internal static class PluginExecutionPolicy
         PluginPermissionNames.ResourcesInstall or PluginPermissionNames.InstanceFilesWrite or PluginPermissionNames.ExternalFilesWrite or
         PluginPermissionNames.InstancesWrite or PluginPermissionNames.ModsWrite or PluginPermissionNames.JavaSelect;
 
+    // These existing broker operations accept managed resource IDs, never arbitrary
+    // executables or writable paths. They still require a declaration and an explicit grant.
+    internal static bool IsManagedDeviceCapability(string permission) => permission is
+        PluginPermissionNames.InstancesWrite or PluginPermissionNames.ModsWrite or PluginPermissionNames.JavaSelect;
+
     internal static bool IsPermissionAvailable(string permission, PluginExecutionMode mode) =>
-        (mode == PluginExecutionMode.Sandbox || mode == PluginExecutionMode.DeviceUserProcess) && PluginPermissionService.IsAvailable(permission) && !IsCodeAffectingCapability(permission);
+        (mode == PluginExecutionMode.Sandbox || mode == PluginExecutionMode.DeviceUserProcess) &&
+        PluginPermissionService.IsAvailable(permission) &&
+        (!IsCodeAffectingCapability(permission) || mode == PluginExecutionMode.DeviceUserProcess && IsManagedDeviceCapability(permission));
 
     internal static PluginOperationException HostExecutionDenied(string operation) => new("SandboxCodeExecutionBlocked",
         Loc.T("Str_Plugin_Risk_CodeExecution", "代码执行（已阻止）") + ": " + operation);

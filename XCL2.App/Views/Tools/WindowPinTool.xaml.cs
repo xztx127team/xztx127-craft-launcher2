@@ -9,15 +9,14 @@ namespace XCL2.App.Views.Tools;
 
 public partial class WindowPinTool : UserControl
 {
-    private sealed record WindowRow(KnownWindowInfo Window, WindowPinMode Mode)
+    private sealed record WindowRow(KnownWindowInfo Window, WindowPinMode Mode, bool Remembered)
     {
         public string ProcessLabel => Window.UsesProcessTitle ? $"PID {Window.Pid}" : $"{Window.ProcessName} · PID {Window.Pid}";
-        public string ModeLabel => DescribeMode(Mode);
+        public string ModeLabel => Remembered ? "永久置顶" : DescribeMode(Mode);
         public string AccessibleName => $"{Window.Title} · {ProcessLabel} · {ModeLabel}";
     }
 
     private readonly ConfigService _config;
-    private readonly bool _persistent;
     private readonly DispatcherTimer _modeTimer = new(DispatcherPriority.Background)
     {
         Interval = TimeSpan.FromSeconds(2)
@@ -32,8 +31,7 @@ public partial class WindowPinTool : UserControl
     {
         _config = config;
         InitializeComponent();
-        _persistent = persistent;
-        if (persistent) Force.SetResourceReference(ContentControl.ContentProperty, "Str_Pin_Permanent");
+
         _modeTimer.Tick += RefreshChangedModes;
     }
 
@@ -103,9 +101,9 @@ public partial class WindowPinTool : UserControl
         try
         {
             var windows = await Task.Run(() => WindowPinService.ReadWindows(
-                includeLauncher: _persistent, includeMinimized: _persistent));
+                includeLauncher: true, includeMinimized: true));
             if (revision != _revision) return;
-            _windows = windows.Select(w => new WindowRow(w, WindowPinService.GetMode(w))).ToArray();
+            _windows = windows.Select(w => new WindowRow(w, WindowPinService.GetMode(w), WindowPinService.IsRemembered(w))).ToArray();
             FilterRows();
         }
         catch (Exception ex)
@@ -160,27 +158,34 @@ public partial class WindowPinTool : UserControl
         bool ready = !_reading && !_applying;
         var mode = (Rows.SelectedItem as WindowRow)?.Mode;
         Pin.IsEnabled = ready && mode.HasValue && mode != WindowPinMode.On;
-        Force.IsEnabled = ready && mode.HasValue && (mode != WindowPinMode.Forced || (_persistent && Rows.SelectedItem is WindowRow row && !WindowPinService.IsRemembered(row.Window)));
+        Force.IsEnabled = ready && mode.HasValue;
+        Permanent.IsEnabled = ready && mode.HasValue;
+        PermanentForce.IsEnabled = ready;
         Unpin.IsEnabled = ready && mode.HasValue && mode != WindowPinMode.Off;
         RefreshButton.IsEnabled = ready;
     }
 
     private async void PinClicked(object sender, RoutedEventArgs e) => await ApplyAsync(WindowPinMode.On);
-    private async void ForceClicked(object sender, RoutedEventArgs e) => await ApplyAsync(WindowPinMode.Forced);
+    private async void ForceClicked(object sender, RoutedEventArgs e) => await ApplyAsync(WindowPinMode.Forced, elevate: true);
+    private async void PermanentClicked(object sender,RoutedEventArgs e) =>
+        await ApplyAsync(WindowPinMode.Forced, remember:true, elevate:PermanentForce.IsChecked==true);
     private async void UnpinClicked(object sender, RoutedEventArgs e) => await ApplyAsync(WindowPinMode.Off);
 
-    private async Task ApplyAsync(WindowPinMode mode)
+    private async Task ApplyAsync(WindowPinMode mode, bool remember=false, bool elevate=false)
     {
         if (_applying || Rows.SelectedItem is not WindowRow row) return;
         _applying = true;
         UpdateActions();
         try
         {
-            var result = await WindowPinService.ApplyAsync(row.Window, mode, _persistent);
+            if (elevate && !MessageBoxDialog.ShowDangerConfirm(
+                $"{row.Window.Title}  ·  PID {row.Window.Pid}\n将请求管理员权限维护此窗口的置顶状态。该窗口可能遮挡其它操作，按 F3 可取消。",
+                "确认强制置顶", "取消", "确认强制置顶")) return;
+            var result = await WindowPinService.ApplyAsync(row.Window, mode, remember, elevate);
             if (!IsLoaded) return;
             var message = result switch
             {
-                WindowPinResult.Applied => DescribeMode(mode),
+                WindowPinResult.Applied => remember ? "已永久置顶" : DescribeMode(mode),
                 WindowPinResult.Gone => Loc.T("Str_WindowPin_Gone", "此窗口已关闭，请选择其他窗口。"),
                 WindowPinResult.Denied => Loc.T("Str_WindowPin_Denied", "Windows 拒绝访问此窗口。"),
                 _ => Loc.T("Str_WindowPin_Failed", "无法更改窗口置顶状态，请刷新后重试。")
@@ -199,10 +204,20 @@ public partial class WindowPinTool : UserControl
         }
     }
 
+    private static bool ConfirmPin(string target) => MessageBoxDialog.ShowDangerConfirm(
+        target + "\n" + Loc.T("Str_DesktopPin_Risk", "置顶可能遮住其他窗口及其操作按钮。"),
+        Loc.T("Str_DesktopPin_RiskTitle", "确认窗口置顶"), Loc.T("Str_Common_Cancel", "取消"), Loc.T("Str_DesktopPin_Continue", "继续置顶"));
+
     private async void GamePinClicked(object sender, RoutedEventArgs e)
     {
         bool previous = _config.Config.ForceGameWindowsOnTop;
-        _config.Config.ForceGameWindowsOnTop = PinGames.IsChecked == true;
+        bool enable = PinGames.IsChecked == true;
+        if (enable && !previous && !ConfirmPin(Loc.T("Str_WindowPin_Game", "游戏窗口")))
+        {
+            PinGames.IsChecked = previous;
+            return;
+        }
+        _config.Config.ForceGameWindowsOnTop = enable;
         try { _config.Save(); }
         catch (Exception ex)
         {

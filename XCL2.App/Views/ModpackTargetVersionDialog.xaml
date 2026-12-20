@@ -46,7 +46,7 @@
                 <StackPanel x:Name="NewNamePanel" Margin="30,0,0,14">
                     <TextBlock Text="{DynamicResource Str_Ui_New_Version_Folder_Name}" FontSize="12" Margin="0,0,0,4"
                                Foreground="{DynamicResource TextSecondaryBrush}"/>
-                    <TextBox x:Name="NewNameBox" Height="30" VerticalContentAlignment="Center"/>
+                    <TextBox x:Name="NewNameBox" MinHeight="30" VerticalContentAlignment="Center"/>
                     <TextBlock x:Name="NewNameErrorText" Foreground="{DynamicResource DangerBrush}" FontSize="11.5"
                                Margin="0,4,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
                 </StackPanel>
@@ -64,7 +64,12 @@
                      当前文件夹下一个已装版本都没有时，该选项本身在 code-behind 里会被禁用
                      （见 ModpackTargetVersionDialog.xaml.cs 构造函数），不会出现"选了但列表是空的"。 -->
                 <StackPanel x:Name="ExistingPanel" Margin="30,0,0,4">
-                    <ComboBox x:Name="ExistingVersionCombo" Height="30" DisplayMemberPath="Id"/>
+                    <TextBox x:Name="ExistingVersionSearch" MinHeight="30" Margin="0,0,0,6"
+                             ToolTip="输入实例名称或版本号筛选候选" AutomationProperties.Name="筛选已有实例"
+                             TextChanged="ExistingVersionSearch_TextChanged"/>
+                    <ComboBox x:Name="ExistingVersionCombo" MinHeight="30" DisplayMemberPath="Id"
+                              MaxDropDownHeight="300" ScrollViewer.CanContentScroll="True"
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"/>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

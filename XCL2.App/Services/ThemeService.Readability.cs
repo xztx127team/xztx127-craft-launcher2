@@ -20,11 +20,25 @@ public static partial class ThemeService
     {
         if(Application.Current?.Resources is not { } resources)return;
         var seed=ReadabilitySeedKeys.ToDictionary(key=>key,key=>Rgb(ReadColor(resources,key)),StringComparer.Ordinal);
-        foreach(var(key,value)in ThemeReadabilityPolicy.Resolve(seed))PutColor(resources,key,value);
+        foreach(var(key,value)in ThemeReadabilityPolicy.Resolve(seed, CurrentIsDarkMode))PutColor(resources,key,value);
+        // Native templates (including TextEditor's internal menu subclasses and detached Popup HWNDs)
+        // ask for system resource keys. Publish both sides together for each state.
+        void Map(string name, params ResourceKey[] keys)
+        {
+            foreach (var key in keys)
+                if (SystemParameters.HighContrast) resources.Remove(key);
+                else resources[key] = resources[name];
+        }
+        Map("PopupSurfaceBrush", SystemColors.MenuBrushKey, SystemColors.MenuBarBrushKey, SystemColors.InfoBrushKey, SystemColors.WindowBrushKey);
+        Map("PopupForegroundBrush", SystemColors.MenuTextBrushKey, SystemColors.InfoTextBrushKey, SystemColors.WindowTextBrushKey, SystemColors.ControlTextBrushKey);
+        Map("InputBackgroundBrush", SystemColors.ControlBrushKey);
+        Map("DisabledForegroundBrush", SystemColors.GrayTextBrushKey);
+        Map("SelectionForegroundBrush", SystemColors.HighlightTextBrushKey, SystemColors.InactiveSelectionHighlightTextBrushKey);
+        Map("SelectionBackgroundBrush", SystemColors.HighlightBrushKey, SystemColors.InactiveSelectionHighlightBrushKey, SystemColors.MenuHighlightBrushKey);
         if(!SystemParameters.HighContrast)return;
         void Group(Brush brush,params string[] keys) { foreach(var key in keys)resources[key]=brush; }
         Group(SystemColors.WindowBrush,"PanelBrush","SideBrush","PopupSurfaceBrush","InputBackgroundBrush","DisabledBackgroundBrush","HoverBackgroundBrush","GlowSoftBrush","WarningBannerBrush");
-        Group(SystemColors.WindowTextBrush,"CaptionArrowBrush","TextPrimaryBrush","TextSecondaryBrush","InputForegroundBrush","InputPlaceholderBrush","HoverForegroundBrush","DisabledForegroundBrush","SuccessTextBrush","WarningTextBrush","DangerBrush","BorderBrush2","InputBorderBrush","DividerBrush");
+        Group(SystemColors.WindowTextBrush,"PopupForegroundBrush","CaptionArrowBrush","TextPrimaryBrush","TextSecondaryBrush","InputForegroundBrush","InputPlaceholderBrush","HoverForegroundBrush","DisabledForegroundBrush","SuccessTextBrush","WarningTextBrush","DangerBrush","BorderBrush2","InputBorderBrush","DividerBrush");
         Group(SystemColors.HighlightBrush,"AccentBrush","AccentHoverBrush","InputFocusBrush","SelectionBackgroundBrush","ButtonBackgroundBrush","ButtonHoverBackgroundBrush","SoftHeaderBrush");
         Group(SystemColors.HighlightTextBrush,"AccentTextBrush","SelectionForegroundBrush","ButtonForegroundBrush","SoftHeaderForegroundBrush");
         Group(SystemColors.WindowBrush,"DangerForegroundBrush");Group(SystemColors.WindowTextBrush,"DangerHoverBrush");

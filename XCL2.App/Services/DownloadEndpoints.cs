@@ -166,6 +166,19 @@ public static class DownloadEndpoints
     internal static bool IsRateLimited(string url) => HostOf(url) is { } host &&
         RateLimits.TryGetValue(host, out var until) && until > DateTimeOffset.UtcNow;
 
+    internal static Task WaitBeforeRetryAsync(IEnumerable<string> candidates, CancellationToken ct, string? reason = null)
+    {
+        ct.ThrowIfCancellationRequested();
+        var availableAt = candidates.Select(url =>
+            RateLimits.TryGetValue(HostOf(url) ?? "", out var until) ? until : DateTimeOffset.MinValue)
+            .DefaultIfEmpty(DateTimeOffset.MinValue).Min();
+        var cooldown = availableAt - DateTimeOffset.UtcNow;
+        if (cooldown > TimeSpan.FromSeconds(30))
+            throw new IOException($"下载来源正在限流，请约 {Math.Ceiling(cooldown.TotalSeconds)} 秒后重试。");
+        var delay = cooldown > TimeSpan.Zero ? cooldown + TimeSpan.FromMilliseconds(100) : TimeSpan.FromMilliseconds(500);
+        return DownloadTransferPolicy.WaitRetryAsync(delay, ct, reason);
+    }
+
     internal static void RecordResponse(string url, HttpResponseMessage response)
     {
         if (response.StatusCode is not (System.Net.HttpStatusCode.TooManyRequests or System.Net.HttpStatusCode.ServiceUnavailable) ||
@@ -179,7 +192,14 @@ public static class DownloadEndpoints
         RateLimits.AddOrUpdate(host, until, (_, previous) => previous > until ? previous : until);
     }
 
-    private static bool HasCredentialHeaders(HttpClient http) => http.DefaultRequestHeaders.Any(header =>
+    // 复用同一主机的 HTTP/2 连接；旧服务器和兼容模式仍可使用 HTTP/1.1。
+    internal static HttpRequestMessage CreateFileRequest(string url) => new(HttpMethod.Get, url)
+    {
+        Version = System.Net.HttpVersion.Version20,
+        VersionPolicy = HttpVersionPolicy.RequestVersionOrLower
+    };
+
+    internal static bool HasCredentialHeaders(HttpClient http) => http.DefaultRequestHeaders.Any(header =>
         header.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase) ||
         header.Key.Equals("Proxy-Authorization", StringComparison.OrdinalIgnoreCase) ||
         header.Key.Equals("Cookie", StringComparison.OrdinalIgnoreCase) ||
@@ -414,7 +434,10 @@ public static class DownloadEndpoints
                 try
                 {
                     var resolved = await PrepareRequestUrlAsync(http, url, name, expectedSha1, attempt.Token);
-                    using var request = new HttpRequestMessage(HttpMethod.Get, resolved);
+                    attempt.CancelAfter(Timeout.InfiniteTimeSpan);
+                    using var worker = await DownloadWorkers.AcquireAsync(ct).ConfigureAwait(false);
+                    attempt.CancelAfter(TimeSpan.FromSeconds(fastFallback ? 12 : 45));
+                    using var request = CreateFileRequest(resolved);
                     if (!string.IsNullOrWhiteSpace(userAgent)) request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
                     using var connecting = DownloadTransferPolicy.BeginPhase("连接");
                     using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
@@ -443,6 +466,7 @@ public static class DownloadEndpoints
                         var tag = response.Headers.ETag is { IsWeak: false } etag ? etag : null;
                         var modified = response.Content.Headers.LastModified;
                         response.Dispose();
+                        worker.Dispose();
                         attempt.CancelAfter(Timeout.InfiniteTimeSpan);
                         try
                         {
@@ -454,7 +478,8 @@ public static class DownloadEndpoints
                             parallel = 1;
                             // CDN声明支持却返回200/错误区间时，全部分片已停止后重新走单流。
                             reporter.Reset();
-                            using var singleRequest = new HttpRequestMessage(HttpMethod.Get, resolved);
+                            using var fallbackWorker = await DownloadWorkers.AcquireAsync(ct).ConfigureAwait(false);
+                            using var singleRequest = CreateFileRequest(resolved);
                             if (!string.IsNullOrWhiteSpace(userAgent)) singleRequest.Headers.TryAddWithoutValidation("User-Agent", userAgent);
                             attempt.CancelAfter(TimeSpan.FromSeconds(45));
                             using var single = await http.SendAsync(singleRequest, HttpCompletionOption.ResponseHeadersRead, attempt.Token).ConfigureAwait(false);
@@ -472,6 +497,7 @@ public static class DownloadEndpoints
                         parallel = 1;
                         await CopySingleAsync(response, temporary, reporter, attempt, ct, fastFallback).ConfigureAwait(false);
                     }
+                    worker.Dispose();
                     attempt.CancelAfter(Timeout.InfiniteTimeSpan);
                     ct.ThrowIfCancellationRequested();
                     using (DownloadTransferPolicy.BeginPhase("校验"))
@@ -572,9 +598,10 @@ public static class DownloadEndpoints
                 await RangeConnections.WaitAsync(batch.Token).ConfigureAwait(false);
             try
             {
+                using var rangeWorker = await DownloadWorkers.AcquireAsync(batch.Token).ConfigureAwait(false);
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(batch.Token);
-                attempt.CancelAfter(TimeSpan.FromSeconds(45));
-                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                attempt.CancelAfter(TimeSpan.FromSeconds(fastFallback ? 12 : 45));
+                using var request = CreateFileRequest(url);
                 request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(from, to);
                 if (etag != null) request.Headers.IfRange = new System.Net.Http.Headers.RangeConditionHeaderValue(etag);
                 else if (modified.HasValue) request.Headers.IfRange = new System.Net.Http.Headers.RangeConditionHeaderValue(modified.Value);
@@ -588,7 +615,8 @@ public static class DownloadEndpoints
                 response.EnsureSuccessStatusCode();
                 var range = response.Content.Headers.ContentRange;
                 if (response.StatusCode != System.Net.HttpStatusCode.PartialContent || range?.From != from || range.To != to || range.Length != total ||
-                    etag != null && response.Headers.ETag != null && !etag.Equals(response.Headers.ETag))
+                    etag != null && response.Headers.ETag != null && !etag.Equals(response.Headers.ETag) ||
+                    etag == null && modified.HasValue && response.Content.Headers.LastModified is { } actualModified && actualModified != modified.Value)
                     throw new UnsupportedRangeException();
                 using var phase = DownloadTransferPolicy.BeginPhase("传输");
                 await using var input = await response.Content.ReadAsStreamAsync(attempt.Token).ConfigureAwait(false);

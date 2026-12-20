@@ -14,7 +14,6 @@ public sealed partial class PluginManager
         var installation = ReadManifest(parent);
         var suffix = installation?.InstanceSuffix is { Length: > 0 } id ? "@" + SafeFileName(id) : "";
         var metadata = PluginManifestReader.Read(path, suffix);
-        var analysis = PluginUpgradePermissions.Analyze(path, CancellationToken.None);
         if (metadata == null)
         {
             // Reading arbitrary Id getters would execute a DLL before its sandbox exists.
@@ -23,10 +22,29 @@ public sealed partial class PluginManager
                 with { InstanceId = "legacy." + key + suffix };
         }
         var declared = metadata.Permissions;
-        var effective = PluginAuthorizationPolicy.Review(declared, analysis.Required, Array.Empty<string>(), Array.Empty<string>());
-        metadata = metadata with { Permissions = effective.Required };
         var payload = PluginAuthorizationPolicy.ComputePayloadFingerprint(path,
             isolatedPackage: !parent.Equals(_installedDir, StringComparison.OrdinalIgnoreCase));
+        // Reuse the consented request set only if the exact binary, manifest,
+        // installation identity and requested capabilities still match the receipt.
+        // A scanner revision alone must not turn a prior consent into a new request.
+        if (saved.AuthorizedPluginId == metadata.DeclaredId && saved.RequestedPermissions is { } prior &&
+            saved.PermissionFingerprint != null && saved.PermissionFingerprint == saved.ExecutionFingerprint &&
+            saved.ExecutionMode is PluginExecutionMode.Sandbox or PluginExecutionMode.DeviceUserProcess &&
+            declared.All(p => prior.Contains(p, StringComparer.Ordinal)) &&
+            prior.All(p => PluginPermissionNames.All.Contains(p, StringComparer.Ordinal)))
+        {
+            var known = metadata with { Permissions = prior.ToImmutableArray() };
+            if (PluginAuthorizationPolicy.ComputeAuthorizationFingerprint(known, payload) == saved.PermissionFingerprint)
+            {
+                var retained = PluginAuthorizationPolicy.Review(declared, prior, prior,
+                    (saved.GrantedPermissions ?? new()).Where(p => PluginExecutionPolicy.IsPermissionAvailable(p, saved.ExecutionMode)));
+                return new(known, retained, saved.PermissionFingerprint, saved.ExecutionMode, false, ImmutableArray<string>.Empty)
+                    { PayloadFingerprint = payload };
+            }
+        }
+        var analysis = PluginUpgradePermissions.Analyze(path, CancellationToken.None);
+        var effective = PluginAuthorizationPolicy.Review(declared, analysis.Required, Array.Empty<string>(), Array.Empty<string>());
+        metadata = metadata with { Permissions = effective.Required };
         var fingerprint = PluginAuthorizationPolicy.ComputeAuthorizationFingerprint(metadata, payload);
         var approved = (saved.ExecutionMode == PluginExecutionMode.Sandbox ||
             (saved.ExecutionMode == PluginExecutionMode.DeviceUserProcess && saved.ExecutionFingerprint == fingerprint)) &&
@@ -34,10 +52,11 @@ public sealed partial class PluginManager
         var retainedBound = string.Equals(saved.RetainedForFingerprint, fingerprint, StringComparison.Ordinal);
         var sameIdentity = string.Equals(saved.AuthorizedPluginId, metadata.DeclaredId, StringComparison.Ordinal);
         var previous = sameIdentity ? saved.RequestedPermissions ?? new() : new List<string>();
-        var grants = sameIdentity && (approved || retainedBound) ? saved.GrantedPermissions ?? new() : new List<string>();
-        var review = PluginAuthorizationPolicy.Review(declared, analysis.Required, previous, grants, requireSensitiveReview: !approved);
         var mode = approved && saved.ExecutionFingerprint == fingerprint
             ? PluginExecutionPolicy.Normalize(saved.ExecutionMode) : PluginExecutionMode.Sandbox;
+        var grants = sameIdentity && (approved || retainedBound) ? saved.GrantedPermissions ?? new() : new List<string>();
+        var review = PluginAuthorizationPolicy.Review(declared, analysis.Required, previous,
+            grants.Where(permission => PluginExecutionPolicy.IsPermissionAvailable(permission, mode)), requireSensitiveReview: !approved);
         return new(metadata, review, fingerprint, mode, !approved, analysis.Warnings)
             { PayloadFingerprint = payload };
     }
@@ -57,18 +76,23 @@ public sealed partial class PluginManager
     internal void SetAuthorization(string filePath, IEnumerable<string> permissions, PluginExecutionMode mode, string expectedFingerprint, bool deviceConfirmed = false)
     {
         PluginExecutionPolicy.DemandSupportedMode(mode);
-        if (mode == PluginExecutionMode.DeviceUserProcess && !deviceConfirmed)
-            throw new InvalidOperationException("直接运行必须通过插件权限窗口的二次确认。");
         var path = RequireInstalledEntry(filePath);
         var state = LoadState();
         if (!state.TryGetValue(StateKey(path), out var saved)) state[StateKey(path)] = saved = new();
         var snapshot = InspectAuthorization(path, saved);
         if (!string.Equals(snapshot.Fingerprint, expectedFingerprint, StringComparison.Ordinal))
             throw new InvalidOperationException("审核期间插件文件或权限已改变，请重新打开授权窗口。");
+        // An unchanged, already confirmed device process can have individual API
+        // grants edited without losing its reviewed mode. New content/mode still needs confirmation.
+        if (mode == PluginExecutionMode.DeviceUserProcess && !deviceConfirmed &&
+            (snapshot.NeedsReview || snapshot.ExecutionMode != PluginExecutionMode.DeviceUserProcess))
+            throw new InvalidOperationException("直接运行必须通过插件权限窗口的二次确认。");
         var granted = permissions.Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal).ToList();
         if (granted.Any(permission => !snapshot.Review.Required.Contains(permission, StringComparer.Ordinal) ||
             !PluginExecutionPolicy.IsPermissionAvailable(permission, mode)))
             throw new ArgumentException("只能授予此插件申请且在所选运行方式下可用的权限。", nameof(permissions));
+        if (!snapshot.NeedsReview && snapshot.ExecutionMode == mode &&
+            granted.SequenceEqual(snapshot.Review.Retained, StringComparer.Ordinal)) return;
         // A revision event alone cannot revoke an already executing OS-level plugin.
         // Stop its process tree before saving a lower grant/mode or replacing its files.
         try
@@ -86,6 +110,7 @@ public sealed partial class PluginManager
             saved.ExecutionFingerprint = snapshot.Fingerprint;
             saved.StartedOnce = false;
             WriteState(state);
+            _logSink($"[授权] {snapshot.Metadata.InstanceId} · {mode} · {string.Join(", ", granted)}");
             // Keep a stopped row available so the UI can explicitly reload this one plugin.
             AddStoppedRow(path, saved, snapshot.Metadata, mode, "授权已保存，尚未运行", snapshot.Fingerprint);
             NotifyChanged();

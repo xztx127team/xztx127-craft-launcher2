@@ -35,6 +35,10 @@ public partial class BedrockMarketplacePage : UserControl
     {
         _onBack = onBack;
         InitializeComponent();
+        MarketViewport.SizeChanged += (_, _) => ArrangeMarketPanes();
+        FileFiltersExpander.Expanded += (_, _) => ArrangeMarketPanes();
+        FileFiltersExpander.Collapsed += (_, _) => ArrangeMarketPanes();
+        Loaded += (_, _) => ArrangeMarketPanes();
         EntryContextText.Text = XCL2.App.Services.Loc.F("Str_Legacy_850e4c727d5a400a", "从基岩版{0}进入 · 社区资源", (entryContext));
         CommandBindings.Add(new CommandBinding(NavigationCommands.BrowseBack,
             (_, e) => { e.Handled = true; ReturnToBedrock(); },
@@ -51,6 +55,21 @@ public partial class BedrockMarketplacePage : UserControl
         };
         Loaded += OnLoaded;
         Unloaded += (_, _) => DisposePage();
+    }
+
+    private void ArrangeMarketPanes()
+    {
+        bool narrow = MarketViewport.ActualWidth < 600;
+        var columns = MarketPanes.ColumnDefinitions;
+        columns[0].Width = new GridLength(narrow ? 1 : 11, GridUnitType.Star);
+        columns[1].Width = new GridLength(narrow ? 0 : 16);
+        columns[2].Width = narrow ? new GridLength(0) : new GridLength(12, GridUnitType.Star);
+        Grid.SetColumn(DetailPane, narrow ? 0 : 2);
+        Grid.SetRow(DetailPane, narrow ? 1 : 0);
+        MarketPanes.RowDefinitions[0].Height = narrow ? new GridLength(320) : new GridLength(1, GridUnitType.Star);
+        MarketPanes.RowDefinitions[1].Height = narrow ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        DetailPane.Margin = narrow ? new Thickness(0, 12, 0, 0) : new Thickness(0);
+        MarketBody.MinHeight = (narrow ? 920 : 570) + (FileFiltersExpander.IsExpanded ? 140 : 0);
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -285,6 +304,8 @@ public partial class BedrockMarketplacePage : UserControl
     private void ResetProjectDetails()
     {
         _hasSelectedProject = false;
+        SelectionHint.Visibility = Visibility.Visible;
+        SelectedProjectDetails.Visibility = Visibility.Collapsed;
         _loadedFiles = Array.Empty<BedrockMarketFile>();
         _publicationPages = Array.Empty<BedrockMarketPublicationPage>();
         ProjectHeaderPanel.DataContext = null;
@@ -382,6 +403,8 @@ public partial class BedrockMarketplacePage : UserControl
         var ct = cancellation.Token;
         _loadingFiles = true;
         _hasSelectedProject = true;
+        SelectionHint.Visibility = Visibility.Collapsed;
+        SelectedProjectDetails.Visibility = Visibility.Visible;
         _loadedFiles = Array.Empty<BedrockMarketFile>();
         _publicationPages = Array.Empty<BedrockMarketPublicationPage>();
         ProjectHeaderPanel.DataContext = project;

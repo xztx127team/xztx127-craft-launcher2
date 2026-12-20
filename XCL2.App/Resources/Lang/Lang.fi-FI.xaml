@@ -1099,7 +1099,7 @@ Vain isäntäohjelma käsittelee salasanasi.</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_read">Lue käyttäjän valitsemia projekteja, hae tiedostoista ja lue niitä osissa</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Muokkaa vain liitännäisprojektien luonnoksia isäntäohjelman suojaamissa hakemistoissa; ulkoiset projektit ovat vain luettavia, eikä käynnistysasetuksia tai ohjelmatiedostoja voi korvata</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">Tallenna, päivitä ja palauta tämän liitännäisen tehtävävaiheet ja tarkistuspisteet</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">Muuta natiivin WinUI 3 -esikatselun kortteja, otsikoita, värejä ja tiheyttä</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">Muuta natiivin WPF -esikatselun kortteja, otsikoita, värejä ja tiheyttä</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">Lue Java-maailmojen asetuksia määritetyistä hakemistoista</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Muokkaa maailmatallennuksia käyttäjän toimintokohtaisen hyväksynnän ja automaattisen varmuuskopioinnin jälkeen</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Lue tilien nimet ja UUID-tunnisteet ilman kirjautumistietoja</system:String>

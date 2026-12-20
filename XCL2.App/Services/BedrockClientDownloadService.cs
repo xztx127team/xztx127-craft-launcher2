@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -15,8 +16,10 @@ namespace XCL2.App.Services;
 public class BedrockClientDownloadService
 {
     private const string IncompleteInstallationMarker = "xcl-install-incomplete.flag";
-    public static bool IsClientInstallationComplete(string installDir)
-        => !File.Exists(Path.Combine(installDir, IncompleteInstallationMarker)) && FindClientExe(installDir) != null;
+    public static bool IsClientInstallationComplete(string installDir) => IsClientInstallationComplete(installDir, default);
+
+    internal static bool IsClientInstallationComplete(string installDir, CancellationToken ct)
+        => !File.Exists(Path.Combine(installDir, IncompleteInstallationMarker)) && FindClientExe(installDir, ct) != null;
     // ===== 新源：reversedcodes/minecraft-bedrock-meta-database（自动更新，含 1.26.x）=====
     private const string VersionDbUrl = "https://raw.githubusercontent.com/reversedcodes/minecraft-bedrock-meta-database/main/bedrock/client/versions.json";
 
@@ -70,7 +73,7 @@ public class BedrockClientDownloadService
 
     private static HttpClient CreateHttp()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+        var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(2));
         http.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) XCL2-Launcher/1.0");
         return http;
@@ -766,7 +769,7 @@ public class BedrockClientDownloadService
     private static async Task DownloadToFileAsync(string url, string filePath, string versionName,
         IProgress<ProgressInfo>? progress, CancellationToken ct)
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        using var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(30));
         http.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) XCL2-Launcher/1.0");
 
@@ -851,8 +854,11 @@ public class BedrockClientDownloadService
     }
 
     /// <summary>在安装目录里找 Minecraft 客户端可执行文件（含 extracted 子目录）。</summary>
-    public static string? FindClientExe(string installDir)
+    public static string? FindClientExe(string installDir) => FindClientExe(installDir, default);
+
+    private static string? FindClientExe(string installDir, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if (!Directory.Exists(installDir)) return null;
 
         var candidates = new[]
@@ -865,9 +871,18 @@ public class BedrockClientDownloadService
         foreach (var exe in candidates)
             if (File.Exists(exe)) return exe;
 
-        var files = Directory.GetFiles(installDir, "*.exe", SearchOption.AllDirectories);
-        return files.FirstOrDefault(f =>
-            Path.GetFileNameWithoutExtension(f).Contains("Minecraft", StringComparison.OrdinalIgnoreCase));
+        var files = new FileSystemEnumerable<string>(installDir,
+            (ref FileSystemEntry entry) => entry.ToFullPath(),
+            new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                return !entry.IsDirectory && entry.FileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                    && entry.FileName.Contains("Minecraft", StringComparison.OrdinalIgnoreCase);
+            }
+        };
+        return files.FirstOrDefault();
     }
 
     // ==================== 启动 ====================
@@ -887,7 +902,7 @@ public class BedrockClientDownloadService
         if (File.Exists(Path.Combine(installDir, IncompleteInstallationMarker)))
             throw new InvalidOperationException("该客户端安装尚未完成，请在下载管理中继续或重试安装后再启动。");
 
-        var exe = FindClientExe(installDir);
+        var exe = await Task.Run(() => FindClientExe(installDir, ct), ct);
         if (exe == null)
             throw new InvalidOperationException(
                 $"在目录 {installDir} 中找不到 Minecraft.Windows.exe。" +

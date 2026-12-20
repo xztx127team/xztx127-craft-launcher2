@@ -54,7 +54,7 @@
                                 <Button x:Name="ToolboxSearchNextButton" Grid.Column="2" Content="↓" Margin="4,0,0,0" Padding="9,4"
                                         Focusable="False" Click="ToolboxSearchNext_Click" ToolTip="{DynamicResource Str_Legacy_511b70a3a5f5cb15}" AutomationProperties.Name="{DynamicResource Str_Legacy_7e1c0d75c3a57048}"/>
                             </Grid>
-                            <CheckBox x:Name="ToolboxShowAllToolsCheck" Content="{DynamicResource Str_Legacy_9000334ef57236bf}" Margin="0,0,0,8"
+                            <CheckBox x:Name="ToolboxShowAllToolsCheck" Content="{DynamicResource Str_Legacy_9000334ef57236bf}" Margin="0,0,0,10"
                                       Checked="ToolboxShowAllTools_Changed" Unchecked="ToolboxShowAllTools_Changed"
                                       ToolTip="{DynamicResource Str_Legacy_baea963e60aba6a8}"/>
                             <TextBlock x:Name="ToolboxSearchCountText" FontSize="11" Margin="0,0,0,6" Foreground="{DynamicResource TextSecondaryBrush}"/>
@@ -103,7 +103,7 @@
                                 </Popup>
                             </Grid>
 
-                            <WrapPanel Margin="0,0,0,8">
+                            <WrapPanel Margin="0,0,0,10">
                                 <Button Content="{DynamicResource Str_Legacy_b7a65431691c7333}" Click="AchOpenHonghe_Click" Margin="0,0,8,0"/>
                                 <Button Content="{DynamicResource Str_Legacy_d5a8075447d31170}" Click="AchImportIcon_Click" Margin="0,0,8,0"/>
                                 <Button Content="{DynamicResource Str_Legacy_99b7c91a3799b159}" Click="AchClearIcon_Click"/>
@@ -217,7 +217,7 @@
                             <TextBlock Text="{DynamicResource Str_Ui_File_Name_Leave_Blank_To_Auto_Dete}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="DlFileNameBox" Margin="0,0,0,10" Padding="6,5"/>
 
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <Button x:Name="DlStartBtn" Content="{DynamicResource Str_Ui_Start_Download}" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,10,0" Click="DlStart_Click"/>
                                 <Button Content="{DynamicResource Str_Ui_Open_Folder}" Padding="14,7" Click="DlOpenFolder_Click"/>
                             </WrapPanel>
@@ -287,7 +287,7 @@
                             <TextBlock Text="{DynamicResource Str_Ui_Clean_Junk_Files}" FontWeight="Bold" Margin="0,0,0,8"/>
                             <TextBlock Text="{DynamicResource Str_Ui_Removes_Temporary_Files_From_This_Minecr}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <Button Content="{DynamicResource Str_Ui_Scan_Junk}" Padding="14,7" Margin="0,0,10,0" Click="JunkScan_Click"/>
                                 <Button x:Name="JunkCleanBtn" Content="{DynamicResource Str_Ui_Clean_Junk_Files}" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="JunkClean_Click" IsEnabled="False"/>
                             </WrapPanel>
@@ -305,11 +305,11 @@
                             <TextBlock Text="{DynamicResource Str_Ui_Memory_Optimization}" FontWeight="Bold" Margin="0,0,0,8"/>
                             <TextBlock Text="{DynamicResource Str_Legacy_768cbd51ebd715c5}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
-                            <CheckBox x:Name="MemOptCheck" Content="{DynamicResource Str_Legacy_eeb8055429c7ba3a}" Checked="MemOptCheck_Changed" Unchecked="MemOptCheck_Changed" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="MemOptCheck" Content="{DynamicResource Str_Legacy_eeb8055429c7ba3a}" Checked="MemOptCheck_Changed" Unchecked="MemOptCheck_Changed" Margin="0,0,0,12"/>
 
                             <!-- 内存优化触发时机：全局默认值，某个版本可以在「版本的单独设置」里单独覆盖。 -->
                             <TextBlock Text="{DynamicResource Str_Legacy_7d2f19a0b6b520ef}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
                                 <RadioButton x:Name="MemOptTimingBeforeLaunchRadio" GroupName="MemOptTiming"
                                              Content="{DynamicResource Str_Legacy_b6aa0d06f1b13db4}" Margin="0,0,20,0"
                                              Checked="MemOptTiming_Changed"/>
@@ -355,7 +355,7 @@
                             <TextBlock Text="{DynamicResource Str_Legacy_850ae914fbc99f1a}" FontWeight="Bold" Margin="0,0,0,8"/>
                             <TextBlock Text="{DynamicResource Str_Legacy_565a79f20ee1c249}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <Button Content="{DynamicResource Str_Legacy_9aeaa5564137b191}" Padding="14,7" Margin="0,0,10,0" Click="SysJunkScan_Click"/>
                                 <Button x:Name="SysJunkCleanBtn" Content="{DynamicResource Str_Legacy_28508166d05cb6dc}" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="SysJunkClean_Click" IsEnabled="False"/>
                             </WrapPanel>
@@ -439,8 +439,8 @@
                             <TextBlock Text="{DynamicResource Str_Legacy_ae00ddfae6d5977d}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
 
-                            <WrapPanel x:Name="ColorSwatchPanel" Margin="0,0,0,6"/>
-                            <WrapPanel x:Name="FormatSwatchPanel" Margin="0,0,0,10"/>
+                            <WrapPanel x:Name="ColorSwatchPanel" Margin="0,0,0,8"/>
+                            <WrapPanel x:Name="FormatSwatchPanel" Margin="0,0,0,12"/>
 
                             <TextBox x:Name="ColorCodeInputBox" AcceptsReturn="True" TextWrapping="Wrap"
                                      MinHeight="70" Padding="8" FontSize="13" Margin="0,0,0,10"
@@ -479,7 +479,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <Button Content="{DynamicResource Str_Common_Refresh}" Padding="14,7" Margin="0,0,10,0" Click="MemMonRefresh_Click"/>
                                 <Button x:Name="MemMonTrimBtn" Content="{DynamicResource Str_Legacy_0e64dc24d38869fc}" ToolTip="{DynamicResource Str_Legacy_eac2e6cbefbdde71}" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="MemMonTrim_Click"/>
                             </WrapPanel>
@@ -497,7 +497,7 @@
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
                             <TextBlock Text="{DynamicResource Str_Legacy_329a55da5bcd5bfe}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
                                 <TextBox x:Name="OfflineUuidNameBox" Width="220" Padding="6,5" Text="Steve" TextChanged="OfflineUuidNameBox_TextChanged"/>
                             </WrapPanel>
 
@@ -564,7 +564,7 @@
                             <TextBlock Text="{DynamicResource Str_Legacy_785aa91a8f7425a9}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
                                 <Button Content="{DynamicResource Str_Legacy_f63e4ae368ac4fcc}" Padding="14,7" Margin="0,0,10,0" Click="RpVerifyBrowse_Click"/>
                                 <TextBlock x:Name="RpVerifyFileText" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Text="{DynamicResource Str_Ui_No_File_Selected}"/>
                             </WrapPanel>
@@ -607,7 +607,7 @@
                             <TextBlock Text="{DynamicResource Str_Legacy_38d1a11a724e4cdf}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
                                 <RadioButton x:Name="SeedNumericRadio" Content="{DynamicResource Str_Legacy_b477f51e4567d0a3}" GroupName="SeedType" IsChecked="True" Margin="0,0,20,0" Checked="SeedTypeRadio_Changed"/>
                                 <RadioButton x:Name="SeedStringRadio" Content="{DynamicResource Str_Legacy_a49eb91b119de119}" GroupName="SeedType" Checked="SeedTypeRadio_Changed"/>
                             </WrapPanel>
@@ -904,7 +904,7 @@
                             <TextBlock Text="{DynamicResource Str_Legacy_b7f2f3a25b5975dc}"
                                        TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,14"/>
 
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
                                 <Button x:Name="NameGenBtn" Content="{DynamicResource Str_Legacy_c400babe32dba6b1}" Style="{StaticResource PrimaryButton}" Padding="14,7" Click="NameGen_Click"/>
                             </WrapPanel>
 
@@ -1059,7 +1059,7 @@
                             <TextBlock Text="{DynamicResource Str_Ui_Premium_Username}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                             <TextBox x:Name="StandaloneOfficialSkinNameBox" Margin="0,0,0,10" Padding="6,5"/>
 
-                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
                                 <Button Content="{DynamicResource Str_Legacy_c31130f500ee9cae}" Style="{StaticResource PrimaryButton}" Padding="14,7" Margin="0,0,10,0" Click="StandaloneOfficialSkinDownload_Click"/>
                                 <Button Content="{DynamicResource Str_Legacy_3d80fa13440b739c}" Padding="14,7" Click="StandaloneOfficialSkinOpenFolder_Click"/>
                             </WrapPanel>
@@ -1075,10 +1075,9 @@
 
             </TabControl>
 
-            <!-- 百宝箱页右下角的隐藏彩蛋入口。点击后只先展示风险确认框；
-                 真正的跳转行为由 ToolboxPage.xaml.cs 按用户选中的三个“确定”处理。 -->
             <Button Grid.Row="3" Content="{DynamicResource Str_Legacy_f9919eeeca124cf8}" HorizontalAlignment="Right"
                     Margin="0,12,0,0" Padding="14,7" Click="DoNotClickButton_Click"
+                    ToolTip="{DynamicResource Str_Pranks_Tooltip}"
                     Style="{DynamicResource DangerButton}"/>
         </Grid>
     </Border>

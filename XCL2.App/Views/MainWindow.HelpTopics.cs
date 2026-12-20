@@ -7,7 +7,7 @@ namespace XCL2.App.Views;
 public partial class MainWindow
 {
     private sealed record HelpTip(FrameworkElement Target, string Key);
-    private sealed record HelpTopic(string Title, Type PageType, Action Open, Func<FrameworkElement, HelpTip[]> Tips);
+    private sealed record HelpTopic(string Title, Type PageType, Action Open, Func<FrameworkElement, HelpTip[]> Tips, Func<bool> IsAvailable);
 
     private static string HelpText(string key) => Loc.T("Str_LauncherHelp_" + key, key);
 
@@ -15,7 +15,8 @@ public partial class MainWindow
     {
         HelpTopic Page<T>(Button entry, Action open, Func<T, HelpTip[]> tips, string? title = null)
             where T : FrameworkElement => new(title ?? entry.ToolTip?.ToString() ?? entry.Name,
-                typeof(T), open, page => tips((T)page));
+                typeof(T), open, page => tips((T)page),
+                () => IsDirectHelpEntryAvailable(entry));
 
         var cfg = ConfigService.Config;
         yield return Page<HomePage>(NavHomeButton, NavigateToHome, p => [
@@ -64,20 +65,18 @@ public partial class MainWindow
         yield return Page<PluginManagerDialog>(NavPluginsButton, OpenPluginManager, p => [
             new(p.RescanButton, "PluginScan"),
             new(p.OpenGuideButton, "PluginGuide")]);
-        yield return Page<PluginApiDocumentationPage>(NavPluginsButton, NavigateToApiDocumentation, p => [
-            new(p.TopicList, "ApiTopics")], HelpText("Api"));
         yield return Page<ExperimentalFeaturesWindow>(NavExperimentalButton, OpenExperimentalFeatures, p => [
             new(p.MultiLoaderFeatureButton, "Experimental")]);
         if (cfg.SimplifiedModeEnabled)
             yield return Page<MorePage>(NavMoreButton, NavigateToMore, p => [
                 new(p.MultiplayerTile, "More")]);
-        if (IsNativePreviewOpen)
-            yield return Page<PreviewWorkspacePage>(NavVersionsButton, OpenPreviewWorkspace, p => [
-                new(p.Search, "WorkspaceSearch"),
-                new(p.Create, "WorkspaceCreate")], HelpText("Workspace"));
-        if (MainContent.Content is ModDetailPage)
-            yield return Page<ModDetailPage>(NavDownloadButton, () => { }, p => [
-                new(p.FavoriteButton, "ResourceFavorite"),
-                new(p.OpenSourceButton, "ResourceSource")], HelpText("Detail"));
+    }
+
+    private bool IsDirectHelpEntryAvailable(Button entry)
+    {
+        if (entry.Visibility != Visibility.Visible || !entry.IsEnabled) return false;
+        if (ReferenceEquals(entry, NavExperimentalButton) && !ConfigService.Config.ExperimentalFeaturesUnlocked) return false;
+        if (ReferenceEquals(entry, NavAiAssistantButton) && AiAssistantConfig.AcceptedTermsVersion < AiTermsDialog.CurrentVersion) return false;
+        return true;
     }
 }

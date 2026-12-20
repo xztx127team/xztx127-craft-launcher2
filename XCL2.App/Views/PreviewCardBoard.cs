@@ -36,6 +36,7 @@ public sealed class PreviewCardBoard : UniformGrid
     private readonly DispatcherTimer _edgeScroll = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private readonly DispatcherTimer _keyboardSave = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private bool _active, _workspace;
+    private bool _subscribed, _persisting;
     private bool _setTransparentBackground;
     private double _measuredWidth;
     internal bool Editing => _draft != null;
@@ -51,9 +52,10 @@ public sealed class PreviewCardBoard : UniformGrid
         _keyboardSave.Tick += (_, _) => PersistDraft();
         _edgeScroll.Tick += (_, _) => ScrollDuringDrag();
         AddHandler(Mouse.QueryCursorEvent, new QueryCursorEventHandler(CursorOnBoard), handledEventsToo: true);
-        Loaded += (_, _) => RefreshGuides();
+        Loaded += (_, _) => { SubscribeConfiguration(); ReloadSavedLayout(); RefreshGuides(); };
         Unloaded += (_, _) =>
         {
+            UnsubscribeConfiguration();
             // Gestures commit on release. A detached page cannot retain its adorner or pointer capture.
             FinishEdit();
         };
@@ -71,16 +73,54 @@ public sealed class PreviewCardBoard : UniformGrid
     internal void Configure(ConfigService config, string section, Func<FrameworkElement, string> key,
         Func<FrameworkElement, string> label, bool workspace = false)
     {
+        UnsubscribeConfiguration();
         _config = config;
         _section = section;
         _key = key;
         _label = label;
         _workspace = workspace;
-        var boards = config.Config.PreviewCardLayouts;
-        _saved = boards?.TryGetValue(section, out var geometry) == true && geometry != null
+        ReloadSavedLayout();
+        if (IsLoaded) SubscribeConfiguration();
+    }
+
+    private void SubscribeConfiguration()
+    {
+        if (_subscribed || _config == null) return;
+        _config.Saved += ConfigurationSaved;
+        _subscribed = true;
+    }
+
+    private void UnsubscribeConfiguration()
+    {
+        if (!_subscribed || _config == null) return;
+        _config.Saved -= ConfigurationSaved;
+        _subscribed = false;
+    }
+
+    private void ConfigurationSaved()
+    {
+        if (_persisting || Dispatcher.HasShutdownStarted) return;
+        if (Dispatcher.CheckAccess()) ReloadSavedLayout();
+        else Dispatcher.BeginInvoke(new Action(() => { if (IsLoaded && !_persisting) ReloadSavedLayout(); }));
+    }
+
+    private void ReloadSavedLayout()
+    {
+        var boards = _config?.Config.PreviewCardLayouts;
+        var saved = boards?.TryGetValue(_section, out var geometry) == true && geometry != null
             ? geometry.Where(pair => pair.Value != null && Valid(pair.Value))
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
-            : new(StringComparer.Ordinal);
+            : new Dictionary<string, PreviewCardBounds>(StringComparer.Ordinal);
+        if (Same(_saved, saved)) return;
+        // Imported/restored settings also apply to pages already cached by navigation.
+        // End an obsolete drag before it can overwrite the freshly restored layout.
+        CancelGesture();
+        _keyboardSave.Stop();
+        _saved = saved;
+        if (_draft != null) _draft = Copy(saved);
+        _undo.Clear();
+        InvalidateMeasure();
+        EditorChanged?.Invoke();
     }
 
     internal void SetActive(bool active)
@@ -156,6 +196,7 @@ public sealed class PreviewCardBoard : UniformGrid
         else updated[_section] = Copy(_draft);
         try
         {
+            _persisting = true;
             config.PreviewCardLayouts = updated;
             _config.Save();
         }
@@ -169,6 +210,7 @@ public sealed class PreviewCardBoard : UniformGrid
             ToastService.ShowWarning(ex.Message);
             return false;
         }
+        finally { _persisting = false; }
         _saved = Copy(_draft);
         EditorChanged?.Invoke();
         return true;
@@ -296,8 +338,11 @@ public sealed class PreviewCardBoard : UniformGrid
             double library = NaturalHeight(cards[1], libraryWidth);
             double tools = NaturalHeight(cards[2], toolsWidth);
             slots[cards[0]] = new Rect(0, 0, width, summary);
-            slots[cards[2]] = new Rect(split ? libraryWidth + 14 : 0, summary + 12, toolsWidth, tools);
-            slots[cards[1]] = new Rect(0, summary + 12 + (split ? 0 : tools + 12), libraryWidth, library);
+            // The instance list is the primary task. In a narrow viewport it stays
+            // directly below the summary; optional shortcuts follow the list.
+            slots[cards[1]] = new Rect(0, summary + 12, libraryWidth, library);
+            slots[cards[2]] = new Rect(split ? libraryWidth + 14 : 0,
+                summary + 12 + (split ? 0 : library + 12), toolsWidth, tools);
             return slots;
         }
         double originY = 0;

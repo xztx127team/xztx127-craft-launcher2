@@ -44,6 +44,7 @@
             <Grid>
                 <!-- 步骤 1：模式选择 + Java -->
                 <StackPanel x:Name="Step1Panel" Visibility="Visible">
+                    <StackPanel x:Name="NewsHost" Visibility="Collapsed" Margin="0,0,0,14"/>
                     <!-- 模式选择：放在第一步最上面，用户一进向导就先确定"普通/高手"该贯穿全程的
                          基础设置，后续步骤（尤其是以后可能加的自定义 JVM 参数等高手专属选项）
                          都依赖该开关。选完立即写回配置，不用等向导走完，即使中途"跳过引导"

@@ -1123,7 +1123,7 @@ Solo el anfitrión procesa tu contraseña.</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_read">Leer proyectos seleccionados por el usuario, buscar archivos y leerlos por secciones</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Modificar únicamente borradores de proyectos de complementos en directorios protegidos por el anfitrión; los proyectos externos son de solo lectura y no se pueden sobrescribir configuraciones de inicio ni ejecutables</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">Guardar, actualizar y restaurar los pasos de las tareas y los puntos de control de este complemento</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">Cambiar las tarjetas de vista previa nativas de WinUI 3, los títulos, los colores y la densidad</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">Cambiar las tarjetas de vista previa nativas de WPF, los títulos, los colores y la densidad</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">Leer los ajustes de mundos de Java en los directorios configurados</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Modificar los mundos guardados tras la aprobación del usuario en cada operación y una copia de seguridad automática</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Leer nombres de cuentas y UUID, sin credenciales</system:String>

@@ -76,7 +76,7 @@ public partial class ModManagerPage : UserControl
         VersionCombo.ItemsSource = _versions;
         VersionCombo.DisplayMemberPath = nameof(GameVersion.Id);
         ModsListBox.ItemsSource = _mods;
-        LoadingHost.Content = LoadingPlaceholderFactory.Create(XCL2.App.Services.Loc.T("Str_Legacy_4e379e0cf29e2840", "正在读取版本与模组信息"));
+        LoadingHost.Content = LoadingPlaceholderFactory.CreateList(XCL2.App.Services.Loc.T("Str_Legacy_4e379e0cf29e2840", "正在读取版本与模组信息"));
     }
 
     private void LoadFolders()

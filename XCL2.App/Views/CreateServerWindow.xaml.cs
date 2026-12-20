@@ -21,8 +21,8 @@ public partial class CreateServerWindow : OverlayDialogControl
     private readonly JavaService _javaService = new();
 
     private ServerCoreType _selectedCoreType = ServerCoreType.Vanilla;
-    private readonly ObservableCollection<string> _mcVersions = new();
-    private readonly ObservableCollection<ServerCoreBuild> _buildVersions = new();
+    private List<string> _mcVersions = new();
+    private List<ServerCoreBuild> _buildVersions = new();
 
     /// <summary>
     /// 根据当前选中的 MC 版本估算出的 Java 主版本要求，用于下载/安装阶段自动匹配 Java，
@@ -56,13 +56,17 @@ public partial class CreateServerWindow : OverlayDialogControl
     /// CorePanel/InstancesPanel/PlaceholderPanel/PlaceholderTitle 等自动生成字段还没赋值，
     /// Category_Checked 一读就是 NullReferenceException。用同一套 _initialized 短路方案。
     /// </summary>
+    private int _mcVersionRequest;
+    private int _buildVersionRequest;
     private bool _initialized;
+    private bool _overlayClosed;
 
     public CreateServerWindow(MainWindow owner, ServerInstance? reinstallTarget = null)
     {
         _owner = owner;
         _reinstallTarget = reinstallTarget;
         InitializeComponent();
+        OverlayClosed += (_, _) => { _overlayClosed = true; ++_mcVersionRequest; ++_buildVersionRequest; };
 
         McVersionCombo.ItemsSource = _mcVersions;
         BuildVersionCombo.ItemsSource = _buildVersions;
@@ -72,6 +76,10 @@ public partial class CreateServerWindow : OverlayDialogControl
 
         if (reinstallTarget != null)
         {
+            _selectedCoreType = reinstallTarget.CoreType;
+            if (FindName("Core" + reinstallTarget.CoreType) is RadioButton previousCore) previousCore.IsChecked = true;
+            ReinstallVersionHintText.Text = $"原服务器：{reinstallTarget.CoreType} · {reinstallTarget.McVersion}。请确认核心与版本；原版本不在列表时需手动选择，避免自动升级存档。";
+            ReinstallVersionHintText.Visibility = Visibility.Visible;
             // 修复编译错误 CS0103："当前上下文中不存在名称 Title"。
             // OverlayDialogControl 继承自 UserControl，没有 Window.Title 该属性——
             // 这是上一轮批量迁移脚本的又一处漏网：脚本只清理了 XAML 里声明式的
@@ -110,7 +118,9 @@ public partial class CreateServerWindow : OverlayDialogControl
         }
 
         _initialized = true;
-        _ = LoadMcVersionsAsync();
+        if (FindName("Core" + _selectedCoreType) is RadioButton selectedCore)
+            CoreType_Checked(selectedCore, new RoutedEventArgs());
+        else _ = LoadMcVersionsAsync();
     }
 
     private async void CoreType_Checked(object sender, RoutedEventArgs e)
@@ -143,14 +153,19 @@ public partial class CreateServerWindow : OverlayDialogControl
 
     private async Task LoadMcVersionsAsync()
     {
-        _mcVersions.Clear();
-        _buildVersions.Clear();
+        var request = ++_mcVersionRequest;
+        ++_buildVersionRequest;
+        var selectedType = _selectedCoreType;
+        _mcVersions = new();
+        McVersionCombo.ItemsSource = _mcVersions;
+        _buildVersions = new();
+        BuildVersionCombo.ItemsSource = _buildVersions;
         McVersionCombo.IsEnabled = false;
         CreateBtn.IsEnabled = false;
 
         try
         {
-            List<string> versions = _selectedCoreType switch
+            List<string> versions = selectedType switch
             {
                 ServerCoreType.Vanilla => await _coreService.GetVanillaVersionsAsync(includeSnapshots: false),
                 ServerCoreType.Paper => await _coreService.GetPaperVersionsAsync(),
@@ -167,30 +182,42 @@ public partial class CreateServerWindow : OverlayDialogControl
                 ServerCoreType.Spigot => await _coreService.GetVanillaVersionsAsync(includeSnapshots: false),
                 _ => new List<string>()
             };
-            foreach (var v in versions) _mcVersions.Add(v);
-            if (_mcVersions.Count > 0) McVersionCombo.SelectedIndex = 0;
+            if (_overlayClosed || request != _mcVersionRequest || selectedType != _selectedCoreType) return;
+            _mcVersions = versions.Distinct(StringComparer.Ordinal).ToList();
+            McVersionCombo.ItemsSource = _mcVersions;
+            if (_reinstallTarget != null && _mcVersions.Contains(_reinstallTarget.McVersion))
+                McVersionCombo.SelectedItem = _reinstallTarget.McVersion;
+            else if (_reinstallTarget == null || selectedType != _reinstallTarget.CoreType)
+                McVersionCombo.SelectedIndex = _mcVersions.Count > 0 ? 0 : -1;
         }
         catch (Exception ex)
         {
+            if (_overlayClosed || request != _mcVersionRequest) return;
             ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_31bc3bf2c0773f8d", "[获取版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Versions", "获取版本列表失败"));
         }
         finally
         {
-            McVersionCombo.IsEnabled = true;
-            CreateBtn.IsEnabled = true;
+            if (!_overlayClosed && request == _mcVersionRequest)
+            {
+                McVersionCombo.IsEnabled = true;
+                CreateBtn.IsEnabled = _mcVersions.Count > 0;
+            }
         }
     }
 
     private async void McVersionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        _buildVersions.Clear();
+        var request = ++_buildVersionRequest;
+        var selectedType = _selectedCoreType;
+        _buildVersions = new();
+        BuildVersionCombo.ItemsSource = _buildVersions;
         UpdateJavaRequirementHint();
         if (McVersionCombo.SelectedItem is not string mcVersion) return;
         if (_selectedCoreType is ServerCoreType.Vanilla or ServerCoreType.NeoForge or ServerCoreType.Spigot) return;
 
         try
         {
-            List<ServerCoreBuild> builds = _selectedCoreType switch
+            List<ServerCoreBuild> builds = selectedType switch
             {
                 ServerCoreType.Paper => await _coreService.GetPaperBuildsAsync(mcVersion),
                 ServerCoreType.Fabric => await _coreService.GetFabricLoaderVersionsAsync(),
@@ -201,11 +228,15 @@ public partial class CreateServerWindow : OverlayDialogControl
                 ServerCoreType.Waterfall => await _coreService.GetWaterfallBuildsAsync(mcVersion),
                 _ => new List<ServerCoreBuild>()
             };
-            foreach (var b in builds) _buildVersions.Add(b);
+            if (_overlayClosed || request != _buildVersionRequest || selectedType != _selectedCoreType ||
+                !string.Equals(McVersionCombo.SelectedItem as string, mcVersion, StringComparison.Ordinal)) return;
+            _buildVersions = builds;
+            BuildVersionCombo.ItemsSource = _buildVersions;
             BuildVersionCombo.SelectedItem = builds.FirstOrDefault(b => b.IsRecommended) ?? builds.FirstOrDefault();
         }
         catch (Exception ex)
         {
+            if (_overlayClosed || request != _buildVersionRequest) return;
             ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Build_List_This_Is_Us", "获取构建版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_4ddf6bfa23548f0d", "[获取构建版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Builds", "获取构建版本列表失败"));
         }
     }
@@ -353,9 +384,23 @@ public partial class CreateServerWindow : OverlayDialogControl
             MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_ee14e8131ebe6668", "服务器端口必须是 1–65535 之间的整数。"), XCL2.App.Services.Loc.T("Str_Legacy_47e4683273bd0ca0", "端口无效"));
             return;
         }
-        if (_reinstallTarget == null && _owner.ServerInstanceService.Instances.Any(i =>
-            string.Equals(Path.GetFullPath(i.Directory).TrimEnd(Path.DirectorySeparatorChar),
-                Path.GetFullPath(TargetDirBox.Text).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)))
+        string targetDirectory;
+        try
+        {
+            targetDirectory = Path.GetFullPath(TargetDirBox.Text.Trim());
+            ArchiveImportSafety.CheckLinks(targetDirectory);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
+        {
+            MessageBoxDialog.ShowInfo("安装目录无效或无法访问：" + error.Message);
+            return;
+        }
+        static bool SameDirectory(string other, string target)
+        {
+            try { return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(other)), Path.TrimEndingDirectorySeparator(target), StringComparison.OrdinalIgnoreCase); }
+            catch (Exception error) when (error is ArgumentException or NotSupportedException or IOException) { return false; }
+        }
+        if (_reinstallTarget == null && _owner.ServerInstanceService.Instances.Any(i => SameDirectory(i.Directory, targetDirectory)))
         {
             MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_da6ef5c6ee8bb89f", "该目录已有服务器，请为新服务器选择独立目录。"), XCL2.App.Services.Loc.T("Str_Legacy_18679d008ef69a11", "安装目录冲突"));
             return;
@@ -389,19 +434,17 @@ public partial class CreateServerWindow : OverlayDialogControl
             diskLimit = disk;
         }
 
-        // Vanilla/Paper/Fabric 必须要有 Java 才能后续启动；Forge/NeoForge 安装阶段同样需要 Java 跑安装器。
-        if (JavaEnvironmentPaths.ResolveExecutable(JavaPathBox.Text) == null)
+        var buildVersion = (BuildVersionCombo.SelectedItem as ServerCoreBuild)?.DisplayVersion;
+        if (_selectedCoreType is not (ServerCoreType.Vanilla or ServerCoreType.NeoForge or ServerCoreType.Spigot) && string.IsNullOrWhiteSpace(buildVersion))
         {
-            MessageBoxDialog.ShowInfo(Loc.T("Str_Cs_Please_Provide_A_Valid_Java_Path_Use_Aut", "请提供一个有效的 Java 路径（点击「自动检测」或手动填写）。"), Loc.T("Str_Status_Tip", "提示"));
+            MessageBoxDialog.ShowInfo("请等待构建列表加载完成并选择构建/加载器版本。");
             return;
         }
-
-        var buildVersion = (BuildVersionCombo.SelectedItem as ServerCoreBuild)?.DisplayVersion;
         var req = new ServerCoreDownloadRequest
         {
             CoreType = _selectedCoreType,
             McVersion = mcVersion,
-            TargetDir = TargetDirBox.Text
+            TargetDir = targetDirectory
         };
         if (_selectedCoreType == ServerCoreType.Forge) req.InstallerVersion = buildVersion;
         else if (_selectedCoreType == ServerCoreType.NeoForge) req.InstallerVersion = mcVersion;

@@ -2,6 +2,7 @@ using System.IO;
 using System.Diagnostics;
 using System.Windows.Data;
 using XCL2.App.Services;
+using XCL2.App.Models;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -31,6 +32,9 @@ public sealed partial class WorldArchivePage : UserControl
     private readonly TabControl _tabs = new();
     private bool _busy, _loadedOnce, _loadingSelection;
     private int _selectionGeneration;
+    private int _nbtPreviewGeneration = -1, _mapWorldGeneration = -1, _chunkWorldGeneration = -1, _world3DGeneration = -1;
+    private Task<IReadOnlyList<WorldMapDimension>>? _worldDimensionsTask;
+    private CancellationTokenSource? _catalogCancellation;
     private string _draftBaseline = "";
     private readonly TextBox _worldSearch = new() { Name = "WorldSearchBox", ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_cbf3bc0177dbb904", "按存档名称、目录／实例、版本、种子搜索；空格分隔多个词") };
     private readonly ComboBox _worldModeFilter = new() { ItemsSource = new[] { XCL2.App.Services.Loc.T("Str_Legacy_61e3a6db27924225", "全部游戏模式"), XCL2.App.Services.Loc.T("Str_Legacy_b94a2466cd294053", "生存"), XCL2.App.Services.Loc.T("Str_Legacy_213efa872ac0a595", "创造"), XCL2.App.Services.Loc.T("Str_Legacy_aef92bfa2b38cca9", "冒险"), XCL2.App.Services.Loc.T("Str_Legacy_281f7780fe86189e", "旁观"), XCL2.App.Services.Loc.T("Str_Legacy_ee216ad7058df6f5", "极限模式") }, SelectedIndex = 0 };
@@ -70,8 +74,16 @@ public sealed partial class WorldArchivePage : UserControl
     public WorldArchivePage()
     {
         _chunks = new WorldChunkPanel(EnsureStoppedAsync);
-        _chunks.Changed += () => { if (_selected is { } world) { _worldMap.SetWorld(world); _world3D.SetWorld(world); } };
-        _worldMap.BlockSelected += (dimension, x, y, z) => { _chunks.SelectBlock(dimension, x, y, z); _tabs.SelectedIndex = 4; };
+        _chunks.Changed += () => { _mapWorldGeneration = _world3DGeneration = -1; _ = EnsureWorldDetailsAsync(); };
+        _worldMap.BlockSelected += async (dimension, x, y, z) =>
+        {
+            var generation = _selectionGeneration;
+            _tabs.SelectedIndex = 4;
+            await EnsureWorldDetailsAsync();
+            if (generation == _selectionGeneration && _chunkWorldGeneration == generation) _chunks.SelectBlock(dimension, x, y, z);
+        };
+        _tabs.SelectionChanged += async (_, e) =>
+        { if (ReferenceEquals(e.OriginalSource, _tabs)) await EnsureWorldDetailsAsync(); };
         HorizontalContentAlignment = HorizontalAlignment.Stretch; VerticalContentAlignment = VerticalAlignment.Stretch;
         HorizontalAlignment = HorizontalAlignment.Stretch; VerticalAlignment = VerticalAlignment.Stretch;
         var page = new Grid { Margin = new Thickness(20), ClipToBounds = true };
@@ -190,9 +202,10 @@ public sealed partial class WorldArchivePage : UserControl
         _status.Margin = new Thickness(12, 8, 12, 8);
         var statusCard = Card(_status); Grid.SetRow(statusCard, 2); page.Children.Add(statusCard); Content = page;
         UpdateEditorState(); ApplyWorldFilters(); ApplySettingFilter();
-        Loaded += async (_, _) => { if (_loadedOnce) return; _loadedOnce = true; await RefreshAsync(); };
+        Loaded += async (_, _) =>
+        { if (!_loadedOnce) { _loadedOnce = true; await RefreshAsync(); } else await EnsureWorldDetailsAsync(); };
         SizeChanged += (_, _) => UpdateResponsiveLayout();
-        Unloaded += (_, _) => { _filterPopup.IsOpen = false; ++_selectionGeneration; };
+        Unloaded += (_, _) => { _filterPopup.IsOpen = false; _nbtPreviewGeneration = -1; _catalogCancellation?.Cancel(); };
         _name.TextChanged += (_, _) => WorldDraftChanged(); _rules.TextChanged += (_, _) => { SyncRuleControls(); WorldDraftChanged(); };
         _mode.SelectionChanged += (_, _) => WorldDraftChanged(); _difficulty.SelectionChanged += (_, _) => WorldDraftChanged();
         foreach (var field in _extraFields.Values) field.TextChanged += (_, _) => WorldDraftChanged();
@@ -240,14 +253,53 @@ public sealed partial class WorldArchivePage : UserControl
         try { _worlds.SelectedItem = _worlds.Items.OfType<WorldArchive>().FirstOrDefault(w => string.Equals(w.Path, _selected?.Path, StringComparison.OrdinalIgnoreCase)); }
         finally { _filteringWorlds = false; }
     }
+    private async Task EnsureWorldDetailsAsync()
+    {
+        if (!IsLoaded || _selected is not { } world) return;
+        var generation = _selectionGeneration;
+        var index = _tabs.SelectedIndex;
+        if (index == 2)
+        {
+            if (_nbtPreviewGeneration == generation) return;
+            _nbtPreviewGeneration = generation;
+            _nbt.Text = "正在读取 NBT 结构…";
+            await LoadNbtPreviewAsync(world.Path, generation);
+            return;
+        }
+        if (index is < 3 or > 5) return;
+        if ((index == 3 && _mapWorldGeneration == generation) || (index == 4 && _chunkWorldGeneration == generation) ||
+            (index == 5 && _world3DGeneration == generation)) return;
+        var tab = (TabItem)_tabs.Items[index];
+        if (tab.Content is UIElement content) content.IsEnabled = false;
+        try
+        {
+            // 只有打开可视化/区块页时才扫描维度，三个视图复用同一份后台快照。
+            _worldDimensionsTask ??= Task.Run(() => WorldMapReader.Dimensions(world.Path));
+            var dimensions = await _worldDimensionsTask;
+            if (!IsLoaded || generation != _selectionGeneration || index != _tabs.SelectedIndex) return;
+            if (index == 3 && _mapWorldGeneration != generation) { _worldMap.SetWorld(world, dimensions); _mapWorldGeneration = generation; }
+            if (index == 4 && _chunkWorldGeneration != generation) { _chunks.SetWorld(world, dimensions); _chunkWorldGeneration = generation; }
+            if (index == 5 && _world3DGeneration != generation) { _world3D.SetWorld(world, dimensions); _world3DGeneration = generation; }
+        }
+        catch (Exception ex)
+        {
+            if (generation == _selectionGeneration) { _worldDimensionsTask = null; _status.Text = "无法读取存档维度：" + ex.Message; }
+        }
+        finally
+        {
+            if (generation == _selectionGeneration && tab.Content is UIElement current)
+                current.IsEnabled = index switch { 3 => _mapWorldGeneration == generation, 4 => _chunkWorldGeneration == generation, 5 => _world3DGeneration == generation, _ => true };
+        }
+    }
+
     private async Task LoadNbtPreviewAsync(string path, int generation)
     {
         try
         {
             var text = await Task.Run(() => NbtDocument.Load(Path.Combine(path, "level.dat")).Describe());
-            if (generation == _selectionGeneration) _nbt.Text = text;
+            if (IsLoaded && generation == _selectionGeneration) _nbt.Text = text;
         }
-        catch (Exception ex) { if (generation == _selectionGeneration) _nbt.Text = "NBT 预览暂不可用：" + ex.Message + "\n可使用健康检查与修复检查此目录。"; }
+        catch (Exception ex) { if (IsLoaded && generation == _selectionGeneration) _nbt.Text = "NBT 预览暂不可用：" + ex.Message + "\n可使用健康检查与修复检查此目录。"; }
     }
     private static void Label(Panel panel, string label, UIElement control)
     { panel.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 12, 0, 4) }); panel.Children.Add(control); }
@@ -410,9 +462,11 @@ public sealed partial class WorldArchivePage : UserControl
         _info.Margin = new Thickness(0, 6, 0, 0); _info.FontSize = 11; SecondaryText(_info);
         _info.TextTrimming = TextTrimming.CharacterEllipsis; _info.MaxHeight = 36; _info.ToolTip = world.Path;
         _info.Text = XCL2.App.Services.Loc.F("Str_Legacy_4ef819780e491997", "种子：{0} · DataVersion {1}\n{2}", (world.Settings.Seed?.ToString() ?? "未知"), (world.Settings.DataVersion), (world.Path));
-        _nbt.Text = "正在读取 NBT 结构…";
-        _ = LoadNbtPreviewAsync(world.Path, ++_selectionGeneration);
-        _worldMap.SetWorld(world); _chunks.SetWorld(world); _world3D.SetWorld(world);
+        ++_selectionGeneration;
+        _worldDimensionsTask = null;
+        _worldMap.IsEnabled = _chunks.IsEnabled = _world3D.IsEnabled = false;
+        _nbt.Text = "";
+        _ = EnsureWorldDetailsAsync();
         ApplySettingFilter(); _draftBaseline = CaptureDraft();
         }
         finally { _loadingSelection = false; UpdateEditorState(); }
@@ -463,17 +517,52 @@ public sealed partial class WorldArchivePage : UserControl
     }
     private async Task RefreshAsync()
     {
-        var roots = WorldCatalog.GameRoots(); var warnings = new List<string>();
-        var serverRoots = LauncherOwner?.ServerInstanceService.Instances.Select(s => s.Directory).ToArray() ?? Array.Empty<string>();
+        var config = LauncherOwner?.ConfigService.Config ?? ConfigService.Active?.Config;
+        if (config == null) return;
+        // 捕获路由需要的小份配置，后台任务不遍历正在被设置页修改的集合。
+        var snapshot = new AppConfig
+        {
+            Folders = config.Folders.Select(folder => new GameFolder { Name = folder.Name, Path = folder.Path }).ToList(),
+            IsolateVersionsByDefault = config.IsolateVersionsByDefault,
+            VersionIsolationOverrides = new(config.VersionIsolationOverrides, StringComparer.OrdinalIgnoreCase),
+            InstanceDirectoryIsolationDefaults = config.InstanceDirectoryIsolationDefaults?.Copy() ?? new()
+        };
+        var serverRoots = LauncherOwner?.ServerInstanceService.Instances.Select(server => server.Directory).ToArray() ?? Array.Empty<string>();
         await RunAsync(async () =>
         {
-            _allWorlds = await Task.Run(() => WorldArchiveService.Discover(roots, warnings.Add)
-                .Concat(WorldArchiveService.DiscoverServerWorlds(serverRoots, warnings.Add))
-                .GroupBy(w => w.Path, StringComparer.OrdinalIgnoreCase).Select(g => g.Last()).OrderByDescending(w => w.ModifiedUtc).ToList());
-            if (_selected != null && _allWorlds.All(w => !string.Equals(w.Path, _selected.Path, StringComparison.OrdinalIgnoreCase))) _allWorlds.Add(_selected);
-            UpdateVersionFilters(); ApplyWorldFilters();
-            if (_selected == null && _worlds.Items.OfType<WorldArchive>().FirstOrDefault() is { } first) Select(first);
-            _status.Text = warnings.Count == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_f4e4fc9cf7dcfa61", "已载入客户端与服务器存档。选择世界后可编辑、备份或检查修复。") : string.Join("\n", warnings.Take(5));
+            var cancellation = new CancellationTokenSource();
+            _catalogCancellation = cancellation;
+            var token = cancellation.Token;
+            try
+            {
+                var result = await Task.Run(() =>
+                {
+                    var warnings = new List<string>();
+                    var worlds = new List<WorldArchive>();
+                    foreach (var root in WorldCatalog.GameRoots(snapshot, token))
+                    { token.ThrowIfCancellationRequested(); worlds.AddRange(WorldArchiveService.Discover(new[] { root }, warnings.Add)); }
+                    foreach (var server in serverRoots)
+                    { token.ThrowIfCancellationRequested(); worlds.AddRange(WorldArchiveService.DiscoverServerWorlds(new[] { server }, warnings.Add)); }
+                    token.ThrowIfCancellationRequested();
+                    return (Worlds: worlds.GroupBy(world => world.Path, StringComparer.OrdinalIgnoreCase).Select(group => group.Last()).OrderByDescending(world => world.ModifiedUtc).ToList(), Warnings: warnings);
+                }, token);
+                if (!IsLoaded || token.IsCancellationRequested) return;
+                _allWorlds = result.Worlds;
+                if (_selected != null && _allWorlds.All(world => !string.Equals(world.Path, _selected.Path, StringComparison.OrdinalIgnoreCase))) _allWorlds.Add(_selected);
+                UpdateVersionFilters(); ApplyWorldFilters();
+                if (_selected == null && _worlds.Items.OfType<WorldArchive>().FirstOrDefault() is { } first) Select(first);
+                _status.Text = result.Warnings.Count == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_f4e4fc9cf7dcfa61", "已载入客户端与服务器存档。选择世界后可编辑、备份或检查修复。") : string.Join("\n", result.Warnings.Take(5));
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                _loadedOnce = false;
+                if (IsLoaded) _ = Dispatcher.BeginInvoke(new Action(() => { if (IsLoaded) { _loadedOnce = true; _ = RefreshAsync(); } }));
+            }
+            finally
+            {
+                if (ReferenceEquals(_catalogCancellation, cancellation)) _catalogCancellation = null;
+                cancellation.Dispose();
+            }
         });
     }
     private Task OpenSelectedFolderAsync()
@@ -557,7 +646,7 @@ public sealed partial class WorldArchivePage : UserControl
         await RunAsync(async () =>
         {
             ++_selectionGeneration;
-            var data = await Task.Run(() => StructureInspector.Read(dialog.FileName)); _nbt.Text = data.NbtText;
+            var data = await Task.Run(() => StructureInspector.Read(dialog.FileName)); _nbt.Text = data.NbtText; _nbtPreviewGeneration = _selectionGeneration;
             _projection.Source = RenderProjection(data);
             _materials.Text = data.Materials.Count == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_0745082d19de2c99", "此结构没有非空气方块，因此没有可显示的投影或材料。") : XCL2.App.Services.Loc.F("Str_Legacy_113e7eaa33524b1a", "材料清单\n{0}", (string.Join("\n", data.Materials.OrderByDescending(p => p.Value).Take(200).Select(p => $"{p.Key}  × {p.Value:N0}"))));
             if (data.Materials.Count > 200) _materials.Text += XCL2.App.Services.Loc.F("Str_Legacy_6fd202c857205226", "\n另有 {0:N0} 种材料，可在 NBT 结构中查看。", (data.Materials.Count - 200));

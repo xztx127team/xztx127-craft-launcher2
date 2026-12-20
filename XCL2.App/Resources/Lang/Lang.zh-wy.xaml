@@ -1118,7 +1118,7 @@
 <system:String x:Key="Str_Plugin_Permission_projects_read">讀取使用者選擇的專案，搜尋與分段讀取檔案</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">僅修改宿主受保護目錄中的外掛專案草稿；外部專案只讀，不能覆蓋啟動配置或可執行檔案</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">儲存、更新及恢復本外掛的任務步驟和斷點</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">修改原生 WinUI 3 預覽卡片、標題、顏色和密度</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">修改新介面預覽卡片、標題、顏色和密度</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">讀取已配置目錄中的 Java 存檔設定</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">使用者逐次確認並自動備份後修改存檔</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">讀取賬戶名稱與 UUID，不含憑據</system:String>

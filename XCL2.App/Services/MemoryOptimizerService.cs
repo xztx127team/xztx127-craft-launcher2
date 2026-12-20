@@ -71,7 +71,7 @@ public static class MemoryOptimizerService
         return memory == null ? null : Calculate(cfg, memory);
     }
 
-    /// <summary>兼容旧调用方；reserveMb 仅为旧配置兼容参数，新策略统一按总物理内存计算。</summary>
+    /// <summary>兼容旧调用方；reserveMb 保留用于配置兼容，预留量由实时内存策略决定。</summary>
     public static Recommendation? Calculate(int reserveMb)
         => Calculate(ConfigService.Active?.Config ?? new AppConfig());
 
@@ -82,7 +82,8 @@ public static class MemoryOptimizerService
         MemoryDisplayBasis displayBasis = MemoryDisplayBasis.Total)
     {
         var value = MemoryAllocationPolicy.Normalize(options);
-        var allocation = MemoryAllocationPolicy.Calculate(memory.TotalMb, value);
+        var allocation = MemoryAllocationPolicy.Calculate(memory.TotalMb, memory.AvailableMb, value);
+        var budget = MemoryAllocationPolicy.AvailableHeapBudgetMb(memory.TotalMb, memory.AvailableMb);
         var displayed = displayBasis == MemoryDisplayBasis.Available
             ? $"当前剩余内存 {memory.AvailableMb}MB" : $"系统总内存 {memory.TotalMb}MB";
         var mode = value.FixedMb is > 0
@@ -91,9 +92,12 @@ public static class MemoryOptimizerService
                 ? $"按总内存的 {value.MinimumPercent:0.##}%–{value.MaximumPercent:0.##}%"
                 : $"动态范围 {value.MinimumMb}–{value.MaximumMb}MB（上限同时参考总内存的 70%）";
         if (value.FixedMb is > 0 && allocation.MaximumMb != value.FixedMb.Value)
-            mode += $"；指定值超过本机总物理内存，本次按 {allocation.MaximumMb}MB 计算";
-        var explanation = $"{displayed}；{mode}，本次 -Xms{allocation.MinimumMb}M / -Xmx{allocation.MaximumMb}M。" +
-            "百分比始终按总物理内存计算；切换剩余/总内存显示不改变分配。实际启动时会重新计算。";
+            mode += $"；指定值超过当前可用内存预算，本次按 {allocation.MaximumMb}MB 计算";
+        var explanation = $"{displayed}；当前可用 {memory.AvailableMb}MB，自动堆预算 {budget}MB。" +
+            $"{mode}，本次 -Xms{allocation.MinimumMb}M / -Xmx{allocation.MaximumMb}M。" +
+            "范围和百分比目标会受当前可用内存约束，并为系统及 JVM 非堆内存预留空间；实际启动时重新采样。";
+        if (budget < MemoryAllocationPolicy.MinimumAutomaticHeapBudgetMb)
+            explanation += " 当前可用内存过低，暂时无法启动游戏。请先关闭其他程序或正在运行的游戏、服务器。";
         return new Recommendation(allocation.MinimumMb, allocation.MaximumMb,
             memory.AvailableMb, memory.TotalMb, explanation);
     }
@@ -109,23 +113,28 @@ public static class MemoryOptimizerService
         // 手动参数保持原样，非法组合由统一 JVM 诊断提示用户；不悄悄改写用户输入。
         var explicitManual = instanceSettings?.MinMemoryMb.HasValue == true || instanceSettings?.MaxMemoryMb.HasValue == true;
         var dynamic = instanceSettings?.EnableMemoryOptimization ?? (cfg.EnableMemoryOptimization && !explicitManual);
-        if (!dynamic || memory == null || memory.TotalMb == 0)
-            return new LaunchMemory(min, max, false, null);
+        if (!dynamic) return new LaunchMemory(min, max, false, null);
+        if (memory == null || memory.TotalMb == 0)
+            return new LaunchMemory(min, max, true,
+                "本次无法读取当前可用内存，使用已保存的内存值，并继续按 Java 位数限制自动分配。 ");
+        var budget = MemoryAllocationPolicy.AvailableHeapBudgetMb(memory.TotalMb, memory.AvailableMb);
+        if (budget < MemoryAllocationPolicy.MinimumAutomaticHeapBudgetMb)
+            throw new InvalidOperationException($"当前可用物理内存只有 {memory.AvailableMb}MB，预留系统及 JVM 开销后只剩 {budget}MB，暂时无法安全启动游戏。请先关闭其他程序或正在运行的游戏、服务器，再重新启动。");
         var recommendation = Calculate(cfg, memory);
         return new LaunchMemory(recommendation.RecommendedMinMemoryMb, recommendation.RecommendedMaxMemoryMb,
             true, recommendation.Explanation);
     }
 
-    /// <summary>仅限制自动生成的 32 位 Java 堆；手动和显式固定值留给 JVM 参数诊断解释。</summary>
+    /// <summary>所有自动生成的 32 位 Java 堆（包括固定目标）均受架构上限约束。</summary>
     public static LaunchMemory ConstrainForJava(AppConfig cfg, LaunchMemory allocation, int? bitness)
     {
-        if (bitness != 32 || !allocation.IsDynamic || cfg.FixedMemoryAllocationMb is > 0 || allocation.MaxMemoryMb <= 1536)
+        if (bitness != 32 || !allocation.IsDynamic || allocation.MaxMemoryMb <= MemoryAllocationPolicy.Maximum32BitHeapMb)
             return allocation;
         return allocation with
         {
-            MinMemoryMb = Math.Min(allocation.MinMemoryMb, 1536),
-            MaxMemoryMb = 1536,
-            Explanation = allocation.Explanation + " 检测到 32 位 Java，自动分配上限已调整为 1536MB。"
+            MinMemoryMb = Math.Min(allocation.MinMemoryMb, MemoryAllocationPolicy.Maximum32BitHeapMb),
+            MaxMemoryMb = MemoryAllocationPolicy.Maximum32BitHeapMb,
+            Explanation = allocation.Explanation + $" 检测到 32 位 Java，最终自动分配 -Xms{Math.Min(allocation.MinMemoryMb, MemoryAllocationPolicy.Maximum32BitHeapMb)}M / -Xmx{MemoryAllocationPolicy.Maximum32BitHeapMb}M（最高 {MemoryAllocationPolicy.Maximum32BitHeapMb}MB）。"
         };
     }
 }

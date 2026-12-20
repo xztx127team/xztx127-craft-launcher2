@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -18,7 +17,7 @@ internal static class AiTextSelectionMenu
     internal static void Attach(TextBoxBase editor, Func<string> selection, Action selectAll,
         Func<string>? allCode = null)
     {
-        var menu = CreateMenu(editor);
+        var menu = new ContextMenu { PlacementTarget = editor };
         var copy = CreateItem("复制", "Ctrl+C");
         var all = CreateItem("全选", "Ctrl+A");
         string selectedAtOpen = string.Empty;
@@ -89,68 +88,10 @@ internal static class AiTextSelectionMenu
         return LogicalTreeHelper.GetParent(current);
     }
 
-    private static ContextMenu CreateMenu(Control editor)
+    private static MenuItem CreateItem(string label, string gesture) => new()
     {
-        var menu = new ContextMenu { PlacementTarget = editor, StaysOpen = false, Padding = new Thickness(5) };
-        menu.SetResourceReference(Control.BackgroundProperty, "PanelBrush");
-        menu.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
-        menu.SetResourceReference(Control.BorderBrushProperty, "BorderBrush2");
-        menu.BorderThickness = new Thickness(1);
-        // An explicit template prevents WPF's built-in text-editor/system menu from leaking in.
-        var border = new FrameworkElementFactory(typeof(Border));
-        border.SetBinding(Border.BackgroundProperty, Templated("Background"));
-        border.SetBinding(Border.BorderBrushProperty, Templated("BorderBrush"));
-        border.SetBinding(Border.BorderThicknessProperty, Templated("BorderThickness"));
-        border.SetBinding(Border.PaddingProperty, Templated("Padding"));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(9));
-        var items = new FrameworkElementFactory(typeof(StackPanel));
-        items.SetValue(Panel.IsItemsHostProperty, true);
-        items.SetValue(KeyboardNavigation.DirectionalNavigationProperty, KeyboardNavigationMode.Cycle);
-        border.AppendChild(items);
-        menu.Template = new ControlTemplate(typeof(ContextMenu)) { VisualTree = border };
-        return menu;
-    }
-
-    private static MenuItem CreateItem(string label, string gesture)
-    {
-        var item = new MenuItem
-        {
-            Header = label, InputGestureText = gesture, Padding = new Thickness(10, 7, 10, 7),
-            Background = Brushes.Transparent, FontSize = 13, MinWidth = 174
-        };
-        item.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
-        var border = new FrameworkElementFactory(typeof(Border), "Card");
-        border.SetBinding(Border.BackgroundProperty, Templated("Background"));
-        border.SetBinding(Border.PaddingProperty, Templated("Padding"));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
-        var dock = new FrameworkElementFactory(typeof(DockPanel));
-        var shortcut = new FrameworkElementFactory(typeof(TextBlock));
-        shortcut.SetValue(DockPanel.DockProperty, Dock.Right);
-        shortcut.SetValue(FrameworkElement.MarginProperty, new Thickness(22, 0, 0, 0));
-        shortcut.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        shortcut.SetValue(TextBlock.FontSizeProperty, 11d);
-        shortcut.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-        shortcut.SetBinding(TextBlock.TextProperty, Templated("InputGestureText"));
-        dock.AppendChild(shortcut);
-        var caption = new FrameworkElementFactory(typeof(TextBlock));
-        caption.SetBinding(TextBlock.TextProperty, Templated("Header"));
-        caption.SetBinding(TextBlock.ForegroundProperty, Templated("Foreground"));
-        caption.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        dock.AppendChild(caption);
-        border.AppendChild(dock);
-        var template = new ControlTemplate(typeof(MenuItem)) { VisualTree = border };
-        var highlight = new Trigger { Property = MenuItem.IsHighlightedProperty, Value = true };
-        highlight.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("GlowSoftBrush"), "Card"));
-        template.Triggers.Add(highlight);
-        var disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
-        disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.45, "Card"));
-        template.Triggers.Add(disabled);
-        item.Template = template;
-        return item;
-    }
-
-    private static Binding Templated(string property) => new(property)
-    {
-        RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent)
+        Header = label,
+        InputGestureText = gesture,
+        MinWidth = 174
     };
 }

@@ -322,7 +322,7 @@ public class BedrockContentService
 
     private static HttpClient CreateHttp()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+        var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(2));
         http.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) XCL2-Launcher/1.0");
         return http;
@@ -451,7 +451,7 @@ public class BedrockContentService
 
             try { File.Delete(zipPath); } catch { }
 
-            using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) })
+            using (var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(30)))
             {
                 http.DefaultRequestHeaders.UserAgent.ParseAdd(
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) XCL2-Launcher/1.0");
@@ -688,7 +688,7 @@ public class BedrockContentService
                 var tmpFile = Path.Combine(Path.GetTempPath(), $"vc_redist_{Guid.NewGuid():N}.x64.exe");
                 try
                 {
-                    using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) })
+                    using (var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(30)))
                     {
                         http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 XCL2-Launcher/1.0");
                         using var resp = await http.GetAsync(VcRedistUrl, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -813,7 +813,7 @@ public class BedrockContentService
                 {
                     progress?.Report(new ProgressInfo($"正在下载并安装 {name}", 0, 1, ""));
 
-                    using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) })
+                    using (var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(30)))
                     {
                         http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 XCL2-Launcher/1.0");
                         using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -855,7 +855,7 @@ public class BedrockContentService
     {
         var pfn = $"{packageName}_8wekyb3d8bbwe";
 
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        using var client = LauncherHttpClientFactory.Create(TimeSpan.FromSeconds(30));
         client.DefaultRequestHeaders.Add("Origin", "https://store.rg-adguard.net");
         client.DefaultRequestHeaders.Add("Referer", "https://store.rg-adguard.net/");
 

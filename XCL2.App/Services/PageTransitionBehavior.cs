@@ -6,6 +6,19 @@ namespace XCL2.App.Services;
 
 public static class PageTransitionBehavior
 {
+    // Set only on the selected tab caption or opened section in the control template.
+    // An item list never acquires per-row event subscriptions or animation clocks.
+    public static readonly DependencyProperty DetailAccentProperty = DependencyProperty.RegisterAttached(
+        "DetailAccent", typeof(bool), typeof(PageTransitionBehavior), new PropertyMetadata(false, OnDetailAccentChanged));
+    public static bool GetDetailAccent(DependencyObject target) => (bool)target.GetValue(DetailAccentProperty);
+    public static void SetDetailAccent(DependencyObject target, bool value) => target.SetValue(DetailAccentProperty, value);
+    private static void OnDetailAccentChanged(DependencyObject target, DependencyPropertyChangedEventArgs e)
+    {
+        if (target is not FrameworkElement element) return;
+        if ((bool)e.NewValue) UiAnimationHelper.PlayDetailAccent(element, horizontal: element.TemplatedParent is TabItem);
+        else UiAnimationHelper.StopDetailAccent(element);
+    }
+
     public static readonly DependencyProperty TransitionDepthProperty = DependencyProperty.RegisterAttached(
         "TransitionDepth", typeof(int), typeof(PageTransitionBehavior), new PropertyMetadata(2));
     public static int GetTransitionDepth(DependencyObject target) => (int)target.GetValue(TransitionDepthProperty);

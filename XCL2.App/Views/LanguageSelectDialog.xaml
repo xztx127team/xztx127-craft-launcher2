@@ -6,9 +6,11 @@
     
     <DockPanel Margin="0">
         <TextBlock DockPanel.Dock="Top" Text="{DynamicResource Str_Lang_DialogTitle}"
-                   FontSize="18" FontWeight="Bold" Margin="20,20,20,4"/>
+                   TextWrapping="Wrap" FontSize="18" FontWeight="Bold" Margin="20,20,20,4"/>
 
         <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="12,4,14,12">
+            <Button x:Name="TranslationProvidersButton" Content="{DynamicResource Str_Lang_AnonymousSettings}" Margin="0,0,6,6"
+                    Padding="12,7" Click="TranslationProviders_Click"/>
             <Button x:Name="ManagePacks" Content="{DynamicResource Str_Lang_OfflinePacks}" Margin="0,0,6,6"
                     Padding="12,7" Click="ManagePacks_Click"/>
             <Button x:Name="CancelBtn" Content="{DynamicResource Str_Lang_Cancel}" Margin="0,0,6,6"
@@ -22,7 +24,7 @@
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Top" Margin="20,0,20,10">
-            <TextBlock Text="{DynamicResource Str_Lang_BetaPickerHint}" FontSize="11"
+            <TextBlock Text="{DynamicResource Str_Lang_AnonymousProbeHint}" FontSize="11"
                        TextWrapping="Wrap" Margin="0,0,0,10" Foreground="{DynamicResource TextSecondaryBrush}"/>
             <TextBlock Text="{DynamicResource Str_Common_Search}" Margin="0,0,0,5"/>
             <Grid>
@@ -38,9 +40,22 @@
                        Foreground="{DynamicResource TextSecondaryBrush}" FlowDirection="LeftToRight"/>
         </StackPanel>
 
-        <ScrollViewer PanningMode="VerticalOnly" MaxHeight="380" VerticalScrollBarVisibility="Auto" Margin="20,0,20,0">
-            <ItemsControl x:Name="LanguageList">
-                <ItemsControl.ItemTemplate>
+        <ListBox x:Name="LanguageList" MaxHeight="380" Margin="20,0,20,0" BorderThickness="0" Background="Transparent"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                 ScrollViewer.CanContentScroll="True" ScrollViewer.PanningMode="VerticalOnly"
+                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                 VirtualizingPanel.ScrollUnit="Pixel">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Padding" Value="0"/>
+                        <Setter Property="IsTabStop" Value="False"/>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
                     <DataTemplate>
                         <Button Click="LanguageItem_Click" Tag="{Binding Code}" AutomationProperties.Name="{Binding NativeName}" AutomationProperties.HelpText="{Binding AccessibleDescription}"
                                 HorizontalContentAlignment="Stretch" Padding="4,12" Margin="0,0,0,2"
@@ -53,11 +68,11 @@
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="{Binding NativeName}" Language="{Binding NameLanguage}" FontSize="15" TextWrapping="Wrap"
                                                FlowDirection="{Binding NameDirection}" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                    <WrapPanel Margin="0,3,0,0">
                                         <TextBlock Text="{Binding Code}" FontSize="11" FlowDirection="LeftToRight"
                                                    Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                         <Border Margin="8,0,0,0" Padding="7,2" CornerRadius="5" BorderThickness="1"
-                                                Visibility="{Binding BetaBadgeVisibility}" ToolTip="{DynamicResource Str_Lang_BetaPickerHint}"
+                                                Visibility="{Binding BetaBadgeVisibility}" ToolTip="{DynamicResource Str_Lang_AnonymousProbeHint}"
                                                 BorderBrush="{DynamicResource WarningTextBrush}">
                                             <TextBlock Text="{DynamicResource Str_Lang_OnlineBetaLabel}" FontSize="10" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource WarningTextBrush}"/>
@@ -65,7 +80,7 @@
                                         <TextBlock Text="{Binding PackStatus}" Visibility="{Binding PackStatusVisibility}"
                                                    Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
                                                    FontSize="11" Margin="8,0,0,0" ToolTip="{DynamicResource Str_Lang_PackHint}"/>
-                                    </StackPanel>
+                                    </WrapPanel>
                                 </StackPanel>
                                 <TextBlock Grid.Column="1" Text="&#10003;" FontSize="15" FontWeight="Bold"
                                            Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"
@@ -73,8 +88,7 @@
                             </Grid>
                         </Button>
                     </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+                </ListBox.ItemTemplate>
+        </ListBox>
     </DockPanel>
 </local:OverlayDialogControl>

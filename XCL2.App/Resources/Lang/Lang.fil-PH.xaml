@@ -1092,7 +1092,7 @@ Ang host lamang ang humahawak sa iyong password.</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_read">Basahin ang piniling proyekto, maghanap ng file at basahin ito nang bahagi-bahagi</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">Baguhin lamang ang draft ng proyekto ng plugin sa protektadong direktoryo ng host; read-only ang panlabas na proyekto at hindi maaaring palitan ang launch configuration o executable</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">I-save, i-update at ibalik ang mga hakbang at checkpoint ng plugin na ito</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">Baguhin ang mga card, pamagat, kulay at density ng katutubong WinUI 3 preview</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">Baguhin ang mga card, pamagat, kulay at density ng katutubong WPF preview</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">Basahin ang mga setting ng Java world sa mga nakatakdang direktoryo</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">Baguhin ang mga naka-save na mundo matapos aprubahan ng gumagamit ang bawat operasyon at awtomatikong mag-backup</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">Basahin ang pangalan ng account at UUID, hindi kasama ang credential</system:String>

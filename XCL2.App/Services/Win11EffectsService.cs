@@ -51,7 +51,6 @@ public static class Win11EffectsService
 
     public static bool CurrentEnabled { get; private set; }
     public static BackdropMaterial CurrentMainWindowMaterial { get; private set; } = BackdropMaterial.Mica;
-    public static bool CurrentWinUi3Enabled { get; private set; }
 
     private sealed class WindowEffectState
     {
@@ -62,13 +61,6 @@ public static class Win11EffectsService
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Window, WindowEffectState> WindowStates = new();
-
-    public static void SetWinUi3Enabled(bool enabled)
-    {
-        if (CurrentWinUi3Enabled == enabled) return;
-        CurrentWinUi3Enabled = enabled;
-        ApplyToOpenWindows();
-    }
 
     public static void SetEnabled(bool enabled, BackdropMaterial mainWindowMaterial = BackdropMaterial.Mica)
     {
@@ -101,9 +93,9 @@ public static class Win11EffectsService
         var state = WindowStates.GetValue(window, _ => new WindowEffectState());
         var transparent = ThemeService.CurrentGlobalTransparencyEnabled && ThemeService.CurrentGlobalOpacityPercent < 100;
         var compatibility = WindowsCompatibilityService.Current;
-        var corner = compatibility.SupportsNativeCorners && (window is MainWindow || enabled || CurrentWinUi3Enabled)
+        var corner = compatibility.SupportsNativeCorners && (window is MainWindow || enabled)
             ? DWMWCP_ROUND : DWMWCP_DEFAULT;
-        var backdrop = compatibility.SupportsSystemBackdrop && enabled && !transparent
+        var backdrop = compatibility.SupportsSystemBackdrop && enabled && !transparent && !window.AllowsTransparency
             ? (window is MainWindow ? (int)CurrentMainWindowMaterial : DWMSBT_TRANSIENTWINDOW)
             : DWMSBT_NONE;
         var nativeChanged = !state.HasApplied || state.Corner != corner || state.Backdrop != backdrop;
@@ -147,8 +139,9 @@ public static class Win11EffectsService
 
         if (window is MainWindow mainWindow)
         {
+            mainWindow.TitleBarContentBase.Opacity = state.BackdropApplied && !SystemParameters.HighContrast ? 0.87 : 1;
             var target = HwndSource.FromHwnd(hwnd)?.CompositionTarget;
-            if (state.BackdropApplied)
+            if (window.AllowsTransparency || state.BackdropApplied)
             {
                 // 让 DWM 材质露出来；上层侧栏、卡片继续使用主题画刷。
                 if (window.Background != Brushes.Transparent) window.Background = Brushes.Transparent;
@@ -160,8 +153,6 @@ public static class Win11EffectsService
                 // 整窗 alpha 有一个可靠的不透明 WPF 底板，避免把透明面板混到未定义的黑底上。
                 var sideBrush = window.TryFindResource("SideBrush") as SolidColorBrush;
                 if (!ReferenceEquals(window.Background, sideBrush))
-                    // 同一材质状态下保留已有动态引用，避免每次 WM_SIZE/激活都重建表达式。
-                if (nativeChanged || window.Background == Brushes.Transparent)
                     window.SetResourceReference(Control.BackgroundProperty, "SideBrush");
                 if (target != null)
                 {

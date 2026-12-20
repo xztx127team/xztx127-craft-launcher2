@@ -28,11 +28,11 @@ public static class AprilFoolsUi
         public WindowState? OriginalState;
         public RECT? MovementOrigin;
         public int Generation;
+        public Window? Flag;
     }
     private static readonly ConditionalWeakTable<MainWindow, WindowAttachment> WindowAttachments = new();
     private static readonly ConditionalWeakTable<Panel, object> HomeAttachments = new();
     private static readonly Random Rng = new();
-    private static DispatcherTimer? _recoveryTimer;
     private const string RickRoll1Url = "https://www.bilibili.com/video/BV1GJ411x7h7/";
     private const string RickRoll2Url = "https://www.bilibili.com/video/BV12rMQ6yEP2";
 
@@ -42,9 +42,11 @@ public static class AprilFoolsUi
         && WindowAttachments.TryGetValue(main, out var attachment) ? attachment.OriginalState : null;
     private static bool CanInteract(Window? window) => window is { IsLoaded: true, IsVisible: true, IsActive: true, IsEnabled: true }
         && window.WindowState != WindowState.Minimized && !OverlayDialogService.HasActiveOverlay
-        && !window.OwnedWindows.Cast<Window>().Any(child => child.IsVisible);
+        && !window.OwnedWindows.Cast<Window>().Any(child => child is not AprilFlagWindow && child.IsVisible);
     public static bool IsWindowMotionEnabled => AprilFoolsService.Has(AprilFoolsService.Effect.WindowChaos);
-    private static int Interval => Math.Clamp(ConfigService.Active?.Config.AprilFoolsMoveIntervalMs ?? 35, 16, 35);
+    internal static int Interval => Math.Clamp(ConfigService.Active?.Config.AprilFoolsMoveIntervalMs ?? 35, 16, 1000);
+    internal static double Intensity => Math.Clamp(ConfigService.Active?.Config.AprilFoolsIntensity ?? 65, 10, 100) / 100d;
+    internal static double Gap => Math.Clamp(ConfigService.Active?.Config.AprilFoolsMouseAvoidanceDistance ?? 240, 40, 500);
 
     public static void Attach(MainWindow owner)
     {
@@ -56,11 +58,13 @@ public static class AprilFoolsUi
         var subscribed = false;
         var watchdog = new DispatcherTimer(DispatcherPriority.Background, owner.Dispatcher) { Interval = TimeSpan.FromSeconds(2) };
         var movement = new DispatcherTimer(DispatcherPriority.Background, owner.Dispatcher) { Interval = TimeSpan.FromMilliseconds(Interval) };
+        var motionClock = new Stopwatch();
         var config = ConfigService.Active;
 
         void RestoreGeometry()
         {
             if (attachment.OriginalPlacement is not { } placement) return;
+            motionClock.Reset();
             attachment.OriginalPlacement = null;
             attachment.MovementOrigin = null;
             // 抑制恢复产生的 Location/StateChanged，直到布局处理完毕才让正常位置记忆继续。
@@ -80,7 +84,7 @@ public static class AprilFoolsUi
         bool Eligible() => IsWindowMotionEnabled;
         void UpdateMotion()
         {
-            movement.Interval = TimeSpan.FromMilliseconds(Interval);
+            if (movement.Interval.TotalMilliseconds != Interval) movement.Interval = TimeSpan.FromMilliseconds(Interval);
             if (!Eligible()) { movement.Stop(); RestoreGeometry(); }
             else if (!closed && subscribed && CanInteract(owner)) movement.Start();
             else movement.Stop();
@@ -91,7 +95,7 @@ public static class AprilFoolsUi
             if (owner.Dispatcher.CheckAccess()) action();
             else owner.Dispatcher.BeginInvoke(new Action(() => { if (!closed) action(); }));
         }
-        void StateChanged() => Dispatch(() => { RefreshFlagVisibility(owner); UpdateMotion(); ScheduleRecoveryPrompt(); });
+        void StateChanged() => Dispatch(() => { RefreshFlagVisibility(owner); UpdateMotion(); });
         var storageWarningShown = false;
         void StorageWarning(string message) => Dispatch(() =>
         {
@@ -102,8 +106,8 @@ public static class AprilFoolsUi
         });
         void PreferencesSaved() => Dispatch(AprilFoolsService.RefreshPreferences);
         void AnimationChanged() => Dispatch(UpdateMotion);
-        void VisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateMotion();
-        void WindowChanged(object? sender, EventArgs e) => UpdateMotion();
+        void VisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) { RefreshFlagVisibility(owner); UpdateMotion(); }
+        void WindowChanged(object? sender, EventArgs e) { RefreshFlagVisibility(owner); UpdateMotion(); }
         void Closing(object? sender, CancelEventArgs e)
         {
             // MainWindow 可先将关闭转成最小化/托盘；遵守已取消的关闭结果。
@@ -136,7 +140,8 @@ public static class AprilFoolsUi
             AnimationSettingsService.Changed -= AnimationChanged;
             if (config != null) config.Saved -= PreferencesSaved;
             watchdog.Stop(); movement.Stop(); RestoreGeometry();
-            _recoveryTimer?.Stop(); _recoveryTimer = null;
+            attachment.Flag?.Close();
+            attachment.Flag = null;
         }
         void Closed(object? sender, EventArgs e)
         {
@@ -175,13 +180,16 @@ public static class AprilFoolsUi
             var area = Screen.FromHandle(hwnd).WorkingArea;
             var width = Math.Min(rectangle.Right - rectangle.Left, (int)(area.Width * .85));
             var height = Math.Min(rectangle.Bottom - rectangle.Top, (int)(area.Height * .85));
-            const double intensity = 1;
-            var targetX = area.Left + Rng.NextDouble() * Math.Max(0, area.Width - width);
-            var targetY = area.Top + Rng.NextDouble() * Math.Max(0, area.Height - height);
+            motionClock.Start();
+            var t = motionClock.Elapsed.TotalSeconds;
             var origin = attachment.MovementOrigin.Value;
+            var blend = Math.Min(1, t / .42);
+            blend = blend * blend * (3 - 2 * blend) * Intensity;
+            var targetX = area.Left + (.5 + .49 * Math.Sin(t * 2.4)) * Math.Max(0, area.Width - width);
+            var targetY = area.Top + (.5 + .47 * Math.Sin(t * 4.8)) * Math.Max(0, area.Height - height);
             var fitted = AprilFoolsMotionPolicy.Fit(new Box(
-                origin.Left + (targetX - origin.Left) * intensity,
-                origin.Top + (targetY - origin.Top) * intensity, width, height),
+                origin.Left + (targetX - origin.Left) * blend,
+                origin.Top + (targetY - origin.Top) * blend, width, height),
                 new Box(area.Left, area.Top, area.Width, area.Height));
             SetWindowPos(hwnd, IntPtr.Zero, (int)Math.Round(fitted.X), (int)Math.Round(fitted.Y),
                 (int)Math.Round(fitted.Width), (int)Math.Round(fitted.Height), 0x0014); // NOZORDER | NOACTIVATE
@@ -195,19 +203,16 @@ public static class AprilFoolsUi
     }
 
     private static void RefreshFlagVisibility(MainWindow owner)
-        => owner.AprilFoolsFlagButton.Visibility = AprilFoolsService.IsActive ? Visibility.Visible : Visibility.Collapsed;
-    private static void ScheduleRecoveryPrompt()
     {
-        if (!AprilFoolsService.IsActive) { _recoveryTimer?.Stop(); _recoveryTimer = null; return; }
-        if (_recoveryTimer != null) return;
-        _recoveryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
-        _recoveryTimer.Tick += (_, _) =>
-        {
-            _recoveryTimer?.Stop();
-            if (AprilFoolsService.IsActive)
-                ReminderCenterService.Publish("april-fools-recovery", "愚人节彩蛋", "点击右下角白旗或按 F1 可立即结束今天的整蛊；设置 → 趣味与彩蛋关闭总开关直接进入闯关，窗口中可查看本次启动密码。");
-        };
-        _recoveryTimer.Start();
+        if (!WindowAttachments.TryGetValue(owner, out var attachment)) return;
+        bool visible = AprilFoolsService.IsActive
+            && owner.IsLoaded && owner.IsVisible && owner.WindowState != WindowState.Minimized && !owner.StartupCancelled;
+        if (!visible) { attachment.Flag?.Close(); attachment.Flag = null; return; }
+        if (attachment.Flag != null) return;
+        var flag = new AprilFlagWindow(owner);
+        attachment.Flag = flag;
+        flag.Closed += (_,_) => { if (ReferenceEquals(attachment.Flag, flag)) attachment.Flag = null; };
+        flag.Show();
     }
 
     /// <summary>白旗直接结束当天整蛊，不进入文字游戏或闯关。</summary>
@@ -234,6 +239,22 @@ public static class AprilFoolsUi
     public static bool TryInterceptLaunchOrDownload(Window owner)
     {
         if (!AprilFoolsService.TryGetLaunchOrDownloadInterception(out var effect)) return false;
+        return ShowInterception(effect);
+    }
+
+    internal static void PlayToolboxPrank()
+    {
+        var effect = AprilFoolsService.ActivateRandomSessionEffect();
+        if (effect == AprilFoolsService.Effect.None)
+        {
+            ToastService.ShowInfo(Loc.T("Str_Pranks_Disabled", "请先在「趣味与彩蛋」中启用至少一种整蛊效果。"));
+            return;
+        }
+        ShowInterception(effect);
+    }
+
+    private static bool ShowInterception(AprilFoolsService.Effect effect)
+    {
         switch (effect)
         {
             case AprilFoolsService.Effect.RickRoll1: _ = OpenUrlAsync(RickRoll1Url); break;
@@ -310,7 +331,8 @@ public static class AprilFoolsUi
         }
         void UpdateTimers()
         {
-            tileTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(16, Interval * .8));
+            if (tileTimer.Interval.TotalMilliseconds != Interval) tileTimer.Interval = TimeSpan.FromMilliseconds(Interval);
+            if (dodgeTimer.Interval.TotalMilliseconds != Interval) dodgeTimer.Interval = TimeSpan.FromMilliseconds(Interval);
             // 弹窗暂停后由低频检查恢复，不留下已经停止却永远无法重新启动的避让计时器。
             if (subscribed && tileGrid.IsLoaded && tileGrid.IsVisible && window is { IsVisible: true, IsActive: true }
                 && window.WindowState != WindowState.Minimized && (DodgeEnabled() || ChaosEnabled())) activityTimer.Start();
@@ -326,8 +348,8 @@ public static class AprilFoolsUi
             if (!DodgeEnabled() || !CanAnimate(AnimationKind.ControlFeedback)) { UpdateTimers(); return; }
             var area = VisibleArea();
             if (area.IsEmpty) return;
-            const double intensity = 1;
-            var gap = Math.Clamp(ConfigService.Active?.Config.AprilFoolsMouseAvoidanceDistance ?? 240, 240, 500) * intensity;
+            var intensity = Intensity;
+            var gap = Gap;
             var mouse = Mouse.GetPosition(tileGrid);
             foreach (var button in new[] { launchTile, quickStartTile })
             {
@@ -348,21 +370,25 @@ public static class AprilFoolsUi
                 Panel.SetZIndex(button, 5);
             }
         };
+        var danceClock = Stopwatch.StartNew();
         tileTimer.Tick += (_, _) =>
         {
             if (!ChaosEnabled() || !CanAnimate(AnimationKind.Page)) { UpdateTimers(); return; }
             var area = VisibleArea(); if (area.IsEmpty) return;
-            const double intensity = 1;
+            var beat = danceClock.Elapsed.TotalSeconds * 2.2;
+            var index = 0;
             foreach (var button in tileGrid.Children.OfType<Button>())
             {
-                // 两种效果同时启用时，启动入口的位置完全由避让定时器管理。
+                var phase = (beat - index++ * .14) * Math.Tau;
                 if (DodgeEnabled() && (button == launchTile || button == quickStartTile)) continue;
                 if (!Bounds(button, out var bounds)) continue;
                 if (bounds.Width > area.Width || bounds.Height > area.Height) { Reset(button); continue; }
                 var offset = Offset(button);
-                var originX = bounds.X - offset.X; var originY = bounds.Y - offset.Y;
-                var target = AprilFoolsMotionPolicy.Fit(new Box(originX + (Rng.NextDouble() - .5) * area.Width * intensity,
-                    originY + (Rng.NextDouble() - .5) * area.Height * intensity, bounds.Width, bounds.Height),
+                var baseX = bounds.X - offset.X;
+                var baseY = bounds.Y - offset.Y;
+                var swing = Math.Sin(phase) * Math.Min(24, bounds.Width * .11) * Intensity;
+                var hop = (.5 - .5 * Math.Cos(phase)) * Math.Min(34, bounds.Height * .24) * Intensity;
+                var target = AprilFoolsMotionPolicy.Fit(new Box(baseX + swing, baseY - hop, bounds.Width, bounds.Height),
                     new Box(area.X, area.Y, area.Width, area.Height));
                 offset.X += target.X - bounds.X; offset.Y += target.Y - bounds.Y;
             }

@@ -31,7 +31,8 @@ public enum RefreshFailureReason
     ServiceUnavailable,
     /// <summary>微软明确应答拒绝了这次刷新（4xx，典型是 refresh token 已过期/被吊销），
     /// 是真正的"需要重新登录"，不应该走令牌保留时效降级。</summary>
-    TokenInvalid
+    TokenInvalid,
+    ServiceRejected
 }
 
 /// <summary>
@@ -169,7 +170,10 @@ public class MicrosoftAuthService
     /// </summary>
     public RefreshFailureReason LastRefreshFailureReason { get; private set; } = RefreshFailureReason.None;
 
-    public async Task<Account?> RefreshAsync(string refreshToken, CancellationToken ct = default)
+    public Task<Account?> RefreshAsync(string refreshToken, CancellationToken ct = default)
+        => RefreshAsync(refreshToken, ct, null);
+
+    internal async Task<Account?> RefreshAsync(string refreshToken, CancellationToken ct, Action<string>? onRotated)
     {
         LastRefreshFailureReason = RefreshFailureReason.None;
         try
@@ -178,15 +182,34 @@ public class MicrosoftAuthService
             {
                 ["client_id"] = _clientId,
                 ["grant_type"] = "refresh_token",
-                ["refresh_token"] = refreshToken,
-                ["scope"] = Scope
+                // Reuse the original consented scopes on refresh. offline_access
+                // is requested during the initial device/PKCE authorization.
+                ["refresh_token"] = refreshToken
             };
             using var content = new FormUrlEncodedContent(form);
             using var resp = await _http.PostAsync("https://login.microsoftonline.com/consumers/oauth2/v2.0/token", content, ct);
             if (!resp.IsSuccessStatusCode)
             {
-                LastRefreshFailureReason = IsTemporaryFailure(resp.StatusCode)
-                    ? RefreshFailureReason.ServiceUnavailable : RefreshFailureReason.TokenInvalid;
+                if (IsTemporaryFailure(resp.StatusCode))
+                    LastRefreshFailureReason = RefreshFailureReason.ServiceUnavailable;
+                else
+                {
+                    LastRefreshFailureReason = RefreshFailureReason.ServiceRejected;
+                    var body = await resp.Content.ReadAsStringAsync(ct);
+                    try
+                    {
+                        using var json = JsonDocument.Parse(body);
+                        if (json.RootElement.ValueKind == JsonValueKind.Object &&
+                            json.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String)
+                            LastRefreshFailureReason = error.GetString() switch
+                            {
+                                "invalid_grant" or "interaction_required" or "login_required" or "consent_required" => RefreshFailureReason.TokenInvalid,
+                                "temporarily_unavailable" or "server_error" => RefreshFailureReason.ServiceUnavailable,
+                                _ => RefreshFailureReason.ServiceRejected
+                            };
+                    }
+                    catch (JsonException) { /* A non-OAuth error page says nothing about the refresh token. */ }
+                }
                 return null;
             }
             var token = await resp.Content.ReadFromJsonAsync<MsaTokenResponse>(cancellationToken: ct);
@@ -196,14 +219,15 @@ public class MicrosoftAuthService
                 return null;
             }
             // The refresh endpoint may omit refresh_token; retain the previous valid token.
-            var effectiveRefreshToken = string.IsNullOrEmpty(token.RefreshToken) ? refreshToken : token.RefreshToken;
+            var effectiveRefreshToken = string.IsNullOrWhiteSpace(token.RefreshToken) ? refreshToken : token.RefreshToken;
+            if (effectiveRefreshToken != refreshToken) onRotated?.Invoke(effectiveRefreshToken);
             return await CompleteLoginChainAsync(token.AccessToken, effectiveRefreshToken, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (AuthStepException ex) when (ex.StatusCode.HasValue)
         {
             LastRefreshFailureReason = IsTemporaryFailure(ex.StatusCode.Value)
-                ? RefreshFailureReason.ServiceUnavailable : RefreshFailureReason.TokenInvalid;
+                ? RefreshFailureReason.ServiceUnavailable : RefreshFailureReason.ServiceRejected;
             return null;
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or AuthStepException)

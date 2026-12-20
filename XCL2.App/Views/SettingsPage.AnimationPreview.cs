@@ -17,7 +17,7 @@ public partial class SettingsPage
     private static bool HasAutomaticAnimationPreview(AnimationKind kind)
         => kind is AnimationKind.WindowOpen or AnimationKind.WindowMinimize or AnimationKind.WindowRestore
             or AnimationKind.WindowFullscreen or AnimationKind.WindowClose or AnimationKind.Page
-            or AnimationKind.Popup or AnimationKind.Sidebar or AnimationKind.Transparency;
+            or AnimationKind.Popup or AnimationKind.Sidebar or AnimationKind.Transparency or AnimationKind.More;
 
     private void AddAnimationPreview(Grid row, AnimationKind kind, string label)
     {
@@ -126,6 +126,9 @@ public partial class SettingsPage
                 break;
             case AnimationKind.Transparency:
                 TransparencyAnimationService.Play(target);
+                break;
+            case AnimationKind.More:
+                UiAnimationHelper.PlayDetailAccent(target, horizontal: true);
                 break;
             case AnimationKind.Sidebar:
                 UiAnimationHelper.CrossFade(target, () => { });

@@ -19,7 +19,6 @@ public partial class HomePage
     private Style? _defaultTileStyle;
     private Style? _defaultLanguageStyle;
     private readonly PreviewLayoutOverrides _previewHomeAlignment = new();
-    private readonly DispatcherTimer _previewCardsTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly List<Button> _homePluginButtons = new();
     private PreviewCard[] _lastPreviewCards = Array.Empty<PreviewCard>();
     private PreviewAppearance? _lastPreviewAppearance;
@@ -33,22 +32,18 @@ public partial class HomePage
     private void InitializePreviewHome()
     {
         TileGrid.Configure(_owner.ConfigService, "home", HomeCardKey, HomeCardLabel);
-        HomeLayoutEditorHost.Content = new PreviewCardLayoutEditor(TileGrid);
+        HomeLayoutEditorHost.Content = new PreviewCardLayoutEditor(TileGrid, compactAppearance: false);
         _defaultTileStyle = LaunchTile.Style;
         _defaultLanguageStyle = LanguageEntryButton.Style;
-        _previewCardsTimer.Tick += (_, _) =>
-        {
-            if (!IsVisible || !IsLoaded) { _previewCardsTimer.Stop(); return; }
-            RefreshPreviewCards();
-        };
+        Loaded += (_, _) => SubscribePreviewCardUpdates();
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible && IsLoaded && _owner.IsNativePreviewOpen)
-            { RefreshPreviewCards(); _previewCardsTimer.Start(); }
-            else _previewCardsTimer.Stop();
+                QueueHomePreviewCards();
         };
         Unloaded += (_, _) =>
         {
+            UnsubscribePreviewCardUpdates();
             if (_previewHomeViewportRequest?.Status == DispatcherOperationStatus.Pending) _previewHomeViewportRequest.Abort();
             _previewHomeViewportRequest = null;
         };
@@ -161,7 +156,7 @@ public partial class HomePage
         {
             _previewHomeAlignment.TrySet(tile, Control.PaddingProperty, new Thickness(compact ? 14 : 18));
             _previewHomeAlignment.TrySet(tile, MinHeightProperty, design.TileHeight);
-            _previewHomeAlignment.TrySet(tile, MarginProperty, rtl ? new Thickness(design.Gap, 0, 0, design.Gap) : new Thickness(0, 0, design.Gap, design.Gap));
+            _previewHomeAlignment.TrySet(tile, MarginProperty, new Thickness(design.Gap / 2));
             if (tile.Content is not StackPanel content) continue;
             foreach (var label in content.Children.OfType<TextBlock>().Where(text => text.FontSize < 14))
             {
@@ -241,79 +236,13 @@ public partial class HomePage
         TileGrid.Children.Insert(0, _previewLaunchSummary);
     }
 
-    private void RefreshPreviewCards()
-    {
-        if (!_owner.IsNativePreviewOpen)
-        {
-            PreviewPluginHeading.Visibility = Visibility.Collapsed;
-            ClearHomePluginCards();
-            _lastPreviewCards = Array.Empty<PreviewCard>();
-            _lastPreviewAppearance = null;
-            return;
-        }
-
-        var snapshot = PluginPreviewService.Snapshot();
-        var restricted = _owner.ConfigService.Config.RestrictedMode;
-        PreviewPluginHeading.Visibility = snapshot.Appearance.Title != "XCL2" ? Visibility.Visible : Visibility.Collapsed;
-        if (_lastPreviewAppearance == snapshot.Appearance && _lastPreviewRestricted == restricted
-            && _lastPreviewCards.SequenceEqual(snapshot.Cards))
-        { ApplyPreviewHomeViewportMetrics(); return; }
-
-        _lastPreviewCards = snapshot.Cards;
-        _lastPreviewAppearance = snapshot.Appearance;
-        _lastPreviewRestricted = restricted;
-        PreviewPluginHeading.Text = snapshot.Appearance.Title == "XCL2"
-            ? XCL2.App.Services.Loc.T("Str_Legacy_b5b9c0466074480e", "插件扩展") : XCL2.App.Services.Loc.F("Str_Legacy_afef2c1aad3b6ad9", "{0} · 插件扩展", (snapshot.Appearance.Title));
-        // Plugin accents remain on the card border; headings use the tested text palette.
-        PreviewPluginHeading.SetResourceReference(TextBlock.ForegroundProperty, "PreviewPrimaryTextBrush");
-        var focusedCard = _homePluginButtons.FirstOrDefault(button => button.IsKeyboardFocusWithin)?.Tag as string;
-        ClearHomePluginCards();
-        foreach (var card in snapshot.Cards)
-        {
-            var content = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var source = new TextBlock { Text = card.Plugin, FontSize = 11, TextAlignment = FlowDirection == FlowDirection.RightToLeft ? TextAlignment.Right : TextAlignment.Left,
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) };
-            source.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-            content.Children.Add(source);
-            var title = new TextBlock { Text = card.Title, FontSize = 15, FontWeight = FontWeights.SemiBold,
-                TextAlignment = FlowDirection == FlowDirection.RightToLeft ? TextAlignment.Right : TextAlignment.Left, TextWrapping = TextWrapping.Wrap };
-            title.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
-            content.Children.Add(title);
-            var description = new TextBlock { Text = card.Description, FontSize = 12, TextAlignment = FlowDirection == FlowDirection.RightToLeft ? TextAlignment.Right : TextAlignment.Left,
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-            description.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-            content.Children.Add(description);
-
-            var button = new Button
-            {
-                Content = content,
-                Tag = card.Id,
-                Uid = "plugin:" + card.Id,
-                Style = Application.Current.TryFindResource("TileButton") as Style ?? _defaultTileStyle,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                Padding = snapshot.Appearance.Compact ? new Thickness(14) : new Thickness(18),
-                Margin = new Thickness(0, 0, 10, 10),
-                BorderBrush = ColorConverter.ConvertFromString(card.Accent) is Color accent
-                    ? new SolidColorBrush(accent) : new SolidColorBrush(Colors.ForestGreen),
-                IsEnabled = !restricted || card.Destination is "home" or "instances" or "ai",
-                ToolTip = card.Description
-            };
-            button.Click += (_, _) => NavigatePreviewCard(card.Destination);
-            AutomationProperties.SetName(button, card.Title);
-            TileGrid.Children.Add(button);
-            _homePluginButtons.Add(button);
-        }
-        if (focusedCard != null)
-            _homePluginButtons.FirstOrDefault(button => Equals(button.Tag, focusedCard))?.Focus();
-        TileGrid.CardsChanged();
-        ApplyPreviewHomeViewportMetrics();
-    }
+    private void RefreshPreviewCards() => RefreshHomePreviewCards();
 
     private void ClearHomePluginCards()
     {
         foreach (var button in _homePluginButtons) TileGrid.Children.Remove(button);
         _homePluginButtons.Clear();
+        _homePluginViews.Clear();
     }
 
     private string HomeCardKey(FrameworkElement card) => card == _previewLaunchSummary ? "summary"

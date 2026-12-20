@@ -1122,7 +1122,7 @@ Twoje hasło jest obsługiwane wyłącznie przez aplikację nadrzędną.</system
     <system:String x:Key="Str_Plugin_Permission_projects_read">Odczyt projektów wskazanych przez użytkownika, wyszukiwanie plików i odczyt ich fragmentami</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Modyfikacja wyłącznie szkiców projektów wtyczki w katalogach chronionych przez aplikację nadrzędną; projekty zewnętrzne są tylko do odczytu, a konfiguracja uruchamiania i pliki wykonywalne nie mogą być nadpisywane</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">Zapisywanie, aktualizowanie i przywracanie kroków zadań i punktów kontrolnych tej wtyczki</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">Zmiana kart, tytułów, kolorów i gęstości natywnych podglądów WinUI 3</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">Zmiana kart, tytułów, kolorów i gęstości natywnych podglądów WPF</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">Odczyt ustawień światów Java w skonfigurowanych katalogach</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Modyfikacja zapisów światów po osobnej zgodzie użytkownika na każdą operację i utworzeniu automatycznej kopii zapasowej</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Odczyt nazw kont i identyfikatorów UUID bez danych uwierzytelniających</system:String>

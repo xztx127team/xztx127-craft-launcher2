@@ -15,6 +15,7 @@ public class GameProcessManager
 
     public GameProcessInfo Register(GameProcessInfo info)
     {
+        if (Processes.Contains(info)) return info;
         info.Exited += (_, _) =>
         {
             // 不等待 UI 线程，避免关闭游戏时与退出事件相互阻塞。

@@ -1093,7 +1093,7 @@
     <system:String x:Key="Str_Plugin_Permission_projects_read">ユーザーが選択したプロジェクトの読み取り、ファイルの検索と部分読み取りを行う</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">ホストが保護するディレクトリ内のプラグインプロジェクトの下書きだけを変更する。外部プロジェクトは読み取り専用で、起動設定や実行ファイルは上書きできません</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">このプラグインのタスク手順とチェックポイントを保存、更新、復元する</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">ネイティブWinUI 3プレビューのカード、タイトル、色、表示密度を変更する</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">ネイティブWPFプレビューのカード、タイトル、色、表示密度を変更する</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">設定済みディレクトリ内のJava版ワールド設定を読み取る</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">操作ごとのユーザー確認と自動バックアップ後にワールドデータを変更する</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">アカウント名とUUIDを読み取る（認証情報は含まない）</system:String>

@@ -70,26 +70,27 @@ public static partial class LocalizationService
         new("ru-RU", "Русский"),
 
         new("uk-UA", "Українська"),
-        new("vi-VN", "Tiếng Việt"),
-        new("th-TH", "ไทย"),
-        new("ar-SA", "العربية"),
-        new("bg-BG", "Български"),
-        new("ca-ES", "Català"),
-        new("el-GR", "Ελληνικά"),
-        new("et-EE", "Eesti"),
-        new("he-IL", "עברית"),
-        new("hr-HR", "Hrvatski"),
-        new("lt-LT", "Lietuvių"),
-        new("lv-LV", "Latviešu"),
-        new("sk-SK", "Slovenčina"),
-        new("sl-SI", "Slovenščina"),
-        new("sr-Cyrl-RS", "Српски (ћирилица)"),
-        new("bn-BD", "বাংলা"),
-        new("fa-IR", "فارسی"),
-        new("ta-IN", "தமிழ்"),
-        new("sq-AL", "Shqip"),
-        new("sw-KE", "Kiswahili"),
-        new("af-ZA", "Afrikaans"),
+        new("vi-VN", "Tiếng Việt", Downloadable: true),
+        new("th-TH", "ไทย", Downloadable: true),
+        new("ar-SA", "العربية", Downloadable: true),
+        new("bg-BG", "Български", Downloadable: true),
+        new("ca-ES", "Català", Downloadable: true),
+        new("ca-ES-valencia", "Valencià", IsOnlineBeta: true, TranslationCode: "cat_valencia"),
+        new("el-GR", "Ελληνικά", Downloadable: true),
+        new("et-EE", "Eesti", Downloadable: true),
+        new("he-IL", "עברית", Downloadable: true),
+        new("hr-HR", "Hrvatski", Downloadable: true),
+        new("lt-LT", "Lietuvių", Downloadable: true),
+        new("lv-LV", "Latviešu", Downloadable: true),
+        new("sk-SK", "Slovenčina", Downloadable: true),
+        new("sl-SI", "Slovenščina", Downloadable: true),
+        new("sr-Cyrl-RS", "Српски (ћирилица)", Downloadable: true),
+        new("bn-BD", "বাংলা", Downloadable: true),
+        new("fa-IR", "فارسی", Downloadable: true),
+        new("ta-IN", "தமிழ்", Downloadable: true),
+        new("sq-AL", "Shqip", Downloadable: true),
+        new("sw-KE", "Kiswahili", Downloadable: true),
+        new("af-ZA", "Afrikaans", Downloadable: true),
         new("ast-ES", "Asturianu", Downloadable: true),
         new("be-BY", "Беларуская", Downloadable: true),
         new("eo", "Esperanto", Downloadable: true),
@@ -194,7 +195,7 @@ public static partial class LocalizationService
         new("tiv-NG", "Tiv", IsOnlineBeta: true, TranslationCode: "tiv"),
         new("tpi-PG", "Tok Pisin", IsOnlineBeta: true, TranslationCode: "tpi"),
         // 50 further opt-in locales. Codes: https://docs.cloud.google.com/translate/docs/languages
-        // The free endpoint is verified by the three-second selection probe.
+        // The selection probe checks the requested target before changing the active locale.
         new("ab-GE", "Аҧсшәа", IsOnlineBeta: true, TranslationCode: "ab"),
         new("ace-ID", "Bahsa Acèh", IsOnlineBeta: true, TranslationCode: "ace"),
         new("ach-UG", "Acholi", IsOnlineBeta: true, TranslationCode: "ach"),
@@ -263,6 +264,7 @@ public static partial class LocalizationService
     static LocalizationService()
     {
         // Windows created after the initial language application must inherit the same typography and direction.
+        OnlineTranslationProviderSettings.SettingsChanged += OnOnlineTranslationSettingsChanged;
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
             new RoutedEventHandler((sender, _) =>
             {
@@ -283,12 +285,31 @@ public static partial class LocalizationService
     private static IReadOnlyDictionary<string, string> _activeStrings =
         FrozenDictionary<string, string>.Empty;
 
+    private static IReadOnlyDictionary<string, string> _activeBaseStrings = FrozenDictionary<string, string>.Empty;
+    private static ResourceDictionary? _activeLanguageDictionary;
+    private static IReadOnlyDictionary<string, string>? _builtInSourceStrings;
+
+    /// <summary>Worker-safe trusted templates for validating imported/downloaded translations.</summary>
+    public static async Task<IReadOnlyDictionary<string, string>> GetBuiltInSourceStringsSnapshotAsync(
+        CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (Volatile.Read(ref _builtInSourceStrings) is { } existing) return existing;
+        var chinese = await LocalizationJsonCatalog.ReadBuiltInSnapshotAsync(DefaultLanguageCode, cancellation).ConfigureAwait(false);
+        var english = await LocalizationJsonCatalog.ReadBuiltInSnapshotAsync(FallbackLanguageCode, cancellation).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        var combined = new Dictionary<string, string>(chinese, StringComparer.Ordinal);
+        foreach (var pair in english) combined[pair.Key] = pair.Value;
+        var snapshot = combined.ToFrozenDictionary(StringComparer.Ordinal);
+        return Interlocked.CompareExchange(ref _builtInSourceStrings, snapshot, null) ?? snapshot;
+    }
+
     private static ResourceDictionary LoadLanguageDictionary(string code)
     {
         // Materialize every string before attaching the dictionary. The runtime never
         // publishes private catalogue metadata or a half-populated ResourceDictionary.
         var dictionary = new ResourceDictionary();
-        foreach (var pair in LocalizationJsonCatalog.ReadBuiltIn(code))
+        foreach (var pair in LocalizationJsonCatalog.ReadBuiltInSnapshot(code))
             dictionary[pair.Key] = pair.Value;
         return dictionary;
     }
@@ -302,16 +323,72 @@ public static partial class LocalizationService
     /// 根据配置里持久化的语言代码应用界面语言。传入非法/不支持的代码时兜底为简体中文，
     /// 不让配置文件被手改坏了之后直接崩溃或者显示成一堆资源键找不到的占位符。
     /// </summary>
+    private static long _languageApplyVersion;
+
     public static void ApplyForCurrentState(string? persistedLanguageCode)
     {
+        Interlocked.Increment(ref _languageApplyVersion);
+        CancelUnconsentedOnlineTranslation();
         var requested = persistedLanguageCode?.Trim();
         var language = Array.Find(SupportedLanguages,
             option => string.Equals(option.Code, requested, StringComparison.OrdinalIgnoreCase));
         Apply(language?.Code ?? DefaultLanguageCode);
     }
 
-    private static void Apply(string code)
+    /// <summary>Prepare language files away from the UI; only publish the current request.</summary>
+    public static async Task ApplyForCurrentStateAsync(string? persistedLanguageCode,
+        CancellationToken cancellation = default)
     {
+        var version = Interlocked.Increment(ref _languageApplyVersion);
+        CancelUnconsentedOnlineTranslation();
+        var selected = Array.Find(SupportedLanguages, option => string.Equals(option.Code,
+            persistedLanguageCode?.Trim(), StringComparison.OrdinalIgnoreCase));
+        var code = selected?.Code ?? DefaultLanguageCode;
+        IReadOnlyDictionary<string, string>? downloaded = null;
+        Exception? preparationError = null;
+        foreach (var builtIn in new[] { DefaultLanguageCode, FallbackLanguageCode,
+                     selected is { Downloadable: false, IsOnlineBeta: false } ? code : FallbackLanguageCode }.Distinct())
+        {
+            cancellation.ThrowIfCancellationRequested();
+            try { await LocalizationJsonCatalog.ReadBuiltInSnapshotAsync(builtIn, cancellation).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
+            catch (Exception error) { ErrorPresenter.LogFallback($"Prepare built-in language ({builtIn})", error); }
+        }
+        if (selected?.Downloadable == true)
+        {
+            try { downloaded = await Task.Run(() => DownloadedLanguagePacks.ReadLocal(code), cancellation).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
+            catch (Exception error) { preparationError = error; }
+        }
+        cancellation.ThrowIfCancellationRequested();
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.HasShutdownStarted) return;
+        await dispatcher.InvokeAsync(() =>
+        {
+            if (version != Volatile.Read(ref _languageApplyVersion) || cancellation.IsCancellationRequested) return;
+            Apply(code, downloaded, preparationError);
+        }, System.Windows.Threading.DispatcherPriority.Background, cancellation);
+    }
+
+    private static void Apply(string code, IReadOnlyDictionary<string, string>? preparedOptional = null,
+        Exception? preparationError = null)
+    {
+        var app = Application.Current;
+        if (app == null || app.Dispatcher.HasShutdownStarted) return;
+        if (!app.Dispatcher.CheckAccess())
+        {
+            app.Dispatcher.Invoke(() => Apply(code, preparedOptional, preparationError));
+            return;
+        }
+        // Selecting the same bundled locale may retry translation, but must not
+        // reparse all fallback resources or rebuild every visible page.
+        if (code == CurrentLanguageCode && _activeLanguageDictionary is { } existing &&
+            app.Resources.MergedDictionaries.Contains(existing) &&
+            !SupportedLanguages.Any(language => language.Code == code && language.Downloadable))
+        {
+            StartOrCancelBetaTranslation(code, existing);
+            return;
+        }
         ResourceDictionary newDict;
         var optional = Array.Find(SupportedLanguages, language => language.Code == code)?.Downloadable == true;
         var missing = false;
@@ -319,8 +396,10 @@ public static partial class LocalizationService
         {
             if (optional)
             {
+                if (preparationError != null)
+                    throw new InvalidDataException($"Unable to prepare language pack: {code}", preparationError);
                 newDict = new ResourceDictionary();
-                foreach (var (key, value) in DownloadedLanguagePacks.ReadLocal(code))
+                foreach (var (key, value) in preparedOptional ?? DownloadedLanguagePacks.ReadLocal(code))
                     newDict[key] = value;
             }
             else newDict = LoadLanguageDictionary(IsOnlineBeta(code) ? FallbackLanguageCode : code);
@@ -336,14 +415,33 @@ public static partial class LocalizationService
         catch (Exception ex)
         {
             ErrorPresenter.LogFallback($"Load built-in language ({code})", ex);
-            if (code != DefaultLanguageCode)
+            var failures = new List<Exception> { ex };
+            ResourceDictionary? fallback = null;
+            foreach (var candidate in new[] { DefaultLanguageCode, FallbackLanguageCode })
             {
-                Apply(DefaultLanguageCode);
-                return;
+                if (candidate == code) continue;
+                try
+                {
+                    fallback = LoadLanguageDictionary(candidate);
+                    code = candidate;
+                    break;
+                }
+                catch (Exception fallbackError)
+                {
+                    failures.Add(fallbackError);
+                    ErrorPresenter.LogFallback($"Load built-in language fallback ({candidate})", fallbackError);
+                }
             }
-            // The default and English dictionaries both contain all of their text
-            // directly in native XAML. Try the independent fallback before failing.
-            newDict = LoadLanguageDictionary(FallbackLanguageCode);
+            if (fallback == null)
+            {
+                // A failed language switch must not discard the last usable interface.
+                // On first startup there is no previous snapshot: report the actual
+                // resource failures together rather than leaking the fallback exception.
+                if (Volatile.Read(ref _activeStrings).Count > 0) return;
+                throw new InvalidDataException("无法加载启动器内置中英文语言资源。请完整解压或重新安装启动器。",
+                    new AggregateException(failures));
+            }
+            newDict = fallback;
         }
 
         if (!IsOnlineBeta(code)) DebugValidateKeys(newDict, code);
@@ -358,8 +456,8 @@ public static partial class LocalizationService
                 {
                     try
                     {
-                        var d = LoadLanguageDictionary(langCode);
-                        foreach (var key in d.Keys) mergedDict[key] = d[key];
+                        foreach (var pair in LocalizationJsonCatalog.ReadBuiltInSnapshot(langCode))
+                            mergedDict[pair.Key] = pair.Value;
                     }
                     catch (Exception ex) { ErrorPresenter.LogFallback($"Load language fallback ({langCode})", ex); }
                 }
@@ -411,6 +509,8 @@ public static partial class LocalizationService
             .Where(key => newDict[key] is string)
             .ToFrozenDictionary(key => key, key => (string)newDict[key], StringComparer.Ordinal);
         Volatile.Write(ref _activeStrings, snapshot);
+        Volatile.Write(ref _activeBaseStrings, snapshot);
+        _activeLanguageDictionary = newDict;
 
         newDict[LangDictMarkerKey] = code; // 标记 + 顺便记录当前是哪个语言，供上面下次查找
 
@@ -437,10 +537,9 @@ public static partial class LocalizationService
         }
 
 
-        // 跟 ThemeService.RefreshOpenWindows 是完全同一份逻辑：DynamicResource 引用字符串
-        // 的控件在样式 Seal 后同样需要"摘掉 Style 再装回去"才会重新查找资源，直接复用
-        // ThemeService 已经写好、已经在生产环境验证过的这套刷新方法，不重复造轮子。
-        ThemeService.RefreshOpenWindowsPublic();
+        // Replacing the language dictionary already invalidates DynamicResource strings,
+        // including references in sealed styles. A theme/visual-tree reset here recreates
+        // controls, touches DWM and can discard in-progress input without changing text.
 
         // One stale page must not prevent the status area and the remaining windows from refreshing.
         if (LanguageChanged is { } changed)
@@ -451,7 +550,7 @@ public static partial class LocalizationService
         // Never contact an online translator for a bundled offline locale. Switching away
         // from a beta locale cancels any pending translations before starting another.
         StartOrCancelBetaTranslation(code, newDict);
-        DownloadedLanguagePacks.SetActive(optional ? code : null, missing, () => Apply(code), Application.Current.Dispatcher);
+        DownloadedLanguagePacks.SetActive(optional ? code : null, missing, () => ApplyForCurrentStateAsync(code), Application.Current.Dispatcher);
     }
 
     private const string LangDictMarkerKey = "__XCL2_LangDictMarker__";

@@ -1110,7 +1110,7 @@ Ditt lösenord hanteras enbart av värdprogrammet.</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_read">Läs projekt som användaren valt, sök i filer och läs dem avsnittsvis</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">Ändra endast insticksprogrammets projektutkast i kataloger som skyddas av värdprogrammet; externa projekt är skrivskyddade och startkonfiguration eller körbara filer kan inte skrivas över</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">Spara, uppdatera och återställ det här insticksprogrammets uppgiftssteg och kontrollpunkter</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">Ändra inbyggda WinUI 3-förhandsvisningskort, titlar, färger och täthet</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">Ändra inbyggda WPF-förhandsvisningskort, titlar, färger och täthet</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">Läs inställningar för Java-världar i konfigurerade kataloger</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">Ändra sparade världar efter användarens godkännande för varje åtgärd och automatisk säkerhetskopiering</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">Läs kontonamn och UUID utan inloggningsuppgifter</system:String>

@@ -24,7 +24,8 @@ public partial class MainWindow : Window
     /// 避免为了“等首帧”在 OnStartup 里同步 UpdateLayout/Dispatcher.Invoke 卡住 UI 线程。</summary>
     public event EventHandler? FirstFrameRendered;
 
-    public ConfigService ConfigService { get; } = new();
+    private readonly SemaphoreSlim _accountRefreshGate = new(1, 1);
+    public ConfigService ConfigService { get; }
 
     
     public Services.Plugins.PluginManager Plugins { get; } =
@@ -41,12 +42,6 @@ public partial class MainWindow : Window
             .Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (sources.Length == 0) return;
 
-        var preview = string.Join("\n", sources.Take(6).Select(path => "• " + Path.GetFileName(path)));
-        if (sources.Length > 6) preview += $"\n…以及另外 {sources.Length - 6} 个文件";
-        if (!MessageBoxDialog.ShowDangerConfirm(
-                XCL2.App.Services.Loc.F("Str_Legacy_36ad33ca913bac57", "DLL 和 EXE 插件只能在 AppContainer 沙盒中运行。若沙盒不可用，启动器会停止启动。每项宿主权限都需要单独审核。\n\n导入后可查看插件申请的权限及匹配结果。审核并启用后插件才会启动，旧插件也需要审核。\n\n{0}", (preview)),
-                XCL2.App.Services.Loc.T("Str_Legacy_ff134c232a2ea0ba", "导入第三方插件"), XCL2.App.Services.Loc.T("Str_Legacy_d1a0fa0d9708fa2b", "取消"), XCL2.App.Services.Loc.T("Str_Legacy_09fd868c4754ec48", "我已了解风险，继续"))) return;
-
         var importedPaths = new List<string>();
         foreach (var file in sources)
         {
@@ -61,7 +56,7 @@ public partial class MainWindow : Window
                 if (installed != null)
                 {
                     importedPaths.Add(installed);
-                    Plugins.SetEnabled(installed, false);
+                    if (Plugins.GetAuthorizationSnapshot(installed).NeedsReview) Plugins.SetEnabled(installed, false);
                 }
             }
             catch (Exception ex)
@@ -88,6 +83,13 @@ public partial class MainWindow : Window
             try
             {
                 var snapshot = Plugins.GetAuthorizationSnapshot(installed);
+                if (!snapshot.NeedsReview)
+                {
+                    reviewed[installed] = snapshot.Metadata;
+                    if (Plugins.Plugins.Any(item => item.Enabled && string.Equals(item.FilePath, installed, StringComparison.OrdinalIgnoreCase)))
+                        approvedToStart.Add(installed);
+                    continue;
+                }
                 var dialog = new PluginPermissionsDialog(snapshot.Metadata, snapshot.Review.Retained,
                     snapshot.ExecutionMode, snapshot.Review, snapshot.Warnings, offerEnableAfterSave: true);
                 if (OverlayDialogService.ShowModal(dialog) != true) continue;
@@ -196,6 +198,7 @@ public partial class MainWindow : Window
     /// 后台跑，但该窗口对象本身已经关闭，不能再对它调用 Show()/Activate()）。
     /// 供 <see cref="TryActivateFromAnotherInstance"/> 判断此刻是否还有窗口可以拉起。</summary>
     private bool _isWindowClosed;
+    internal bool StartupCancelled => _isWindowClosed || _windowCloseCommitted || Dispatcher.HasShutdownStarted;
 
     /// <summary>
     /// 系统内存监视：全程后台运行（不局限于"有游戏在跑"才监控），因为下载/安装模组、
@@ -208,6 +211,7 @@ public partial class MainWindow : Window
     private MemoryWarningWindow? _activeMemoryWarningWindow;
     private bool _memoryWarningPending;
     private bool _lastSavedTouchModeEnabled;
+    private bool _savedLauncherTopmost;
     private bool _closingGames;
 
     /// <summary>
@@ -252,11 +256,24 @@ public partial class MainWindow : Window
         _trayIcon?.Hide();
     }
 
-    public MainWindow()
+    public MainWindow() : this(null) { }
+
+    internal MainWindow(ConfigService? loadedConfig)
     {
         // Layered-window mode is fixed when the HWND is created; load saved
         // appearance before XAML/interop services can initialize that handle.
-        ConfigService.Load();
+        // Observe cancellation even during initialization (interop may enter a nested message loop).
+        Closed += (_, _) => _isWindowClosed = true;
+        ConfigService = loadedConfig ?? new ConfigService();
+        if (loadedConfig == null)
+        {
+            ConfigService.Load();
+            App.ApplyStartupAppearance(ConfigService);
+        }
+        // Apply the one-shot session flag before the home page and sidebar first read the account.
+        ConfigService.Config.GuestModeEnabled = App.StartupArgs.EnterGuestMode;
+        if (App.StartupArgs.EnterGuestMode)
+            ConfigService.GuestAccount = _guestModeService.CreateGuestAccount();
         InitializeComponent();
         InitializeLauncherHelp();
         InitializeTitleBarAppearance();
@@ -273,6 +290,7 @@ public partial class MainWindow : Window
         {
             ContentRendered -= firstFrameOnce;
             FirstFrameRendered?.Invoke(this, EventArgs.Empty);
+            InitializeHolidayCard();
             ArmHelpIdleTimer();
             if (ConfigService.Config.BackupInstanceOnStartup)
             {
@@ -336,7 +354,6 @@ public partial class MainWindow : Window
 
         AppIconService.ApplyToTitleBarImage(this, TitleBarIconImage);
         UpdateMaximizeRestoreIcon();
-        Topmost = ConfigService.Config.AlwaysOnTop;
 
         UiZoomService.Initialize(UiZoomTransform, ConfigService);
         PreviewMouseWheel += (_, e) =>
@@ -410,7 +427,7 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 return;
             }
-            if (App.StartupArgs.DebugMode || e.IsRepeat) return;
+            if (App.StartupArgs.DebugMode || e.IsRepeat || Keyboard.Modifiers != ModifierKeys.None) return;
             Topmost = !Topmost;
             e.Handled = true;
             ToastService.ShowInfo(Topmost ? XCL2.App.Services.Loc.T("Str_Legacy_4b8a915bb52f2aba", "当前会话已置顶") : XCL2.App.Services.Loc.T("Str_Legacy_3f39eae93fbdbf89", "当前会话已取消置顶"));
@@ -507,16 +524,17 @@ public partial class MainWindow : Window
         var pluginHost = new Services.Plugins.PluginHostBridge(this);
         Plugins.BindHost(pluginHost);
         EventHandler? pluginReady = null;
-        pluginReady = async (_, _) => { ContentRendered -= pluginReady; await pluginHost.MarkReadyAsync(); };
-        ContentRendered += pluginReady;
-
-        // 配置读完之后再按用户的启动策略扫描/启动插件；插件失败只记日志，不能影响启动器本身。
-        try
+        Plugins.StartPolicy = ConfigService.Config.PluginLaunchMode;
+        pluginReady = async (_, _) =>
         {
-            Plugins.StartPolicy = ConfigService.Config.PluginLaunchMode;
-            Plugins.ScanAndLoad();
-        }
-        catch (Exception ex) { LauncherLogService.AppendLine($"[插件] 启动时扫描失败：{ex.Message}"); }
+            ContentRendered -= pluginReady;
+            if (StartupCancelled) return;
+            // The first frame and the host dispatcher are available before any plugin can ask for UI.
+            try { Plugins.ScanAndLoad(); }
+            catch (Exception ex) { LauncherLogService.AppendLine($"[插件] 启动时扫描失败：{ex.Message}"); }
+            await pluginHost.MarkReadyAsync();
+        };
+        ContentRendered += pluginReady;
         Closed += (_, _) => { try { Plugins.ShutdownAll(); } catch { /* 退出时尽力而为 */ } finally { pluginHost.Dispose(); } };
 
         // 配置真正读进来之后，才第一次按它同步所有"由配置决定显隐"的界面元素：
@@ -529,35 +547,23 @@ public partial class MainWindow : Window
         ServerProcessManager.InstanceProvider = () => ServerInstanceService.Instances;
         _scheduledInstanceBackupService = new ScheduledInstanceBackupService(ConfigService);
         Closed += (_, _) => _scheduledInstanceBackupService?.Dispose();
-        Topmost = ConfigService.Config.AlwaysOnTop;
+        _savedLauncherTopmost = ConfigService.Config.AlwaysOnTop;
+        Topmost = _savedLauncherTopmost;
 
-        // 用 MainWindow 自己刚 Load 完的配置，在窗口首帧出现之前一次性同步最终外观状态。
-        // CustomAccentColor 即使当前 UiSkin 不是 Custom 也会被保留；旧代码只要看到它非空就
-        // 无条件 ApplyCustomAccent，随后 ContentRendered 又切回真实 UiSkin，于是启动/切页时
-        // 按钮会肉眼可见地闪成深蓝再恢复。这里只走完整主题入口，绝不单独套自定义强调色。
+        // 全局资源已在加载 XAML 前设置，此处只处理窗口自身的字体和视觉效果。
         var loadedCfg = ConfigService.Config;
         _lastSavedTouchModeEnabled = loadedCfg.TouchModeEnabled;
         ConfigService.Saved += OnConfigSaved;
         Closed += (_, _) => ConfigService.Saved -= OnConfigSaved;
 
-        var rotationChanged = AppearanceRotationService.ResolveSkin(loadedCfg, out _);
-        rotationChanged |= AppearanceRotationService.ResolveBackground(loadedCfg, out _);
-        if (rotationChanged) ConfigService.Save();
-
-        ThemeService.ApplyForCurrentState(
-            loadedCfg.GuestModeEnabled, loadedCfg.UiSkin, loadedCfg.IsDarkMode, loadedCfg.CustomAccentColor);
-        ThemeService.ApplyWindowTransparency(loadedCfg.EnableWindowTransparency, loadedCfg.WindowOpacityPercent);
-        ThemeService.ApplyGlobalWindowTransparency(loadedCfg.EnableGlobalWindowTransparency, loadedCfg.GlobalWindowOpacityPercent);
-        // 字体分层设置：以前只有打开过一次「设置」页才会应用界面字体/分区字体覆盖，
-        // 直接启动到首页看不出效果。这里在窗口首帧出现前补一次，跟主题一样从启动就生效。
-        ThemeService.ApplyFontFamily(loadedCfg.AppFontFamily, loadedCfg.EnableWinUi3Design);
         FontService.ApplyScopedFonts(this, loadedCfg);
         InitializePreviewVisualMode();
-        var loadedMaterial = Enum.TryParse<Win11EffectsService.BackdropMaterial>(loadedCfg.Win11BackdropMaterial, out var lm)
-            ? lm : Win11EffectsService.BackdropMaterial.Mica;
-        Win11EffectsService.SetEnabled(loadedCfg.EnableWin11VisualEffects, loadedMaterial);
+        Win11EffectsService.Apply(this, loadedCfg.EnableWin11VisualEffects);
+        ThemeService.ApplyGlobalOpacityToWindow(this);
         FrameRateMonitorService.SetEnabled(loadedCfg.EnableHighPerformanceMode);
         _uiPerformancePolicy = new UiPerformancePolicy(this, CustomBackgroundImageLayer);
+        AttachPagePrefetch(NavAboutHelpButton, UiPerformancePolicy.AboutHelpPageKey, () => new AboutHelpPage(this));
+        AttachPagePrefetch(NavMoreButton, UiPerformancePolicy.MorePageKey, () => new MorePage(this));
         AnimationSettingsService.Changed += OnPerformancePreferencesChanged;
         IsVisibleChanged += (_, _) => ApplyBackgroundPlaybackPolicy();
         StateChanged += (_, _) => ApplyBackgroundPlaybackPolicy();
@@ -567,30 +573,13 @@ public partial class MainWindow : Window
             CancelPageNavigation();
             HidePageLoading();
             _uiPerformancePolicy?.Dispose();
-            StopAnimatedBackground();
+            CancelWallpaperRequest();
+            _animatedBackgroundTimer?.Stop();
+            _backgroundImage = null;
+            CloseWallpaperVideo();
         };
 
-        // 路径已经由上面的 ResolveBackground 选好（固定的那一张，或者今天轮到的那一张），
-        // 这里只负责真正套上去。解码失败时不再简单地把路径清空——那样用户会丢掉这条候选，
-        // 而是把这一张从候选池里剔掉再重新解析一次，让轮换自动退到下一张可用的图片上。
-        if (!SetCustomBackgroundImage(ConfigService.Config.CustomBackgroundImagePath))
-        {
-            var broken = ConfigService.Config.CustomBackgroundImagePath;
-            if (!string.IsNullOrWhiteSpace(broken))
-            {
-                ConfigService.Config.CustomBackgroundImageCandidates.RemoveAll(
-                    p => string.Equals(p, broken, StringComparison.OrdinalIgnoreCase));
-                ConfigService.Config.CustomBackgroundImagePath = null;
-                AppearanceRotationService.ResolveBackground(ConfigService.Config, out var fallback);
-                ConfigService.Save();
-                if (fallback == null || !SetCustomBackgroundImage(fallback))
-                    SetCustomBackgroundImage(null);
-            }
-            else
-            {
-                SetCustomBackgroundImage(null);
-            }
-        }
+        _ = LoadStartupWallpaperAsync();
 
         ThemeService.CustomBackgroundRefreshRequested += RefreshCustomBackgroundVisualEffect;
         Closed += (_, _) => ThemeService.CustomBackgroundRefreshRequested -= RefreshCustomBackgroundVisualEffect;
@@ -710,7 +699,7 @@ public partial class MainWindow : Window
             ReevaluateAutoThemeCycle();
             // 背景/配色的"每天轮换"复用同一个定时器，不再单开一个：两者都是"按时间自动改变
             // 外观"，检查成本同样是常数级的快速返回，多一个 DispatcherTimer 只会多一份调度开销。
-            ReevaluateAppearanceRotation();
+            ReevaluateAppearanceRotation(normalize: false);
         };
         _autoThemeCycleTimer.Start();
         ReevaluateAutoThemeCycle();
@@ -737,8 +726,6 @@ public partial class MainWindow : Window
 
         Closed += (_, _) => _memoryWatchdog.Dispose();
 
-        Closed += (_, _) => _isWindowClosed = true;
-
         Closed += (_, _) => LauncherLogService.EndSessionAndFlush();
 
         // 应用关闭时，如果访客模式是开启状态，清理本次会话产生的日志/临时下载文件，
@@ -760,6 +747,7 @@ public partial class MainWindow : Window
             showFirstRunOnce = async (_, _) =>
             {
                 ContentRendered -= showFirstRunOnce;
+                bool firstSetup = !ConfigService.Config.FirstRunWizardCompleted;
 
                 // 第一次开启先选语言（协议之前）：「简体中文（Microsoft）」这类实验性翻译
                 // 需要用户明确看过再继续，其它语言同理。只在真正的首次启动（还没完成新手引导）
@@ -791,7 +779,7 @@ public partial class MainWindow : Window
 
                 if (!ConfigService.Config.FirstRunWizardCompleted)
                 {
-                    var wizard = new FirstRunWizardWindow(this);
+                    var wizard = new FirstRunWizardWindow(this, includeNews: true);
                     OverlayDialogService.ShowModal(wizard, dismissOnBackgroundClick: false);
                 }
                 ApplyRestrictedModeGating();
@@ -799,7 +787,7 @@ public partial class MainWindow : Window
                 if (_isWindowClosed) return;
                 await EnsureStartupUpdateGateAsync();
                 if (_isWindowClosed || UpdateCheckService.IsRequiredUpdatePending) return;
-                ShowPendingAnnouncementsIfNeeded();
+                if (!firstSetup) ShowPendingAnnouncementsIfNeeded();
                 await RunStartupEnvironmentChecksAsync();
                 _ = ScanMinecraftFoldersInBackgroundAsync();
                 ApplyLauncherOpenMemoryOptimizationIfNeeded();
@@ -885,6 +873,7 @@ public partial class MainWindow : Window
     public void ApplyRestrictedModeGating()
     {
         var restricted = ConfigService.Config.RestrictedMode;
+        ApplyFeatureSearchVisibility();
 
         ReReadAgreementsButton.Visibility = restricted ? Visibility.Visible : Visibility.Collapsed;
 
@@ -925,36 +914,6 @@ public partial class MainWindow : Window
         ApplyRestrictedModeGating();
     }
 
-    /// <summary>
-    /// 把用户自定义背景图放到主窗口内容树的最底层。不要再给 Window.Background 塞 ImageBrush：
-    /// Win11 的 Mica/Acrylic 是 DWM 在窗口背后合成的系统材质，Window.Background 自己又是一层
-    /// WPF 背景，两者叠加时经常出现“开了毛玻璃以后图片反而不见”的效果。独立 Image 层则始终
-    /// 位于标题栏/侧栏/页面卡片下面，配合 ThemeService 的半透明面板就能稳定看到图片。
-    /// BitmapCacheOption.OnLoad 保证文件在读取完成后立即释放，继续避免导入同名图片时的文件锁。
-    /// </summary>
-    private DispatcherTimer? _animatedBackgroundTimer;
-    private System.Collections.Generic.IReadOnlyList<System.Windows.Media.Imaging.BitmapFrame>? _backgroundGifFrames;
-    private int _backgroundGifFrameIndex;
-    private string? _backgroundMediaPath;
-    private bool _backgroundPlaybackSuspended;
-    private bool _backgroundGifFramesReleased;
-    private bool _backgroundVideoReleased;
-
-    private void StopAnimatedBackground()
-    {
-        _animatedBackgroundTimer?.Stop();
-        _animatedBackgroundTimer = null;
-        _backgroundGifFrames = null;
-        _backgroundMediaPath = null;
-        _backgroundPlaybackSuspended = false;
-        _backgroundGifFramesReleased = false;
-        _backgroundVideoReleased = false;
-        CustomBackgroundVideoLayer.Stop();
-        CustomBackgroundVideoLayer.Close();
-        CustomBackgroundVideoLayer.Source = null;
-        CustomBackgroundVideoLayer.Visibility = Visibility.Collapsed;
-    }
-
     private void OnPerformancePreferencesChanged()
     {
         if (_isWindowClosed) return;
@@ -965,251 +924,6 @@ public partial class MainWindow : Window
         }
         if (Dispatcher.CheckAccess()) ApplyPreferences();
         else if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(ApplyPreferences));
-    }
-
-    private void ApplyBackgroundPlaybackPolicy()
-    {
-        if (_isWindowClosed || string.IsNullOrWhiteSpace(_backgroundMediaPath)) return;
-        var extension = Path.GetExtension(_backgroundMediaPath).ToLowerInvariant();
-        var isGif = extension == ".gif";
-        var isVideo = extension is ".mp4" or ".wmv" or ".webm" or ".avi";
-        if (!isGif && !isVideo) return;
-
-        var noAnimationMode = AnimationSettingsService.NoAnimationModeEnabled;
-        if (!noAnimationMode && IsVisible && WindowState != WindowState.Minimized)
-        {
-            if (!_backgroundPlaybackSuspended) return;
-            var path = _backgroundMediaPath;
-            _backgroundPlaybackSuspended = false;
-            if (_backgroundGifFramesReleased || _backgroundVideoReleased)
-            {
-                // 内存模式释放了解码表面；退出后从原路径重载，不改用户保存的壁纸设置。
-                if (!SetCustomBackgroundImage(path))
-                    LauncherLogService.AppendLine("[背景] 退出无动画模式后重载背景失败：" + path);
-            }
-            else if (isGif) _animatedBackgroundTimer?.Start();
-            else if (CustomBackgroundVideoLayer.Source != null)
-            {
-                ApplyCustomBackgroundVideoSound();
-                CustomBackgroundVideoLayer.Play();
-            }
-            return;
-        }
-
-        _backgroundPlaybackSuspended = true;
-        var memoryFirst = noAnimationMode &&
-                          AnimationSettingsService.OptimizationPreference == NoAnimationOptimization.Memory;
-        if (isGif)
-        {
-            _animatedBackgroundTimer?.Stop();
-            if (memoryFirst && !_backgroundGifFramesReleased &&
-                CustomBackgroundImageLayer.Source is System.Windows.Media.Imaging.BitmapSource frame)
-            {
-                // 复制为独立像素表面，当前帧不再通过 GifBitmapFrame 保留整个解码器和多帧列表。
-                try
-                {
-                    var still = new System.Windows.Media.Imaging.WriteableBitmap(frame);
-                    still.Freeze();
-                    CustomBackgroundImageLayer.Source = still;
-                    _backgroundGifFrames = null;
-                    _animatedBackgroundTimer = null;
-                    _backgroundGifFramesReleased = true;
-                }
-                catch (Exception ex)
-                {
-                    LauncherLogService.AppendLine("[背景] GIF 静态帧复制失败，已停止播放：" + ex.Message);
-                }
-            }
-        }
-        else
-        {
-            ApplyCustomBackgroundVideoSound();
-            if (_backgroundVideoReleased)
-            {
-                if (memoryFirst) return;
-                // 无动画模式内从“内存优先”切到 CPU / 全能时，重新打开暂停表面。
-                // 不走 SetCustomBackgroundImage -> ApplyBackgroundPlaybackPolicy 的重入路径，
-                // 也不调用 Play；模式退出后仍由上面的分支恢复正常播放。
-                if (!File.Exists(_backgroundMediaPath))
-                {
-                    LauncherLogService.AppendLine("[背景] 恢复暂停视频失败，文件不存在：" + _backgroundMediaPath);
-                    return;
-                }
-                try
-                {
-                    CustomBackgroundVideoLayer.Source = new Uri(_backgroundMediaPath, UriKind.Absolute);
-                    _backgroundVideoReleased = false;
-                    CustomBackgroundVideoLayer.Visibility = Visibility.Visible;
-                    CustomBackgroundTintLayer.Visibility = Visibility.Visible;
-                    ApplyCustomBackgroundVideoFitMode();
-                    CustomBackgroundVideoLayer.Pause();
-                    RefreshCustomBackgroundVisualEffect();
-                }
-                catch (Exception ex)
-                {
-                    CustomBackgroundVideoLayer.Close();
-                    CustomBackgroundVideoLayer.Source = null;
-                    CustomBackgroundVideoLayer.Visibility = Visibility.Collapsed;
-                    CustomBackgroundTintLayer.Visibility = Visibility.Collapsed;
-                    _backgroundVideoReleased = true;
-                    ThemeService.SetCustomBackgroundActive(false);
-                    LauncherLogService.AppendLine("[背景] 恢复暂停视频失败：" + ex.Message);
-                }
-                return;
-            }
-            CustomBackgroundVideoLayer.Pause();
-            if (memoryFirst)
-            {
-                CustomBackgroundVideoLayer.Close();
-                CustomBackgroundVideoLayer.Source = null;
-                CustomBackgroundVideoLayer.Visibility = Visibility.Collapsed;
-                CustomBackgroundTintLayer.Visibility = Visibility.Collapsed;
-                _backgroundVideoReleased = true;
-                ThemeService.SetCustomBackgroundActive(false);
-            }
-        }
-    }
-
-    private void CustomBackgroundVideoLayer_MediaEnded(object sender, RoutedEventArgs e)
-    {
-        if (_isWindowClosed || AnimationSettingsService.NoAnimationModeEnabled || !IsVisible || WindowState == WindowState.Minimized)
-        {
-            ApplyBackgroundPlaybackPolicy();
-            return;
-        }
-        CustomBackgroundVideoLayer.Position = TimeSpan.Zero;
-        CustomBackgroundVideoLayer.Play();
-    }
-    private void CustomBackgroundVideoLayer_MediaFailed(object sender, ExceptionRoutedEventArgs e)
-    {
-        LauncherLogService.AppendLine("[视频背景] 播放失败：" + e.ErrorException?.Message);
-        SetCustomBackgroundImage(null);
-    }
-
-    public bool SetCustomBackgroundImage(string? path)
-    {
-        if (CustomBackgroundImageLayer == null || CustomBackgroundTintLayer == null) return false;
-
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            StopAnimatedBackground();
-            CustomBackgroundImageLayer.Source = null;
-            CustomBackgroundImageLayer.Visibility = Visibility.Collapsed;
-            CustomBackgroundImageLayer.Opacity = 0;
-            CustomBackgroundTintLayer.Visibility = Visibility.Collapsed;
-            _uiPerformancePolicy?.SetBackgroundIsStatic(false);
-            ThemeService.SetCustomBackgroundActive(false);
-            return true;
-        }
-
-        try
-        {
-            if (!File.Exists(path)) return false;
-            string ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ext is ".mp4" or ".wmv" or ".webm" or ".avi")
-            {
-                StopAnimatedBackground();
-                _backgroundMediaPath = Path.GetFullPath(path);
-                _uiPerformancePolicy?.SetBackgroundIsStatic(false);
-                CustomBackgroundImageLayer.Source = null;
-                CustomBackgroundImageLayer.Visibility = Visibility.Collapsed;
-                CustomBackgroundVideoLayer.Source = new Uri(Path.GetFullPath(path));
-                CustomBackgroundVideoLayer.Visibility = Visibility.Visible;
-                CustomBackgroundTintLayer.Visibility = Visibility.Visible;
-                ApplyCustomBackgroundVideoSound();
-                ApplyCustomBackgroundVideoFitMode();
-                RefreshCustomBackgroundVisualEffect();
-                _backgroundPlaybackSuspended = true;
-                ApplyBackgroundPlaybackPolicy();
-                return true;
-            }
-            if (ext == ".gif")
-            {
-                // 限制 GIF 体积与帧数，避免导入动画时无限预解码耗尽内存。
-                if (new FileInfo(path).Length > 30 * 1024 * 1024)
-                    throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_413b92fb4d4d393b", "GIF 动图超过 30 MB，出于内存保护未启用。"));
-                using var stream = File.OpenRead(path);
-                var memoryStatic = AnimationSettingsService.NoAnimationModeEnabled &&
-                                   AnimationSettingsService.OptimizationPreference == NoAnimationOptimization.Memory;
-                var decoder = new System.Windows.Media.Imaging.GifBitmapDecoder(stream,
-                    System.Windows.Media.Imaging.BitmapCreateOptions.None,
-                    memoryStatic ? System.Windows.Media.Imaging.BitmapCacheOption.OnDemand
-                                 : System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
-                if (decoder.Frames.Count == 0 || decoder.Frames.Count > 200)
-                    throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_53b64e25ce1a0bd0", "GIF 动图帧数无效或超过 200 帧，请压缩后重试。"));
-                if (memoryStatic)
-                {
-                    // 按需解码首帧并复制，避免内存优先模式启动时还预解码整套 GIF。
-                    var still = new System.Windows.Media.Imaging.WriteableBitmap(decoder.Frames[0]);
-                    still.Freeze();
-                    StopAnimatedBackground();
-                    _backgroundMediaPath = Path.GetFullPath(path);
-                    _backgroundGifFramesReleased = true;
-                    _backgroundPlaybackSuspended = true;
-                    _uiPerformancePolicy?.SetBackgroundIsStatic(false);
-                    CustomBackgroundImageLayer.Source = still;
-                    CustomBackgroundImageLayer.Visibility = Visibility.Visible;
-                    CustomBackgroundTintLayer.Visibility = Visibility.Visible;
-                    RefreshCustomBackgroundVisualEffect();
-                    return true;
-                }
-                var frames = decoder.Frames.ToArray();
-                StopAnimatedBackground();
-                _backgroundMediaPath = Path.GetFullPath(path);
-                _uiPerformancePolicy?.SetBackgroundIsStatic(false);
-                _backgroundGifFrames = frames;
-                _backgroundGifFrameIndex = 0;
-                CustomBackgroundImageLayer.Source = frames[0];
-                CustomBackgroundImageLayer.Visibility = Visibility.Visible;
-                CustomBackgroundTintLayer.Visibility = Visibility.Visible;
-                _animatedBackgroundTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-                _animatedBackgroundTimer.Tick += (_, _) =>
-                {
-                    if (_isWindowClosed || AnimationSettingsService.NoAnimationModeEnabled || !IsVisible || WindowState == WindowState.Minimized)
-                    {
-                        ApplyBackgroundPlaybackPolicy();
-                        return;
-                    }
-                    if (_backgroundGifFrames == null || _backgroundGifFrames.Count == 0) return;
-                    _backgroundGifFrameIndex = (_backgroundGifFrameIndex + 1) % _backgroundGifFrames.Count;
-                    CustomBackgroundImageLayer.Source = _backgroundGifFrames[_backgroundGifFrameIndex];
-                };
-                _backgroundPlaybackSuspended = true;
-                ApplyBackgroundPlaybackPolicy();
-                RefreshCustomBackgroundVisualEffect();
-                return true;
-            }
-            // 这里故意回到旧版已经验证过的 UriSource 解码路径，但保留 OnLoad：
-            // 上一版为了绕过 WPF 图片缓存，组合使用了 IgnoreImageCache + StreamSource。
-            // BitmapImage 在这种组合下 UriSource 为 null，FinalizeCreation() 仍会尝试按 URI
-            // 从 ImagingCache 移除条目，最终把 null 当 Hashtable key，抛出
-            // ArgumentNullException("key")。日志里所谓“图片无法解码”其实就是该初始化
-            // 参数组合触发的 WPF 内部异常，并不是 PNG/JPG/BMP 文件本身坏了。
-            //
-            // UriSource 是旧实现一直使用、已经验证能正常解码的路径；CacheOption=OnLoad
-            // 则保证 EndInit 返回时像素已经完整读入，WPF 不会继续占用源文件。导入逻辑本身
-            // 又使用唯一文件名，所以无需 IgnoreImageCache，也不存在同路径缓存旧图的问题。
-            var image = new System.Windows.Media.Imaging.BitmapImage();
-            image.BeginInit();
-            image.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-            image.UriSource = new Uri(Path.GetFullPath(path), UriKind.Absolute);
-            image.EndInit();
-            image.Freeze();
-
-            StopAnimatedBackground();
-            _backgroundMediaPath = Path.GetFullPath(path);
-            _uiPerformancePolicy?.SetBackgroundIsStatic(true);
-            CustomBackgroundImageLayer.Source = image;
-            CustomBackgroundImageLayer.Visibility = Visibility.Visible;
-            CustomBackgroundTintLayer.Visibility = Visibility.Visible;
-            RefreshCustomBackgroundVisualEffect();
-            return true;
-        }
-        catch (Exception ex)
-        {
-            ErrorPresenter.LogTechnicalDetail($"应用自定义背景图片失败：{ex}");
-            return false;
-        }
     }
 
     private void ApplyBrightnessOverlay(Brush brush, double opacity)
@@ -1264,8 +978,11 @@ public partial class MainWindow : Window
         {
             var radius = lowPerformance || percent == 0 ? 0 : percent <= 25 ? percent * .08 : Lerp(2, 34, t);
             if (radius == 0) CustomBackgroundImageLayer.Effect = null;
-            else if (CustomBackgroundImageLayer.Effect is System.Windows.Media.Effects.BlurEffect blur) blur.Radius = radius;
-            else CustomBackgroundImageLayer.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = radius };
+            else if (CustomBackgroundImageLayer.Effect is System.Windows.Media.Effects.BlurEffect { IsFrozen: false } blur)
+            {
+                if (blur.Radius != radius) blur.Radius = radius;
+            }
+            else CustomBackgroundImageLayer.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = radius, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance };
         }
         if (CustomBackgroundImageLayer != null)
             CustomBackgroundImageLayer.Opacity = Lerp(0.98, 0.76, t);
@@ -1353,6 +1070,13 @@ public partial class MainWindow : Window
         }
         ApplyNetworkDebugPreference();
         RefreshTitleBarAppearance();
+        // F3 is a session override. Only an actual change to the startup
+        // preference should replace it while the launcher is running.
+        if (_savedLauncherTopmost != ConfigService.Config.AlwaysOnTop)
+        {
+            _savedLauncherTopmost = ConfigService.Config.AlwaysOnTop;
+            Topmost = _savedLauncherTopmost;
+        }
         ForcedTopmostService.Refresh();
         var enabled = ConfigService.Config.TouchModeEnabled;
         if (_lastSavedTouchModeEnabled && !enabled) TouchOverlayService.CloseAll();
@@ -1570,6 +1294,7 @@ public partial class MainWindow : Window
 
     private void CancelPageNavigation()
     {
+        _pendingNavigationKey = null;
         _pageNavigationGeneration++;
         _pageNavigationCancellation?.Cancel();
         _pageNavigationCancellation?.Dispose();
@@ -1597,10 +1322,10 @@ public partial class MainWindow : Window
     }
 
     // Both visual modes use the complete, interactive launcher pages.
-    private void ShowHome() => NavigateLazy(() => new HomePage(this));
+    private void ShowHome() => NavigateSidebarPage(() => new HomePage(this), UiPerformancePolicy.HomePageKey);
 
     // Compatibility entrypoints: switch visuals without restarting running work.
-    public bool RequestPreviewModeRestart() => OpenWinUiPreview();
+    public bool RequestPreviewModeRestart() => OpenPreviewVisualMode();
     public bool RequestExitPreviewModeRestart() => SetPreviewVisualMode(false);
 
     /// <summary>
@@ -1673,12 +1398,14 @@ public partial class MainWindow : Window
     /// 一天最多命中一次。之所以要有定时器而不是只在启动时解析一次，是因为用户完全可能
     /// 把启动器挂着过夜——跨过零点之后界面应该自己换成新一天的那一套，而不是非得重启一次。
     /// </summary>
-    public void ReevaluateAppearanceRotation()
+    public void ReevaluateAppearanceRotation() => ReevaluateAppearanceRotation(normalize: true);
+
+    private void ReevaluateAppearanceRotation(bool normalize)
     {
         var cfg = ConfigService.Config;
 
-        var skinChanged = AppearanceRotationService.ResolveSkin(cfg, out var skin);
-        var bgChanged = AppearanceRotationService.ResolveBackground(cfg, out var bgPath);
+        var skinChanged = AppearanceRotationService.ResolveSkin(cfg, out var skin, normalize);
+        var bgChanged = AppearanceRotationService.ResolveBackground(cfg, out var bgPath, normalize);
         if (!skinChanged && !bgChanged) return;
 
         ConfigService.Save();
@@ -1689,10 +1416,7 @@ public partial class MainWindow : Window
             if (MainContent?.Content is HomePage homePage) homePage.RefreshThemeToggles();
         }
 
-        if (bgChanged)
-        {
-            if (!SetCustomBackgroundImage(bgPath)) SetCustomBackgroundImage(null);
-        }
+        if (bgChanged) _ = ApplyConfiguredWallpaperAsync(bgPath);
     }
 
     /// <summary>Microsoft.Win32.SystemEvents.UserPreferenceChanged 的回调：事件本身不区分
@@ -1726,22 +1450,40 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 主导航统一流程：短退场（空宿主用加载提示）→ 创建轻量 UI → 挂载并解锁 → 首布局与入场。
+    /// 主导航统一流程：保留旧页（空宿主用加载提示）→ 创建轻量 UI → 替换并解锁 → 首布局与入场。
     /// 页面数据 IO 由各页面的异步加载处理；Dispatcher 优先级从不被当作工作线程。
     /// </summary>
-    private void NavigateLazy(Func<UIElement> factory, Action<UIElement>? onLoaded = null, string? safeCacheKey = null)
+    private string? _pendingNavigationKey;
+
+    private void NavigateSidebarPage<TPage>(Func<TPage> factory, string? safeCacheKey = null) where TPage : UIElement
+    {
+        var key = typeof(TPage).FullName!;
+        if (_pendingNavigationKey == key) return;
+        if (MainContent.Content is TPage)
+        {
+            // Repeated navigation must preserve edits, filters and current loading work.
+            CancelPageNavigation();
+            HidePageLoading();
+            return;
+        }
+        NavigateLazy(() => factory(), safeCacheKey: safeCacheKey, navigationKey: key);
+    }
+
+    private void NavigateLazy(Func<UIElement> factory, Action<UIElement>? onLoaded = null, string? safeCacheKey = null,
+        string? navigationKey = null)
     {
         if (_isWindowClosed || !TryLeaveMainContent(null)) return;
         CancelPageNavigation();
+        FrameRateMonitorService.SampleInteraction();
         Views.ProgressDialog.CloseAll();
         _activePluginPage = null;
         var cancellation = new CancellationTokenSource();
         _pageNavigationCancellation = cancellation;
+        _pendingNavigationKey = navigationKey;
         var generation = _pageNavigationGeneration;
         UIElement? cachedPage = null;
         _uiPerformancePolicy?.TryGetPage(safeCacheKey, out cachedPage);
-        // Keep the outgoing page for a short exit instead of flashing a full-page
-        // spinner on every navigation. The loading layer is only needed on a cold host.
+        // Keep the outgoing page visible until its replacement is ready.
         HidePageLoading();
         MainContent.IsHitTestVisible = false;
         if (MainContent.Content == null && cachedPage == null)
@@ -1759,20 +1501,23 @@ public partial class MainWindow : Window
             && generation == _pageNavigationGeneration;
         try
         {
-            if (MainContent.Content != null)
-                await UiAnimationHelper.PageExitAsync(MainContent, cancellation.Token);
-            else if (cachedPage == null)
+            if (MainContent.Content == null && cachedPage == null)
                 await UiRenderScheduler.AfterRenderAsync(PageLoadingOverlay, cancellation.Token);
+            else if (cachedPage == null || _previewVisualMode)
+                await System.Windows.Threading.Dispatcher.Yield(_previewVisualMode ? DispatcherPriority.Input : DispatcherPriority.Background);
             if (!IsCurrent()) return;
             // WPF 控件只能在 UI 线程构造。耗时磁盘/网络扫描已从页面构造移到异步数据流程。
             var page = cachedPage ?? factory();
             if (!IsCurrent()) return;
-            UiAnimationHelper.PrepareEntrance(MainContent);
+            // Attach a newly constructed page before yielding again. Its Loaded/Unloaded
+            // lifetime must not be skipped by a second click during an exit animation.
+            // The old page remains visible throughout construction; the new page enters normally.
+            PrepareContentEntrance(page);
             MainContent.Content = page;
             // Interaction belongs to navigation, not to the animation's Completed event
             // (nor to Loaded handlers which may already be fetching network catalogs).
             HidePageLoading();
-            if (!AnimationSettingsService.IsEnabled(AnimationKind.Page))
+            if (onLoaded != null && !AnimationSettingsService.IsEnabled(AnimationKind.Page))
                 await UiRenderScheduler.AfterRenderAsync(MainContent, cancellation.Token);
             if (!IsCurrent()) return;
             await UiAnimationHelper.StartPreparedEntranceAsync(MainContent,
@@ -1809,6 +1554,7 @@ public partial class MainWindow : Window
             if (ReferenceEquals(_pageNavigationCancellation, cancellation))
             {
                 MainContent.IsHitTestVisible = true;
+                _pendingNavigationKey = null;
                 _pageNavigationCancellation = null;
                 cancellation.Dispose();
             }
@@ -1843,35 +1589,7 @@ public partial class MainWindow : Window
         OverlayDialogService.ShowModal(agreements, dismissOnBackgroundClick: false, dismissOnEsc: false);
     }
 
-    public bool RequestGuestModeRestart()
-    {
-        try
-        {
-            // 磁盘上永远先明确保存为普通模式；新进程是否为访客只由一次性的隐藏参数决定。
-            ConfigService.Config.GuestModeEnabled = false;
-            ConfigService.Save();
-
-            var exe = Environment.ProcessPath;
-            if (string.IsNullOrWhiteSpace(exe))
-            {
-                MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.T("Str_Legacy_e2ccb3af2a59a34a", "无法确定启动器程序路径，因此暂时不能重启进入访客模式。"), XCL2.App.Services.Loc.T("Str_Home_Toggle_GuestMode", "访客模式"));
-                return false;
-            }
-
-            var psi = LauncherRestartCommand.Create(exe,
-                System.Reflection.Assembly.GetEntryAssembly()?.Location, AppContext.BaseDirectory,
-                guestSession: true, Environment.ProcessId);
-            using var restarted = Process.Start(psi) ?? throw new InvalidOperationException(Loc.T("Str_Launch_GuestProcessFailed", "无法创建访客模式启动器进程。"));
-            Application.Current.Shutdown();
-            return true;
-        }
-        catch (Exception ex)
-        {
-            LauncherLogService.AppendLine($"[访客模式] 重启失败：{ex}");
-            MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_f88f1f3da525cc9b", "访客模式需要重启启动器，但重启失败：{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Home_Toggle_GuestMode", "访客模式"));
-            return false;
-        }
-    }
+    public Task<bool> RequestGuestModeRestartAsync() => RestartLauncherAsync(enterGuest: true);
 
     public void EnterGuestModeFromCommandLine()
     {
@@ -2074,7 +1792,7 @@ public partial class MainWindow : Window
 
     private void NavVersions_Click(object sender, RoutedEventArgs e)
     {
-        NavigateLazy(() => new VersionSelectPage(this));
+        NavigateSidebarPage(() => new VersionSelectPage(this));
     }
 
     /// <summary>供其他页面/弹窗调用的公开导航方法，跳转到版本选择页——加载器安装/切换/互换的
@@ -2082,7 +1800,7 @@ public partial class MainWindow : Window
     /// 事件处理方法能跳到该页面，别的窗口（比如实例设置弹窗的"加载器维护"按钮）没有对应
     /// 的公开方法可调用，只能退而求其次跳到不相关的设置页——现在补上，跟
     /// NavigateToDownloadCenter/NavigateToModManager 等方法保持同样的写法。</summary>
-    public void NavigateToVersions() => NavigateLazy(() => new VersionSelectPage(this));
+    public void NavigateToVersions() => NavigateSidebarPage(() => new VersionSelectPage(this));
 
     /// <summary>
     /// 安装/导入完成后就地刷新版本列表，保留当前页面、选择及目录监视。
@@ -2123,62 +1841,62 @@ public partial class MainWindow : Window
 
     private void NavDownload_Click(object sender, RoutedEventArgs e)
     {
-        NavigateLazy(() => new DownloadCenterPage(this));
+        NavigateSidebarPage(() => new DownloadCenterPage(this));
     }
 
     /// <summary>供其他页面/窗口调用的公开导航方法，跳转到下载中心。</summary>
-    public void NavigateToDownloadCenter() => NavigateLazy(() => new DownloadCenterPage(this));
+    public void NavigateToDownloadCenter() => NavigateSidebarPage(() => new DownloadCenterPage(this));
 
     private void NavMultiplayer_Click(object sender, RoutedEventArgs e)
     {
-        NavigateLazy(() => new MultiplayerPage(this));
+        NavigateSidebarPage(() => new MultiplayerPage(this));
     }
 
     /// <summary>供其他页面调用的公开导航方法，跳转到「联机」页（陶瓦联机入口）。</summary>
-    public void NavigateToMultiplayer() => NavigateLazy(() => new MultiplayerPage(this));
+    public void NavigateToMultiplayer() => NavigateSidebarPage(() => new MultiplayerPage(this));
 
-    public void NavigateToWorlds() => NavigateLazy(() => new WorldArchivePage());
-    private void NavWorlds_Click(object sender, RoutedEventArgs e) => NavigateToWorlds();
+    public void NavigateToWorlds() => NavigateSidebarPage(() => new WorldArchivePage());
+    private void NavWorlds_Click(object sender, RoutedEventArgs e) => NavigateSidebarPage(() => new WorldArchivePage());
 
     private void NavModManager_Click(object sender, RoutedEventArgs e)
     {
-        NavigateLazy(() => new ModManagerPage(this));
+        NavigateSidebarPage(() => new ModManagerPage(this));
     }
 
     /// <summary>供其他页面/窗口调用的公开导航方法，跳转到本地 Mod 管理页。</summary>
-    public void NavigateToModManager() => NavigateLazy(() => new ModManagerPage(this));
+    public void NavigateToModManager() => NavigateSidebarPage(() => new ModManagerPage(this));
 
     private void NavServerManager_Click(object sender, RoutedEventArgs e)
     {
-        NavigateLazy(() => new ServerManagerPage(this));
+        NavigateSidebarPage(() => new ServerManagerPage(this));
     }
 
     /// <summary>供其他页面/窗口调用的公开导航方法，跳转到服务端管理页。</summary>
-    public void NavigateToServerManager() => NavigateLazy(() => new ServerManagerPage(this));
+    public void NavigateToServerManager() => NavigateSidebarPage(() => new ServerManagerPage(this));
 
     private void NavAccounts_Click(object sender, RoutedEventArgs e)
     {
-        NavigateLazy(() => new LoginPage(this));
+        NavigateSidebarPage(() => new LoginPage(this));
     }
 
     /// <summary>供其他窗口（如首次启动向导）调用的公开导航方法，跳转到账户管理页。</summary>
-    public void NavigateToAccounts() => NavigateLazy(() => new LoginPage(this));
+    public void NavigateToAccounts() => NavigateSidebarPage(() => new LoginPage(this));
 
     private void NavSettings_Click(object sender, RoutedEventArgs e)
     {
-        NavigateLazy(() => new SettingsPage(this));
+        NavigateSidebarPage(() => new SettingsPage(this));
     }
 
     /// <summary>供其他页面/窗口调用的公开导航方法，跳转到设置页。</summary>
-    public void NavigateToSettings() => NavigateLazy(() => new SettingsPage(this));
+    public void NavigateToSettings() => NavigateSidebarPage(() => new SettingsPage(this));
 
     private void NavLogs_Click(object sender, RoutedEventArgs e)
     {
-        NavigateLazy(() => new LogsPage(this));
+        NavigateSidebarPage(() => new LogsPage(this));
     }
 
     /// <summary>供其他页面/弹窗调用的公开导航方法，跳转到日志页（比如崩溃提示弹窗的"查看日志"按钮）。</summary>
-    public void NavigateToLogs() => NavigateLazy(() => new LogsPage(this));
+    public void NavigateToLogs() => NavigateSidebarPage(() => new LogsPage(this));
 
     private void NavAiAssistant_Click(object sender, RoutedEventArgs e)
     {
@@ -2324,10 +2042,6 @@ public partial class MainWindow : Window
             });
     }
 
-    /// <summary>愚人节小白旗：具体的"恢复+弹说明+落盘"逻辑全部委托给 AprilFoolsUi，
-    /// 这里只是把 Click 事件接进去，保持跟其它按钮一致的接线方式。</summary>
-    private void AprilFoolsFlagButton_Click(object sender, RoutedEventArgs e) => AprilFoolsUi.OnWhiteFlagClicked(this);
-
     private void AiFloatingButton_Click(object sender, RoutedEventArgs e)
     {
         OpenAiFloatingEntry();
@@ -2338,19 +2052,20 @@ public partial class MainWindow : Window
         OpenExperimentalFeatures();
     }
 
-    private void NavToolbox_Click(object sender, RoutedEventArgs e) => NavigateToToolbox();
+    private void NavToolbox_Click(object sender, RoutedEventArgs e) => NavigateSidebarPage(() => new ToolboxPage(this));
 
     /// <summary>「更多」入口：简洁模式下才会显示（见 RefreshSimplifiedModeNavVisibility），
     /// 跳到 MorePage——一个磁贴页，把简洁模式从侧边栏收起来的那九个功能重新摆出来，
     /// 磁贴点击直接转发到各自原有的 NavigateToXxx()，不重复实现导航逻辑，见 MorePage.xaml.cs。</summary>
-    private void NavMore_Click(object sender, RoutedEventArgs e) => NavigateToMore();
+    private void NavMore_Click(object sender, RoutedEventArgs e)
+        => NavigateSidebarPage(() => new MorePage(this), UiPerformancePolicy.MorePageKey);
 
-    public void NavigateToMore() => NavigateLazy(() => new MorePage(this), safeCacheKey: UiPerformancePolicy.MorePageKey);
+    public void NavigateToMore() => NavigateSidebarPage(() => new MorePage(this), UiPerformancePolicy.MorePageKey);
 
     /// <summary>通过统一加载及单次入场流程打开百宝箱。</summary>
     public void NavigateToToolbox()
     {
-        NavigateLazy(() => new ToolboxPage(this));
+        NavigateSidebarPage(() => new ToolboxPage(this));
     }
 
     internal void NavigateToWindowPinTool() => NavigateToToolboxTab(ToolboxVisibilityPolicy.WindowPinTabIndex);
@@ -2392,7 +2107,7 @@ public partial class MainWindow : Window
             ConfigService.Config.BedrockAgreementAccepted = true;
             ConfigService.Save();
         }
-        NavigateLazy(() => new BedrockPage(this));
+        NavigateSidebarPage(() => new BedrockPage(this));
     }
 
     private void NavAboutHelp_Click(object sender, RoutedEventArgs e)
@@ -2417,7 +2132,7 @@ public partial class MainWindow : Window
         {
             return;
         }
-        NavigateLazy(() => new AboutHelpPage(this));
+        NavigateSidebarPage(() => new AboutHelpPage(this), UiPerformancePolicy.AboutHelpPageKey);
     }
 
     /// <summary>侧边栏当前是否处于"收起"状态。</summary>
@@ -2449,7 +2164,6 @@ public partial class MainWindow : Window
     private void ApplyConfigDrivenVisibility()
     {
         ApplyFeatureVisibility();
-        RefreshSimplifiedModeNavVisibility(); // 内部会顺带调 RefreshExperimentalNavVisibility()
     }
 
     /// <summary>
@@ -2463,10 +2177,32 @@ public partial class MainWindow : Window
     {
         ApplyFeatureSearchVisibility();
         var cfg = ConfigService.Config;
-        NavDownloadButton.Visibility = FeatureVisibilityService.IsVisible(cfg, FeatureVisibilityService.NavDownload) ? Visibility.Visible : Visibility.Collapsed;
-        NavSettingsButton.Visibility = FeatureVisibilityService.IsVisible(cfg, FeatureVisibilityService.NavSettings) ? Visibility.Visible : Visibility.Collapsed;
-        NavToolboxButton.Visibility = FeatureVisibilityService.IsVisible(cfg, FeatureVisibilityService.NavToolbox) ? Visibility.Visible : Visibility.Collapsed;
-        NavAiAssistantButton.Visibility = FeatureVisibilityService.IsVisible(cfg, FeatureVisibilityService.NavAiAssistant) ? Visibility.Visible : Visibility.Collapsed;
+        void ShowNav(Button button, string key, bool secondary = false)
+        {
+            button.Visibility = FeatureVisibilityService.IsVisible(cfg, key) &&
+                (!secondary || !cfg.SimplifiedModeEnabled || FeatureVisibilityService.TemporaryRevealActive)
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+        ShowNav(NavVersionsButton, FeatureVisibilityService.NavVersions);
+        ShowNav(NavAccountsButton, FeatureVisibilityService.NavAccounts);
+        ShowNav(NavMultiplayerButton, FeatureVisibilityService.NavMultiplayer, true);
+        ShowNav(NavWorldsButton, FeatureVisibilityService.NavWorlds);
+        ShowNav(NavModManagerButton, FeatureVisibilityService.NavModManager, true);
+        ShowNav(NavServerManagerButton, FeatureVisibilityService.NavServerManager, true);
+        ShowNav(NavBedrockButton, FeatureVisibilityService.NavBedrock, true);
+        ShowNav(NavAboutHelpButton, FeatureVisibilityService.NavAboutHelp, true);
+        ShowNav(NavPluginsButton, FeatureVisibilityService.NavPlugins);
+        ShowNav(NavLogsButton, FeatureVisibilityService.NavLogs, true);
+        ShowNav(NavExperimentalButton, FeatureVisibilityService.NavExperimental, true);
+        ShowNav(NavDownloadButton, FeatureVisibilityService.NavDownload);
+        ShowNav(NavSettingsButton, FeatureVisibilityService.NavSettings);
+        ShowNav(NavToolboxButton, FeatureVisibilityService.NavToolbox, true);
+        ShowNav(NavAiAssistantButton, FeatureVisibilityService.NavAiAssistant, true);
+        NavMoreButton.Visibility = cfg.SimplifiedModeEnabled && !FeatureVisibilityService.TemporaryRevealActive
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (MainContent.Content is HomePage home) home.ApplyTileVisibility();
+        if (MainContent.Content is MorePage more) more.ApplyTileVisibility();
+        QueuePreviewNavigationRefresh();
     }
 
     /// <summary>同步普通入口和 Beta 桌面／启动器内悬浮球；聊天悬浮窗关闭不影响球。</summary>
@@ -2584,41 +2320,14 @@ public partial class MainWindow : Window
         ApplySidebarPreferences();
     }
 
-    private void RefreshExperimentalNavVisibility()
-    {
-        NavExperimentalButton.Visibility = ConfigService.Config.SimplifiedModeEnabled
-            ? Visibility.Collapsed : Visibility.Visible;
-    }
+    private void RefreshExperimentalNavVisibility() => ApplyFeatureVisibility();
 
-    /// <summary>简洁模式下，从侧边栏隐藏、改为收进「更多」磁贴页的九个导航按钮。
-    /// 「实验性功能」不在该数组里——它由 RefreshExperimentalNavVisibility 单独处理，
-    /// 两处判断分开写，避免互相踩踏。</summary>
-    private Button[] SimplifiedModeHiddenNavButtons => new[]
-    {
-        NavMultiplayerButton, NavModManagerButton, NavServerManagerButton,
-        NavToolboxButton, NavBedrockButton, NavAboutHelpButton,
-        NavLogsButton, NavAiAssistantButton
-    };
-
-    /// <summary>根据 cfg.SimplifiedModeEnabled 控制侧边栏"精简版"九个按钮（含实验性功能）
-    /// 的显隐，以及「更多」入口本身的显隐。构造函数里调用一次做初始同步；首页胶囊按钮、
-    /// 「设置」页开关、公告里的"立即开启"按钮改动配置后都要调用公开的
-    /// <see cref="ApplySimplifiedModeChanged"/>，不要绕过它直接改 cfg 却不刷新界面。</summary>
-    private void RefreshSimplifiedModeNavVisibility()
-    {
-        var simplified = ConfigService.Config.SimplifiedModeEnabled;
-        var visibility = simplified ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var button in SimplifiedModeHiddenNavButtons)
-            button.Visibility = visibility;
-        NavMoreButton.Visibility = simplified ? Visibility.Visible : Visibility.Collapsed;
-        // 「实验性功能」按钮自己的方法里已经把简洁模式一起算进去了，这里顺带刷新一次，
-        // 保证不管是从哪个入口触发的简洁模式切换，它的显隐都能跟着同步。
-        RefreshExperimentalNavVisibility();
-    }
+    private void RefreshSimplifiedModeNavVisibility() => ApplyFeatureVisibility();
 
     public void ApplySimplifiedModeChanged()
     {
         RefreshSimplifiedModeNavVisibility();
+        if (MainContent.Content is SettingsPage settings) settings.ApplySettingsItemVisibility();
         if (ConfigService.Config.SimplifiedModeEnabled && CurrentPageIsSimplifiedModeHidden)
             NavigateToHome();
     }
@@ -2739,29 +2448,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            // 观察流程已经结束：冷却期间的 Esc/点击不能再作用于已成功运行的游戏。
-            _launchCts = null;
-            LaunchGameBtn.IsEnabled = false;
-            LaunchGameBtnCollapsed.IsEnabled = false;
-            HideLaunchStatus();
-            // 流程结束（成功/失败/被取消）：切回"启动游戏"状态。跟进入取消态时一样，
-            // 状态切换本身也要受 LaunchStateSwitchGuard 保护——如果流程几乎瞬间结束
-            // （比如账户校验直接失败 return），"取消启动"文字一闪而过又变回"启动游戏"，
-            // 用户这时候如果正好又点了一下，很容易触发"上一次启动的收尾"和"这一次新的
-            // 启动"前后脚发生的时序问题。用剩余的保护时长兜底，保证"取消启动"该状态
-            // 至少完整展示 LaunchStateSwitchGuard 那么久，再恢复成可点的"启动游戏"。
-            var elapsed = DateTime.UtcNow - _lastLaunchStateSwitchAtUtc;
-            var remaining = LaunchStateSwitchGuard - elapsed;
-            if (remaining > TimeSpan.Zero)
-                await Task.Delay(remaining);
-
-            _isCancelLaunchState = false;
-            _launchCts = null;
-            SetLaunchButtonContent(cancel: false);
-            _lastLaunchStateSwitchAtUtc = DateTime.UtcNow;
-
-            LaunchGameBtn.IsEnabled = true;
-            LaunchGameBtnCollapsed.IsEnabled = true;
+            CompleteLaunchUiState(launchCancellation);
         }
     }
 
@@ -3211,72 +2898,85 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // 微软账户：若 access token 即将过期，先静默刷新。
-            // 根因修复（"账户管理显示已登录微软账户，进游戏却变成 Demo 试玩"）：
-            // 之前无论刷新成功与否，只要没抛异常就会往下走去启动游戏——刷新失败
-            // （RefreshAsync 返回 null，比如 refresh token 已过期/被吊销/网络问题）
-            // 或者压根没有 MsRefreshToken 时，会原样带着已经过期的旧 access token
-            // 拼进启动参数。Minecraft 收到无效/过期的 accessToken 不会报错，而是
-            // 静默降级成离线试玩(Demo)模式——这正是现象的根源。
-            // 现在改成：刷新失败/无 refresh token 可用时，只要 access token 确实已过期，
-            // 就直接终止启动流程并提示用户重新登录，不再拿失效凭证去启动游戏。
-            if (account.Type == AccountType.Microsoft &&
-                (string.IsNullOrWhiteSpace(account.MinecraftAccessToken) || account.AccessTokenExpiresAtUtc == null || account.AccessTokenExpiresAtUtc < DateTime.UtcNow.AddMinutes(5)))
+            if (account.Type == AccountType.Microsoft)
             {
-                Account? refreshed = null;
-                var refreshFailureReason = RefreshFailureReason.None;
-                if (!string.IsNullOrEmpty(account.MsRefreshToken))
+                await _accountRefreshGate.WaitAsync(cancelToken);
+                try
                 {
-                    var msAuth = new MicrosoftAuthService();
-                    refreshed = await msAuth.RefreshAsync(account.MsRefreshToken, cancelToken);
-                    refreshFailureReason = msAuth.LastRefreshFailureReason;
-                }
-
-                if (refreshed != null)
-                {
-                    refreshed.Id = account.Id;
-                    ConfigService.AddOrUpdateAccount(refreshed);
-                    account = refreshed;
-                }
-                else if (string.IsNullOrWhiteSpace(account.MinecraftAccessToken) || account.AccessTokenExpiresAtUtc == null || account.AccessTokenExpiresAtUtc < DateTime.UtcNow)
-                {
-                    // access token 已经确实过期、且刷新拿不到新的。
-                    //
-                    // 「令牌保留时效」降级：只有在刷新失败原因明确是"服务不可用"（断网/微软服务
-                    // 本身故障/超时，见 RefreshFailureReason.ServiceUnavailable）——而不是
-                    // "refresh token 已被明确拒绝"（TokenInvalid，真正的授权失效）——且账户
-                    // 最近一次成功在线校验距今没有超过 cfg.AccountTokenGracePeriodDays 天时，
-                    // 才允许直接用本地缓存的正版 Uuid/Username 离线启动，不阻塞玩家。
-                    // AccountTokenGracePeriodDays=0 表示用户主动关闭了该降级，一律直接拦截。
-                    var withinGracePeriod =
-                        !string.IsNullOrWhiteSpace(account.MinecraftAccessToken) &&
-                        refreshFailureReason == RefreshFailureReason.ServiceUnavailable &&
-                        cfg.AccountTokenGracePeriodDays > 0 &&
-                        account.LastVerifiedAtUtc != null &&
-                        account.LastVerifiedAtUtc.Value.AddDays(cfg.AccountTokenGracePeriodDays) >= DateTime.UtcNow;
-
-                    if (!withinGracePeriod)
+                    // A preceding launch or sign-in may have replaced this profile while we waited.
+                    account = ConfigService.Accounts.FirstOrDefault(candidate => candidate.Id == account.Id);
+                    if (account?.Type != AccountType.Microsoft)
                     {
-                        var reasonHint = refreshFailureReason == RefreshFailureReason.TokenInvalid
-                            ? XCL2.App.Services.Loc.T("Str_Legacy_523397dd883ce085", "（登录状态已被微软服务器明确拒绝，需要重新登录，无法离线继续使用。）")
-                            : XCL2.App.Services.Loc.T("Str_Legacy_4d952be797f0ada9", "（如果直接用过期状态启动，Minecraft 会静默进入离线试玩(Demo)模式而不会报错，为避免这种情况这里主动拦截。）");
-                        MessageBoxDialog.ShowWarning(
-                            XCL2.App.Services.Loc.F("Str_Legacy_77ec20a51ffdd7c8", "账户「{0}」的登录状态已过期，且自动刷新失败，请重新登录微软账户后再启动游戏。\n{1}", (account.Username), (reasonHint)),
-                            Loc.T("Str_Cs_Sign_In_Required", "需要重新登录"));
-                        NavAccounts_Click(sender, e);
+                        ToastService.ShowInfo(Loc.T("Str_GlRetry_Account", "上次启动使用的账户已不可用。"));
                         return;
                     }
-
-                    // 走令牌保留时效降级：Mojang/微软服务暂时联系不上，但账户最近验证过、
-                    // 且本地缓存了该账户的正版 Uuid，直接沿用现有 account（其 Uuid/Username
-                    // 就是最后一次成功登录时拿到的正版信息）离线启动，不再纠结 access token
-                    // 本身——LauncherService 拼参数只要求 Uuid+Username+一个非空 accessToken
-                    // 字符串占位，不会二次向 Mojang 校验该 token，所以过期的旧 token 在这条
-                    // 路径下可以继续沿用，不影响正常进入游戏。
+                    if (string.IsNullOrWhiteSpace(account.MinecraftAccessToken) ||
+                        !(account.AccessTokenExpiresAtUtc > DateTime.UtcNow.AddMinutes(5)))
+                    {
+                        var reason = RefreshFailureReason.None;
+                        Account? refreshed = null;
+                        if (!string.IsNullOrWhiteSpace(account.MsRefreshToken))
+                        {
+                            var msAuth = new MicrosoftAuthService();
+                            for (int attempt = 0; attempt < 2; attempt++)
+                            {
+                                var used = account.MsRefreshToken!;
+                                refreshed = await msAuth.RefreshAsync(used, cancelToken, rotated =>
+                                {
+                                    // Persist rotation before starting Xbox, even if that service is down.
+                                    if (!ConfigService.Accounts.Contains(account) || account.MsRefreshToken != used) return;
+                                    account.MsRefreshToken = rotated;
+                                    MicrosoftSessionCache.Store(account);
+                                });
+                                reason = msAuth.LastRefreshFailureReason;
+                                if (refreshed != null || attempt != 0 || !ConfigService.Accounts.Contains(account)) break;
+                                if (reason == RefreshFailureReason.TokenInvalid)
+                                {
+                                    // Another launcher process may already have saved a newer session.
+                                    MicrosoftSessionCache.Restore(account);
+                                    if (account.MsRefreshToken == used) break;
+                                }
+                                else if (reason == RefreshFailureReason.ServiceUnavailable)
+                                    await Task.Delay(850, cancelToken);
+                                else break;
+                            }
+                        }
+                        cancelToken.ThrowIfCancellationRequested();
+                        if (!ConfigService.Accounts.Contains(account))
+                        {
+                            ToastService.ShowInfo(Loc.T("Str_Refresh_ProfileChanged", "账户已更新，请重新启动游戏。"));
+                            return;
+                        }
+                        if (refreshed != null)
+                        {
+                            if (!Guid.TryParse(account.Uuid, out var previousId) || previousId != Guid.Parse(refreshed.Uuid))
+                                throw new InvalidOperationException(Loc.T("Str_Refresh_ProfileChanged", "账户已更新，请重新启动游戏。"));
+                            refreshed.Id = account.Id;
+                            ConfigService.AddOrUpdateAccount(refreshed);
+                            account = refreshed;
+                        }
+                        else if (string.IsNullOrWhiteSpace(account.MinecraftAccessToken) ||
+                            !(account.AccessTokenExpiresAtUtc > DateTime.UtcNow))
+                        {
+                            var withinGracePeriod = reason == RefreshFailureReason.ServiceUnavailable &&
+                                !string.IsNullOrWhiteSpace(account.MinecraftAccessToken) &&
+                                cfg.AccountTokenGracePeriodDays > 0 &&
+                                account.LastVerifiedAtUtc >= DateTime.UtcNow.AddDays(-cfg.AccountTokenGracePeriodDays);
+                            if (!withinGracePeriod)
+                            {
+                                if (reason is RefreshFailureReason.ServiceUnavailable or RefreshFailureReason.ServiceRejected)
+                                    MessageBoxDialog.ShowWarning(Loc.T("Str_Refresh_ServiceFailure", "登录服务暂时无法完成验证。请稍后重试，或检查 Xbox 和 Minecraft 账户状态。"));
+                                else
+                                {
+                                    MessageBoxDialog.ShowWarning(Loc.T("Str_Refresh_LoginRequired", "缺少有效的登录凭据，请重新登录微软账户。"));
+                                    NavAccounts_Click(sender, e);
+                                }
+                                return;
+                            }
+                        }
+                    }
                 }
-                // else: token 还没到硬过期时间（只是进入 5 分钟提前刷新窗口)，刷新虽失败但
-                // 旧 token 短期内应该仍然有效，容许继续启动，避免因为一次偶发的网络抖动
-                // 就完全无法进游戏。
+                finally { _accountRefreshGate.Release(); }
             }
 
             if (cancelToken.IsCancellationRequested)
@@ -3311,16 +3011,16 @@ public partial class MainWindow : Window
             //      Fabric API/Voice Chat 要求 25+)时完全探测不到，导致下载/选用了版本本体
             //      要求的 21，一进游戏 Fabric Loader 直接报 "Incompatible mods found"。
             //   3) 高级模式下用户设置的全局默认版本(cfg.PreferredJavaMajorVersion)。
-            var requiredJavaMajor = LauncherService.GetRequiredJavaMajorVersion(
-                folder.Path, launchVersionId, isolateVersion, directoryLayout.DirectoryFor("mods"));
-
             int? preferMajor;
             if (cfg.VersionJavaOverrides.TryGetValue(launchVersionId, out var versionOverride) && versionOverride > 0)
                 preferMajor = versionOverride;
-            else if (requiredJavaMajor is > 0)
-                preferMajor = requiredJavaMajor;
             else
-                preferMajor = cfg.AdvancedMode ? cfg.PreferredJavaMajorVersion : null;
+            {
+                var required = await Task.Run(() => LauncherService.GetRequiredJavaMajorVersion(
+                    folder.Path, launchVersionId, isolateVersion, directoryLayout.DirectoryFor("mods"), cancelToken), cancelToken);
+                preferMajor = required is > 0 ? required : cfg.AdvancedMode ? cfg.PreferredJavaMajorVersion : null;
+            }
+            cancelToken.ThrowIfCancellationRequested();
 
             // Java 列表优先级最高：如果用户为该版本明确选了列表里的某一条(VersionJavaIdOverrides)，
             // 或者虽然没为该版本单独选、但设了全局默认 Java(SelectedJavaId)，直接用它的路径，
@@ -3527,7 +3227,14 @@ public partial class MainWindow : Window
             if (retry != null)
             {
                 options.Account = account;
+                options.JavaPath = javaPath;
+                options.MinMemoryMb = launchMemory.MinMemoryMb;
+                options.MaxMemoryMb = launchMemory.MaxMemoryMb;
                 options.SkinJvmArgs = skinJvmArgs;
+            }
+            if (retry != null || (!string.IsNullOrWhiteSpace(options.CustomJvmArgs)
+                && LauncherService.SplitArgsRespectingQuotes(options.CustomJvmArgs).Contains("-Dxcl2.softwareRenderer=true")))
+            {
                 options.ProcessMode = GameProcessMode.Detached;
                 ShowLaunchStatus(Loc.T("Str_GlRetry_Preparing", "正在准备软件渲染器…"));
                 options.SoftwareRenderer = await SoftwareOpenGlRuntime.PrepareAsync(javaPath, cancelToken);
@@ -3776,14 +3483,18 @@ public partial class MainWindow : Window
             {
                 // 统一走同一套退出分类：正常退出/用户主动关闭绝不能写成崩溃；
                 // 日志明显被强行截成半行且没有明确崩溃证据时，只显示“可能是用户手动关闭了游戏”。
-                await HandleGameProcessExitAsync(processInfo, exitedDuringStartup: true);
+                QueueGameProcessExit(processInfo, exitedDuringStartup: true);
             }
             else
             {
                 // 「百宝箱」-「查看启动计数」：只在真正判定为启动成功（窗口出现，或至少没有
                 // 提前退出）时计数，累计值持久化进 config.json，跟版本/账户切换无关。
+                // Attach before optional persistence/window actions: their failure must not
+                // leave a running game without an exit monitor.
+                AttachGameExitMonitor(processInfo);
                 cfg.GameLaunchSuccessCount++;
-                ConfigService.Save();
+                try { ConfigService.Save(); }
+                catch (Exception ex) { ErrorPresenter.LogFallback("保存游戏启动计数失败", ex); }
                 if (validationRequest == null) ApplyPostGameLaunchAction(cfg.PostGameLaunchAction);
 
                 if (windowAppeared)
@@ -3798,7 +3509,6 @@ public partial class MainWindow : Window
 
                 // 已经越过“刚启动就退出”的观察阶段，现在才挂长期退出监视，避免与 exitedEarly
                 // 对同一次退出重复报错。若恰好在挂事件前一瞬间退出，AttachGameExitMonitor 会立即补查。
-                AttachGameExitMonitor(processInfo);
             }
         }
         catch (Services.Plugins.PluginFlowCanceledException canceled)
@@ -3837,14 +3547,14 @@ public partial class MainWindow : Window
         handler = (_, _) =>
         {
             if (handler != null) processInfo.Exited -= handler;
-            _ = HandleGameProcessExitAsync(processInfo, exitedDuringStartup: false);
+            QueueGameProcessExit(processInfo, exitedDuringStartup: false);
         };
         processInfo.Exited += handler;
 
         if (processInfo.HasExited)
         {
             processInfo.Exited -= handler;
-            _ = HandleGameProcessExitAsync(processInfo, exitedDuringStartup: false);
+            QueueGameProcessExit(processInfo, exitedDuringStartup: false);
         }
     }
 
@@ -4153,13 +3863,6 @@ public partial class MainWindow : Window
             // 这种情况下 Show() 能正常把它拿回来，跟"仅关闭启动器"那种已 Close() 的情况不同。
             Show();
             Activate();
-            // Windows 的"前台窗口锁定"机制下，后台进程调用 Activate() 不一定总能真的把窗口
-            // 切到最前——假开关一下 Topmost 是社区常见的绕过写法，能覆盖绝大多数场景。
-            var wasTopmost = Topmost;
-            Topmost = true;
-            Topmost = wasTopmost;
-            ForcedTopmostService.Refresh();
-
             _trayIcon?.Hide();
             return true;
         }
@@ -4581,6 +4284,16 @@ public partial class MainWindow : Window
                     }
                 }
             }
+        }
+
+        // A settings save inside Closing can itself open the guest restart countdown.
+        // Let that request take over once this Closing event has unwound.
+        if (OverlayDialogService.BlocksHostClose)
+        {
+            e.Cancel = true;
+            _closeRequestAccepted = false;
+            CancelAutomaticExitRequest();
+            return;
         }
 
         // 触屏模式下关闭启动器：悬浮层是贴在 MainWindow 生命周期上的附属层，启动器一关，

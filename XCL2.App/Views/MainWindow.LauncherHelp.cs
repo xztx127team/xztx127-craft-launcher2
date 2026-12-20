@@ -190,7 +190,7 @@ public partial class MainWindow
         _pageTips = [];
         _helpQueue = [];
         Guide.Present(HelpText("Entry"), HelpText("PickPages"), notice ?? HelpText("PickText"), HelpText("Start"), HelpText("Close"));
-        foreach (var topic in AvailableHelpTopics())
+        foreach (var topic in AvailableHelpTopics().Where(topic => topic.IsAvailable()))
         {
             var box = new CheckBox
             {
@@ -230,6 +230,12 @@ public partial class MainWindow
         {
             await closing;
             if (revision != _helpRevision) return;
+            // Gates can change after the picker opens. Never use help to bypass a hidden entry.
+            if (!topic.IsAvailable())
+            {
+                ShowHelpPicker(Loc.F("Str_LauncherHelp_Unavailable", "“{0}”当前不可直接进入，请选择其他页面。", topic.Title));
+                return;
+            }
             // Use the regular navigation commands, including agreement and unsaved-edit dialogs.
             Guide.Visibility = Visibility.Collapsed;
             if (topic.PageType != MainContent.Content?.GetType())

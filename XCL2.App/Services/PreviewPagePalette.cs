@@ -20,8 +20,8 @@ internal sealed class PreviewPagePalette
         ("PreviewSelectedBrush", "#DFECFF", "#233E60"),
         ("PanelBrush", "#FFFFFF", "#1B2F49"),
         ("SideBrush", "#F7FBFF", "#15263E"),
-        ("TextPrimaryBrush", "#172D48", "#EAF2FF"),
-        ("TextSecondaryBrush", "#526981", "#B3C5DD"),
+        ("TextPrimaryBrush", "#000000", "#FFFFFF"),
+        ("TextSecondaryBrush", "#000000", "#FFFFFF"),
         ("AccentBrush", "#1E65B9", "#88C0FF"),
         ("AccentHoverBrush", "#16539B", "#A7D1FF"),
         ("GlowBrush", "#2F7BC9", "#88C0FF"),
@@ -29,11 +29,11 @@ internal sealed class PreviewPagePalette
         ("BorderBrush2", "#B8CFE9", "#3B5B7E"),
         ("BorderHoverBrush", "#6C9ED7", "#83B4E6"),
         ("DividerBrush", "#D6E4F4", "#304A69"),
-        ("ButtonBackgroundBrush", "#1E65B9", "#245FA5"),
-        ("ButtonHoverBackgroundBrush", "#1858A3", "#2B6DB9"),
-        ("ButtonForegroundBrush", "#FFFFFF", "#FFFFFF"),
+        ("ButtonBackgroundBrush", "#CDE2FA", "#245FA5"),
+        ("ButtonHoverBackgroundBrush", "#B3D3F7", "#245FA5"),
+        ("ButtonForegroundBrush", "#000000", "#FFFFFF"),
         ("SoftHeaderBrush", "#E2EFFF", "#233E60"),
-        ("SoftHeaderForegroundBrush", "#1B4F88", "#D6E8FF")
+        ("SoftHeaderForegroundBrush", "#000000", "#FFFFFF")
     };
 
     internal void Apply(FrameworkElement root, bool enabled, bool blue, bool dark)

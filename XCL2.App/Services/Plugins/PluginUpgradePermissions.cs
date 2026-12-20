@@ -188,7 +188,7 @@ internal static class PluginUpgradePermissions
         if (method is ".ctor" or "Dispose" || method.StartsWith("get_", StringComparison.Ordinal)) return Array.Empty<string>();
         var permission = (type, method) switch
         {
-            ("PluginUiService", "RunOnUiAsync" or "RegisterDialog" or "RegisterButton" or "RegisterOption" or "RegisterPanel" or "SubscribeDialogs" or "ShowDialogAsync" or "ShowMessageAsync" or "ConfirmAsync" or "RegisterDeclarativePanel" or "RegisterDeclarativeDialog") => "ui.basic",
+            ("PluginUiService", "RunOnUiAsync" or "RegisterDialog" or "RegisterButton" or "RegisterOption" or "RegisterPanel" or "SubscribeDialogs" or "ShowDialogAsync" or "ShowMessageAsync" or "ConfirmAsync" or "OpenUrlAsync" or "RegisterDeclarativePanel" or "RegisterDeclarativeDialog") => "ui.basic",
             ("PluginUiService", "RegisterNavigationPage" or "RegisterDeclarativePage") => "ui.navigation",
             ("PluginUiService", "RegisterInstanceAction") => "ui.instanceActions",
             ("PluginUiService", "RegisterSetting") => "ui.settings",

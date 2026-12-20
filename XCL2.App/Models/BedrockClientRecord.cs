@@ -33,5 +33,8 @@ public class BedrockClientRecord
     /// 见 BedrockPage.xaml.cs 里 BedrockImportExisting_Click 的说明）。</summary>
     public bool IsManuallyImported { get; set; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DisplayLabel => IsManuallyImported ? $"[手动导入] {DisplayName} — {Directory}" : $"{DisplayName} — {Directory}";
+
     public DateTime InstalledAtUtc { get; set; } = DateTime.UtcNow;
 }

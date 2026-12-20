@@ -11,7 +11,7 @@ using XCL2.App.Services.Worlds;
 namespace XCL2.App.Views;
 
 /// <summary>Real voxel Beta, with bounded tiles and greedy surfaces, not a height-map extrusion.</summary>
-internal sealed class World3DPanel : UserControl
+internal sealed partial class World3DPanel : UserControl
 {
     private readonly ComboBox _dimension = new() { MinWidth = 120, DisplayMemberPath = nameof(WorldMapDimension.DisplayName) };
     private readonly ComboBox _regions = new() { MinWidth = 150, MaxWidth = 220 };
@@ -47,11 +47,16 @@ internal sealed class World3DPanel : UserControl
         foreach (var check in new[] { _player, _spawn }) { check.Margin = new Thickness(8, 4, 8, 4); check.Checked += (_, _) => DrawMarkers(); check.Unchecked += (_, _) => DrawMarkers(); }
         var indexes = new WrapPanel(); AddButton(indexes, XCL2.App.Services.Loc.T("Str_Legacy_404397e3cec6dfec", "列出已生成区域"), LoadRegionsAsync); Field(indexes, "Region", _regions); Field(indexes, XCL2.App.Services.Loc.T("Str_Legacy_eb2bd1c084fd5584", "区块"), _chunks);
         AddButton(indexes, XCL2.App.Services.Loc.T("Str_Legacy_3e0d17c3ac717fb8", "前往所选区块"), async () => { if (_chunks.SelectedItem is ChunkLocation p) { _x.Text = (p.X * 16 + 8).ToString(CultureInfo.InvariantCulture); _z.Text = (p.Z * 16 + 8).ToString(CultureInfo.InvariantCulture); await LoadAsync(); } });
-        Grid.SetRow(indexes, 2); grid.Children.Add(indexes);
+        var toolbar = new StackPanel();
+        toolbar.Children.Add(new Expander { Header = "区域与区块索引", Content = indexes, Margin = new Thickness(0,2,0,5) });
+        toolbar.Children.Add(EditBar());
+        Grid.SetRow(toolbar, 2); grid.Children.Add(toolbar);
         _regions.SelectionChanged += async (_, _) => await ReadRegionIndexAsync();
-        _dimension.SelectionChanged += (_, _) => { Cancel(); _regions.ItemsSource = null; _chunks.ItemsSource = null; _terrain.Content = null; _mesh = null; _loadedDimension = null; DrawMarkers(); };
+        _dimension.SelectionChanged += (_, _) => { Cancel(); _regions.ItemsSource = null; _chunks.ItemsSource = null; _terrain.Content = null; _mesh = _baseMesh = null; _loadedDimension = null; DrawMarkers(); };
         _viewport.Camera = _camera; _viewport.Children.Add(new ModelVisual3D { Content = new AmbientLight(Colors.White) }); _viewport.Children.Add(_terrain); _viewport.Children.Add(_markers);
-        var frame = new Border { Background = new SolidColorBrush(Color.FromRgb(25, 31, 40)), Child = _viewport, MinHeight = 220, ClipToBounds = true }; Grid.SetRow(frame, 3); grid.Children.Add(frame);
+        var frame = new Border { Background = new LinearGradientBrush(Color.FromRgb(45,82,123), Color.FromRgb(161,200,215), 90), Child = _viewport, MinHeight = 220, ClipToBounds = true }; Grid.SetRow(frame, 3); grid.Children.Add(frame);
+        RenderOptions.SetBitmapScalingMode(_viewport, BitmapScalingMode.NearestNeighbor);
+        frame.MouseRightButtonDown += EditVoxel;
         Grid.SetRow(_status, 4); _status.Margin = new Thickness(0, 8, 0, 0); grid.Children.Add(_status); Content = grid;
         // Transparent overlay-free input surface: clicking the terrain focuses keyboard navigation.
         frame.MouseLeftButtonDown += (_, e) => { _viewport.Focus(); _drag = e.GetPosition(frame); frame.CaptureMouse(); e.Handled = true; };
@@ -74,10 +79,14 @@ internal sealed class World3DPanel : UserControl
     { p.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 4) }); value.Margin = new Thickness(0, 0, 8, 4); p.Children.Add(value); }
     private void AddButton(Panel p, string title, Func<Task> action)
     { var b = new Button { Content = title, Margin = new Thickness(0, 0, 8, 4) }; b.SetResourceReference(StyleProperty, "CompactActionButton"); b.Click += async (_, _) => { try { await action(); } catch (Exception ex) { _status.Text = ex.Message; } }; p.Children.Add(b); }
-    public void SetWorld(WorldArchive world)
+    public void SetWorld(WorldArchive world, IReadOnlyList<WorldMapDimension>? dimensions = null)
     {
-        Cancel(); _world = world; _mesh = null; _terrain.Content = null; _loadedDimension = null;
-        _dimension.ItemsSource = WorldMapReader.Dimensions(world.Path); _dimension.SelectedIndex = 0;
+        if (!string.Equals(_world?.Path,world.Path,StringComparison.OrdinalIgnoreCase))
+        {
+            _draft.Clear(); _undo.Clear(); _redo.Clear();
+        }
+        Cancel(); _world = world; _mesh = _baseMesh = null; _terrain.Content = null; _loadedDimension = null;
+        _dimension.ItemsSource = dimensions ?? WorldMapReader.Dimensions(world.Path); _dimension.SelectedIndex = 0;
         _x.Text = (world.Settings.SpawnX ?? 0).ToString(CultureInfo.InvariantCulture); _z.Text = (world.Settings.SpawnZ ?? 0).ToString(CultureInfo.InvariantCulture);
         _status.Text = XCL2.App.Services.Loc.T("Str_Legacy_06d7f7bd77b2e488", "3D Beta · 真实方块和洞穴，示意颜色；半径 8–32，Y 跨度最多 512。只加载已保存区块，不生成新地形。区域索引可前往世界各处。R/F 调整观察高度；降低 Y 上限可切开地层。");
         DrawMarkers();
@@ -92,10 +101,16 @@ internal sealed class World3DPanel : UserControl
         var world = _world; _cancel.IsEnabled = true; _status.Text = XCL2.App.Services.Loc.T("Str_Legacy_59b63883e99c40e4", "正在读取实际方块并合并可见面…");
         try
         {
+            var changes = new Dictionary<VoxelPosition,string>(_draft);
+            var textures = _textures;
             var result = await Task.Run(() =>
-            { var mesh = WorldMapReader.ReadVoxels(world.Path, dimension, x, z, r, min, max, cancellation.Token); return (Mesh: mesh, Model: BuildModel(mesh, x, z, cancellation.Token)); }, cancellation.Token);
+            {
+                var source = WorldMapReader.ReadVoxels(world.Path, dimension, x, z, r, min, max, cancellation.Token);
+                var mesh = VoxelDraft.Apply(source,dimension.Id,changes,cancellation.Token);
+                return (Source: source, Mesh: mesh, Model: BuildModel(mesh, x, z, cancellation.Token, textures));
+            }, cancellation.Token);
             if (generation != _generation || cancellation.IsCancellationRequested || _world != world) return;
-            _mesh = result.Mesh; _terrain.Content = result.Model; _originX = x; _originZ = z; _loadedDimension = dimension.Id;
+            _baseMesh = result.Source; _mesh = result.Mesh; _terrain.Content = result.Model; _originX = x; _originZ = z; _loadedDimension = dimension.Id;
             var cell = _mesh.Volume.Surface.At(x, z); _target = new(0, Math.Clamp(cell.Kind == WorldMapCellKind.Surface ? cell.Y : (min + max) / 2, min, max), 0);
             _distance = Math.Max(20, r * 2.5); DrawMarkers(); UpdateCamera();
             var surface = _mesh.Volume.Surface;
@@ -147,7 +162,7 @@ internal sealed class World3DPanel : UserControl
         }
         group.Freeze(); _markers.Content = group;
     }
-    private static Model3DGroup BuildModel(WorldVoxelMesh result, int originX, int originZ, CancellationToken token)
+    private static Model3DGroup BuildModel(WorldVoxelMesh result, int originX, int originZ, CancellationToken token, VanillaTextures? textures)
     {
         var group = new Model3DGroup(); var volume = result.Volume;
         foreach (var batch in result.Quads.GroupBy(q => (q.Block, q.Axis, q.Positive)))
@@ -167,7 +182,9 @@ internal sealed class World3DPanel : UserControl
                 foreach (int index in q.Positive ? new[] { 0, 1, 2, 0, 2, 3 } : new[] { 0, 2, 1, 0, 3, 2 }) mesh.TriangleIndices.Add(start + index);
             }
             // Pixel-art block texture (shading baked in) instead of one flat colour per block type.
-            group.Children.Add(new GeometryModel3D(mesh, World3DTextures.BlockMaterial(volume.Palette[batch.Key.Block], axis, batch.Key.Positive)));
+            string block = volume.Palette[batch.Key.Block];
+            group.Children.Add(new GeometryModel3D(mesh, textures?.Face(block,axis,batch.Key.Positive)
+                ?? World3DTextures.BlockMaterial(block, axis, batch.Key.Positive)));
         }
         group.Freeze(); return group;
     }

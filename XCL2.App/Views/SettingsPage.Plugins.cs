@@ -15,10 +15,10 @@ public partial class SettingsPage
     /// 这部分不能只显示插件自己注册的设置，否则 PluginManagerDialog 虽然存在，
     /// 用户却没有一个不受实验功能门控影响的稳定入口。
     /// </summary>
-    private void InitializePluginSettings()
+    private void InitializePluginSettings(Panel target)
     {
         var area = new StackPanel { Margin = new Thickness(0) };
-        PluginSettingsHost.Children.Add(area);
+        target.Children.Add(area);
 
         area.Children.Add(new TextBlock
         {
@@ -32,7 +32,7 @@ public partial class SettingsPage
             Text = XCL2.App.Services.Loc.T("Str_Legacy_570d61dd67495680", "管理 DLL / EXE 插件、启动策略、回调超时和扩展设置。导入插件时确认来源，并按清单审核敏感 API 权限。"),
             TextWrapping = TextWrapping.Wrap,
             FontSize = 11,
-            Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush"),
+            
             Margin = new Thickness(0, 0, 0, 10)
         });
 
@@ -52,7 +52,7 @@ public partial class SettingsPage
         {
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush"),
+            
             Margin = new Thickness(0, 0, 0, 10)
         };
         area.Children.Add(status);
@@ -111,10 +111,26 @@ public partial class SettingsPage
         });
         var contributionArea = new StackPanel();
         area.Children.Add(contributionArea);
+        bool contributionsQueued = false;
+        bool contributionsDirty = true;
+
+        void QueueContributions()
+        {
+            if (!Dispatcher.CheckAccess()) { _ = Dispatcher.BeginInvoke(new Action(QueueContributions)); return; }
+            contributionsDirty = true;
+            if (contributionsQueued || !area.IsVisible || !area.IsLoaded) return;
+            contributionsQueued = true;
+            _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+            {
+                contributionsQueued = false;
+                if (area.IsLoaded && area.IsVisible && contributionsDirty) RefreshContributions();
+            }));
+        }
 
         void UpdatePluginStatus()
         {
             if (!Dispatcher.CheckAccess()) { _ = Dispatcher.BeginInvoke(new Action(UpdatePluginStatus)); return; }
+            if (!area.IsVisible) return;
             var all = _owner.Plugins.Plugins;
             var running = all.Count(p => p.Context != null || p.RunningProcess is { HasExited: false });
             var failed = all.Count(p => p.LoadError != null);
@@ -125,6 +141,8 @@ public partial class SettingsPage
         void RefreshContributions()
         {
             if (!Dispatcher.CheckAccess()) { _ = Dispatcher.BeginInvoke(new Action(RefreshContributions)); return; }
+            if (!area.IsVisible) { contributionsDirty = true; return; }
+            contributionsDirty = false;
             contributionArea.Children.Clear();
 
             var backgrounds = new ComboBox { MinWidth = 280, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 12) };
@@ -210,22 +228,26 @@ public partial class SettingsPage
             catch (Exception ex) { MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_e02b0803a6b049d8", "打开插件目录失败：{0}", (ex.Message)), XCL2.App.Services.Loc.T("Str_Nav_Plugins", "插件管理")); }
         };
 
-        Loaded += (_, _) =>
+        area.Loaded += (_, _) =>
         {
             _owner.Plugins.Changed -= UpdatePluginStatus;
             _owner.Plugins.Changed += UpdatePluginStatus;
-            PluginUiContributionRegistry.Changed -= RefreshContributions;
-            PluginUiContributionRegistry.Changed += RefreshContributions;
+            PluginUiContributionRegistry.Changed -= QueueContributions;
+            PluginUiContributionRegistry.Changed += QueueContributions;
             UpdatePluginStatus();
-            RefreshContributions();
+            QueueContributions();
         };
-        Unloaded += (_, _) =>
+        area.Unloaded += (_, _) =>
         {
             _owner.Plugins.Changed -= UpdatePluginStatus;
-            PluginUiContributionRegistry.Changed -= RefreshContributions;
+            PluginUiContributionRegistry.Changed -= QueueContributions;
+        };
+        area.IsVisibleChanged += (_, _) =>
+        {
+            if (!area.IsVisible || !area.IsLoaded) return;
+            UpdatePluginStatus();
+            if (contributionsDirty) QueueContributions();
         };
 
-        UpdatePluginStatus();
-        RefreshContributions();
     }
 }

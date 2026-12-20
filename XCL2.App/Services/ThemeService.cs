@@ -166,33 +166,8 @@ public static partial class ThemeService
     private static int _textOpacityPercent = 100;
     public static int CurrentTextOpacityPercent => _textOpacityPercent;
 
-    /// <summary>
-    /// AppConfig.EnableWinUi3Design 对应的字体部分。修复"WinUI 3 新设计勾了没有任何效果"：
-    /// 该开关之前只在 SettingsPage 里读写配置字段，从没有任何代码消费过它。WinUI 3/Fluent
-    /// 设计语言在排版上最直观、最不依赖 Windows 11 特定 DWM 版本的特征就是全局换用
-    /// "Segoe UI Variable"这套可变字重字体（跟经典 Segoe UI 相比字重更细腻、数字更现代），
-    /// 这里用一个全局隐式 Style（只在第一次调用时插入一次）把 Control/TextBlock 的
-    /// FontFamily 都绑定到一个动态资源上，开关切换时只需要改这一个资源的值，不需要
-    /// 逐个控件模板去改——旧版本 Windows 上如果系统没有装 Segoe UI Variable 这套字体，
-    /// FontFamily 的候选列表里紧跟着写了 Segoe UI 兜底，不会因为找不到主字体就报错或
-    /// 显示成方块字。窗口圆角部分见 Win11EffectsService.CurrentWinUi3Enabled。
-    /// </summary>
-    private const string WinUi3FontResourceKey = "AppFontFamily";
-    private static bool _winUi3FontStyleInstalled;
-
-    private static string _currentAppFontFamily = "";
-    private static bool _currentWinUi3FontEnabled;
-
-    public static void ApplyFontFamily(string? appFontFamily, bool winUi3Enabled)
-    {
-        _currentAppFontFamily = appFontFamily ?? "";
-        _currentWinUi3FontEnabled = winUi3Enabled || PreviewFluentTheme.IsEnabled;
-        ApplyComposedFontFamily();
-    }
-
-    /// <summary>兼容旧调用点：单独切 WinUi3 开关时，沿用上一次设置的"界面字体"选择，
-    /// 不需要每个旧调用点都改成传两个参数。</summary>
-    public static void ApplyWinUi3Typography(bool enabled) => ApplyFontFamily(_currentAppFontFamily, enabled);
+    private const string AppFontResourceKey = "AppFontFamily";
+    private static bool _appFontStyleInstalled;
 
     /// <summary>
     /// "界面字体"下拉的候选值 → 实际 FontFamily 字符串。空字符串/"跟随系统"选项对应
@@ -233,25 +208,26 @@ public static partial class ThemeService
         typeof(Window),
     };
 
-    private static void ApplyComposedFontFamily()
+    public static void ApplyFontFamily(string? appFontFamily)
     {
-        var selected = FontFamilyOptions.FirstOrDefault(o => o.Tag == _currentAppFontFamily);
+        var selected = FontFamilyOptions.FirstOrDefault(o => o.Tag == appFontFamily);
         var userStack = selected.FontStack;
 
         var parts = new List<string>();
-        if (_currentWinUi3FontEnabled) parts.Add("Segoe UI Variable Text, Segoe UI Variable");
         if (!string.IsNullOrEmpty(userStack)) parts.Add(userStack);
+        if (PreviewFluentTheme.IsEnabled) parts.Add("Segoe UI Variable Text, Segoe UI Variable");
         // 兜底链固定放最后：西文字体（Segoe UI）+ 中文字体（微软雅黑 UI/微软雅黑）+ 系统默认，
         // 保证无论前面选了什么，缺失的中/英文字形都有地方补，不会显示成方块或被裁切。
-        parts.Add("Segoe UI, Microsoft YaHei UI, Microsoft YaHei, Segoe UI Emoji, Segoe UI Symbol");
+        parts.Add("Segoe UI, Microsoft YaHei UI, Microsoft YaHei, Microsoft JhengHei UI, Yu Gothic UI, Malgun Gothic");
+        parts.Add("Nirmala UI, Microsoft Himalaya, Leelawadee UI, Myanmar Text, Ebrima, Segoe UI Emoji, Segoe UI Symbol, Global User Interface");
 
         var resources = Application.Current.Resources;
-        resources[WinUi3FontResourceKey] = new FontFamily(string.Join(", ", parts));
+        resources[AppFontResourceKey] = new FontFamily(string.Join(", ", parts));
 
         // 只需要"装一次"：字体规则是 DynamicResource，后续切换字体只用改上面那行
-        // WinUi3FontResourceKey 对应的值，所有已装好的样式会自动跟着联动，不需要重新
+        // AppFontResourceKey 对应的值，所有已装好的样式会自动跟着联动，不需要重新
         // 生成/重新挂载样式对象。
-        if (_winUi3FontStyleInstalled) return;
+        if (_appFontStyleInstalled) return;
 
         foreach (var type in FontAwareImplicitStyleTypes)
         {
@@ -261,11 +237,11 @@ public static partial class ThemeService
             var existing = resources.Contains(type) ? resources[type] as Style : null;
             var fontStyle = new Style(type, existing);
             fontStyle.Setters.Add(new Setter(System.Windows.Controls.Control.FontFamilyProperty,
-                new DynamicResourceExtension(WinUi3FontResourceKey)));
+                new DynamicResourceExtension(AppFontResourceKey)));
             resources[type] = fontStyle;
         }
 
-        _winUi3FontStyleInstalled = true;
+        _appFontStyleInstalled = true;
     }
 
     /// <summary>参与"窗口透明度"效果的面板类画刷 key：只挑背景大面积色块（侧栏、主面板、

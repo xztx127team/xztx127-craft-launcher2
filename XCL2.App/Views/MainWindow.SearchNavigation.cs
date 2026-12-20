@@ -92,7 +92,10 @@ public partial class MainWindow
             var tabs = EnumerateFeatureSearchTree(page).OfType<TabControl>().FirstOrDefault();
             searchRoot = tabs?.SelectedItem as FrameworkElement ?? searchRoot;
         }
+        if (page is SettingsPage settingsSearch)
+            settingsSearch.PreparePerformanceSearch(entry.TargetName, entry.TargetText);
         var target = FindFeatureSearchTarget(searchRoot, entry);
+        if (target != null && page is SettingsPage settingsRows) settingsRows.RealizeSettingsRow(target);
         // 没有具体控件的目录项就是页面/分类入口。
         if (target == null && string.IsNullOrWhiteSpace(entry.TargetName) && string.IsNullOrWhiteSpace(entry.TargetText))
         {

@@ -117,6 +117,9 @@ public static class PreviewFluentTheme
     {
         ThemeScopes.GetValue(root, _ => new object());
         root.SetCurrentValue(IsActiveProperty, _enabled);
+        // Before the first preview activation there are no captured styles to migrate.
+        // Classic navigation only needs the inherited scope value, not a full tree walk.
+        if (!_hasPreviewStyles) return;
         var seen = new HashSet<DependencyObject>();
         var pending = new Stack<DependencyObject>(); pending.Push(root);
         while (pending.TryPop(out var current))

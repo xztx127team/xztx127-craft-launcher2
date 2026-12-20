@@ -102,12 +102,12 @@ internal sealed class JavaDownloadOptionsDialog : OverlayDialogControl
         else if (_is64BitSystem && Arch == "x86")
         {
             _notice.Text = XCL2.App.Services.Loc.T("Str_Legacy_c1e3090c9beadf34", "当前系统支持 64 位。32 位 Java 可能限制内存并造成游戏性能不佳；追求高质量游玩建议选择 64 位。");
-            _notice.Foreground = (System.Windows.Media.Brush)Application.Current.FindResource("TextSecondaryBrush");
+            _notice.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextSecondaryBrush");
         }
         else
         {
             _notice.Text = XCL2.App.Services.Loc.T("Str_Legacy_ed1d5466eb2efbf0", "JRE 适合只运行原版；模组、整合包和编译工具建议使用 JDK。便携版适合大多数情况，安装版会启动官方 MSI 安装程序。");
-            _notice.Foreground = (System.Windows.Media.Brush)Application.Current.FindResource("TextSecondaryBrush");
+            _notice.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextSecondaryBrush");
         }
     }
 }

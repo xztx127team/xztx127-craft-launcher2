@@ -62,6 +62,7 @@ public partial class ToolboxPage : UserControl
     {
         _owner = owner;
         InitializeComponent();
+        JvmHelp.Attach(JvmResultText);
 
         InitializeUtilityTools();
         InitializeHongheAssetTools();
@@ -74,7 +75,12 @@ public partial class ToolboxPage : UserControl
                 windowPinTab.Content = new WindowPinTool(_owner.ConfigService);
         });
         ToolboxTabControl.Items.Add(windowPinTab);
-        var nbtTab = new TabItem { Content = new NbtEditorTool(_owner) };
+        var nbtTab = new TabItem();
+        Selector.AddSelectedHandler(nbtTab, (_, e) =>
+        {
+            if (ReferenceEquals(e.OriginalSource, nbtTab) && nbtTab.Content == null)
+                nbtTab.Content = new NbtEditorTool(_owner);
+        });
         nbtTab.SetResourceReference(HeaderedContentControl.HeaderProperty, "Str_Nbt_Title");
         ToolboxTabControl.Items.Add(nbtTab);
         InitializeToolboxNavigation();
@@ -93,7 +99,6 @@ public partial class ToolboxPage : UserControl
         else
             MemOptTimingBeforeLaunchRadio.IsChecked = true;
         _suppressMemOptTimingSave = false;
-        BuildColorCodeSwatches();
         ColorCodeInputBox_TextChanged(this, null!);
 
         // ===== Tab 12：系统内存监视 =====
@@ -112,7 +117,6 @@ public partial class ToolboxPage : UserControl
         RefreshJvmArgs();
 
         // ===== Tab 16：快捷键速查表 =====
-        BuildKeyRefList();
 
         // ===== Tab 18：经验等级计算器 =====
         XpLevelBox_TextChanged(this, null!);
@@ -151,10 +155,25 @@ public partial class ToolboxPage : UserControl
         PotionSecBox_TextChanged(this, null!);
 
         // ===== Tab 31：颜色代码速查表 =====
-        BuildColorRefList();
 
         // ===== Tab 32：附魔台书架数量对照 =====
         BookshelfCountBox_TextChanged(this, null!);
+        _toolboxContentReady = true;
+        Loaded += (_, _) => InitializeSelectedToolContent();
+    }
+
+    private bool _toolboxContentReady, _colorSwatchesBuilt, _keyReferenceBuilt, _colorReferenceBuilt;
+
+    private void InitializeSelectedToolContent()
+    {
+        if (!_toolboxContentReady || !IsLoaded) return;
+        // 静态参考表包含大量行控件，只在第一次进入相应工具时创建。
+        switch (ToolboxTabControl.SelectedIndex)
+        {
+            case 10 when !_colorSwatchesBuilt: BuildColorCodeSwatches(); _colorSwatchesBuilt = true; break;
+            case 15 when !_keyReferenceBuilt: BuildKeyRefList(); _keyReferenceBuilt = true; break;
+            case 30 when !_colorReferenceBuilt: BuildColorRefList(); _colorReferenceBuilt = true; break;
+        }
     }
 
     private static string ToolboxTitle(TabItem item)
@@ -205,9 +224,8 @@ public partial class ToolboxPage : UserControl
             button.Click += (_, _) => SelectToolboxFeature((int)button.Tag);
             PinnedToolboxButtons.Children.Add(button);
         }
-        _toolboxSearchEntries = FeatureSearchCatalog.Load()
-            .Where(entry => entry.Id.StartsWith("toolbox.tab.", StringComparison.Ordinal)).ToArray();
-        RefreshToolboxSearch(ToolboxTabControl.SelectedIndex);
+        // 搜索弹出层关闭时不创建所有候选行与右键菜单。
+        if (ToolboxMorePopup.IsOpen) RefreshToolboxSearch(ToolboxTabControl.SelectedIndex);
     }
 
     public static string ToolboxIcon(int index) => index switch
@@ -243,6 +261,7 @@ public partial class ToolboxPage : UserControl
 
     private void RefreshToolboxSearch(int? preferredTabIndex = null)
     {
+        if (ToolboxMorePopup?.IsOpen != true) return;
         IEnumerable<FeatureSearchEntry> matches = string.IsNullOrWhiteSpace(ToolboxSearchBox.Text) ? _toolboxSearchEntries
             : FeatureSearchMatcher.Match(_toolboxSearchEntries, ToolboxSearchBox.Text, "toolbox");
         var cfg = _owner.ConfigService.Config;
@@ -394,6 +413,7 @@ public partial class ToolboxPage : UserControl
     private void ToolboxTabControl_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (e.OriginalSource != ToolboxTabControl) return;
+        InitializeSelectedToolContent();
         UpdateMemoryMonitorActivity();
     }
 
@@ -505,7 +525,7 @@ public partial class ToolboxPage : UserControl
         if (hostOk && portOk)
         {
             AddrParseStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_bd656a37bdcde01c", "✔ 格式看起来正常，可以直接使用。");
-            AddrParseStatusText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessTextBrush");
+            AddrParseStatusText.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "SuccessTextBrush");
         }
         else
         {
@@ -513,7 +533,7 @@ public partial class ToolboxPage : UserControl
             if (!hostOk) reasons.Add("主机名/IP 格式不太对");
             if (!portOk) reasons.Add("端口需要是 1~65535 之间的数字");
             AddrParseStatusText.Text = "✘ " + string.Join("；", reasons) + "。";
-            AddrParseStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            AddrParseStatusText.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "DangerBrush");
         }
     }
 
@@ -641,7 +661,7 @@ public partial class ToolboxPage : UserControl
                 Text = hex,
                 FontSize = 11,
                 FontFamily = new System.Windows.Media.FontFamily("Consolas"),
-                Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush"),
+                
                 VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(hexText, 3);
@@ -2664,19 +2684,19 @@ public partial class ToolboxPage : UserControl
         if (string.IsNullOrEmpty(expected) || actual == "--" || actual == "计算中…" || actual == "计算失败")
         {
             RpVerifyResultText.Text = "";
-            RpVerifyResultText.Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush");
+            RpVerifyResultText.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TextSecondaryBrush");
             return;
         }
 
         if (expected == actual)
         {
             RpVerifyResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_f9b629896d323640", "✔ 校验通过：文件内容跟期望的 SHA1 一致，没有损坏或被改动。");
-            RpVerifyResultText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessTextBrush");
+            RpVerifyResultText.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "SuccessTextBrush");
         }
         else
         {
             RpVerifyResultText.Text = XCL2.App.Services.Loc.T("Str_Legacy_74d6ec2bcb0dca6e", "✘ 校验不一致：文件内容跟期望的 SHA1 对不上，可能下载不完整或被改动过，建议重新下载。");
-            RpVerifyResultText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            RpVerifyResultText.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "DangerBrush");
         }
     }
 
@@ -2749,7 +2769,7 @@ public partial class ToolboxPage : UserControl
                 Text = desc,
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
-                Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush"),
+                
                 VerticalAlignment = VerticalAlignment.Center
             };
             Grid.SetColumn(descText, 1);
@@ -2764,11 +2784,6 @@ public partial class ToolboxPage : UserControl
     // ============================================================
 
     private static readonly Random _seedRandom = new();
-    private static readonly Random _doNotClickRandom = new();
-
-    private const string DoNotClickVideoA = "https://www.bilibili.com/video/BV12rMQ6yEP2";
-    private const string DoNotClickVideoB = "https://www.bilibili.com/video/BV1GJ411x7h7";
-    private const string DoNotClickVideoC = "https://www.bilibili.com/video/BV1XUoEBDEek";
     private const string SeedStringChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
     private void SeedTypeRadio_Changed(object sender, RoutedEventArgs e) { /* 只影响下一次点「生成种子」的结果，这里不用做任何事 */ }
@@ -2804,50 +2819,8 @@ public partial class ToolboxPage : UserControl
     // 百宝箱右下角：“千万别点那按钮”
     // ============================================================
 
-    private async void DoNotClickButton_Click(object sender, RoutedEventArgs e)
-    {
-        var choice = MessageBoxDialog.ShowDangerFourChoice(
-            XCL2.App.Services.Loc.T("Str_Legacy_7cc9bc5d972932ab", "警告：该按钮可能会触发一些不可预料的 Bug。\n\n如果真的发生了奇怪的问题，不用向作者提供反馈。"),
-            XCL2.App.Services.Loc.T("Str_Legacy_f9919eeeca124cf8", "千万别点"));
-
-        switch (choice)
-        {
-            case XclDangerFourChoiceResult.Cancel:
-                // 取消：严格什么都不做。
-                return;
-
-            case XclDangerFourChoiceResult.Confirm1:
-                // 第一个“确定”：10% -> BV12rMQ6yEP2；90% -> BV1GJ411x7h7。
-                await OpenDoNotClickUrlAsync(_doNotClickRandom.Next(100) < 10 ? DoNotClickVideoA : DoNotClickVideoB);
-                return;
-
-            case XclDangerFourChoiceResult.Confirm2:
-                // 第二个“确定”：20% -> BV1GJ411x7h7；70% -> BV12rMQ6yEP2；10% -> BV1XUoEBDEek。
-                var roll = _doNotClickRandom.Next(100);
-                await OpenDoNotClickUrlAsync(roll < 20 ? DoNotClickVideoB : roll < 90 ? DoNotClickVideoA : DoNotClickVideoC);
-                return;
-
-            case XclDangerFourChoiceResult.Confirm3:
-                // 红色“确定”：不再固定跳视频，而是无视当前日期，随机启用一个正常只会在
-                // 4 月 1 日出现的彩蛋。状态仅保存在本次启动器进程中，重启后自动消失；
-                // 小白旗/F1 和10秒后的提醒中心消息沿用正式愚人节逻辑，不创建原生恢复弹窗。
-                AprilFoolsService.ActivateRandomSessionEffect();
-                return;
-        }
-    }
-
-    private static async Task OpenDoNotClickUrlAsync(string url)
-    {
-        try
-        {
-            var destination = await EasterEggVideoLink.ResolveAsync(url);
-            XCL2.App.Services.ExternalLinkService.OpenInBrowser(destination);
-        }
-        catch
-        {
-            // 这是彩蛋入口；没有默认浏览器等极端环境下静默失败，不影响百宝箱其它功能。
-        }
-    }
+    private void DoNotClickButton_Click(object sender, RoutedEventArgs e)
+        => AprilFoolsUi.PlayToolboxPrank();
 
 }
 

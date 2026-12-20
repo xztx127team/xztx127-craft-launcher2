@@ -23,6 +23,18 @@ public partial class MainWindow
     private ScrollViewer? _previewIslandScroll;
     private bool _previewIslandWasCompact;
     private PreviewStylePreferences? _lastAppliedPreviewDesign;
+    private PreviewStylePreferences? _lastAppearanceStyle;
+    private long _previewThemeRevision;
+    private (bool Enabled, bool Blue, bool Dark, bool HighContrast, bool LowPerformance, bool Compatibility,
+        int WallpaperOpacity, long ThemeRevision, string Language)? _lastAppearanceInputs;
+    private (PreviewResponsiveLayoutPolicy.ShellLayout Metrics, PreviewBrandStyle Brand,
+        FlowDirection Direction, bool DynamicIsland, Border? Island)? _lastHeaderInputs;
+
+    private void PreviewThemeAppearanceChanged()
+    {
+        _previewThemeRevision++;
+        QueuePreviewAppearanceRefresh();
+    }
 
     private void QueuePreviewAppearanceRefresh()
     {
@@ -37,6 +49,11 @@ public partial class MainWindow
 
     private void RefreshPreviewAppearance()
     {
+        var config = ConfigService.Config;
+        var inputs = (_previewVisualMode, config.PreviewBluePage, ThemeService.CurrentIsDarkMode,
+            SystemParameters.HighContrast, config.LowPerformanceMode, WindowsCompatibilityService.Current.IsEnabled,
+            ThemeService.WallpaperPanelOpacityPercent, _previewThemeRevision, LocalizationService.CurrentLanguageCode);
+        if (_lastAppearanceInputs == inputs && PreviewStylePolicy.Equivalent(_lastAppearanceStyle, config.PreviewStyle)) return;
         _previewStyleResources.Restore();
         _previewPagePalette.Apply(this, _previewVisualMode, ConfigService.Config.PreviewBluePage, ThemeService.CurrentIsDarkMode);
         _previewStyleResources.Apply(this, ConfigService.Config.PreviewStyle, _previewVisualMode, ConfigService.Config.LowPerformanceMode);
@@ -57,10 +74,13 @@ public partial class MainWindow
         if (_previewVisualMode && !PreviewStylePolicy.Equivalent(_lastAppliedPreviewDesign, ConfigService.Config.PreviewStyle))
         {
             _lastAppliedPreviewDesign = PreviewStylePolicy.Normalize(ConfigService.Config.PreviewStyle);
-            RaisePreviewStateChanged();
+            if (!_previewSwitching) RaisePreviewStateChanged();
         }
+        _lastAppearanceInputs = inputs;
+        _lastAppearanceStyle = PreviewStylePolicy.Normalize(config.PreviewStyle);
         if (!_previewVisualMode)
         {
+            _lastHeaderInputs = null;
             if (PreviewPageColorButton.ContextMenu is { } menu) menu.IsOpen = false;
             return;
         }
@@ -103,12 +123,16 @@ public partial class MainWindow
         if (!_previewVisualMode) return;
         // AppBodyGrid is already measured after the user's layout zoom and OS DPI conversion.
         var metrics = PreviewResponsiveLayoutPolicy.Shell(width, AppBodyGrid.ActualHeight);
+        var design = PreviewStylePolicy.Normalize(ConfigService.Config.PreviewStyle);
+        var inputs = (metrics, design.Brand, FlowDirection, design.DynamicIsland, _previewIslandContainer);
+        if (_lastHeaderInputs == inputs) return;
+        _lastHeaderInputs = inputs;
         var stacked = metrics.StackNavigation;
         Grid.SetRow(PreviewCategoryScroll, stacked ? 1 : 0);
         Grid.SetColumn(PreviewCategoryScroll, stacked ? 0 : 1);
         Grid.SetColumnSpan(PreviewCategoryScroll, stacked ? 3 : 1);
         PreviewCategoryScroll.Margin = new Thickness(stacked ? 0 : 12, stacked ? 6 : 0, stacked ? 0 : 12, 0);
-        PreviewCategoryScroll.HorizontalContentAlignment = PreviewStylePolicy.Normalize(ConfigService.Config.PreviewStyle).Brand == PreviewBrandStyle.Microsoft
+        PreviewCategoryScroll.HorizontalContentAlignment = design.Brand == PreviewBrandStyle.Microsoft
             ? FlowDirection == FlowDirection.RightToLeft ? HorizontalAlignment.Right : HorizontalAlignment.Left : HorizontalAlignment.Center;
         PreviewBrandGroup.Visibility = metrics.HideBrand ? Visibility.Collapsed : Visibility.Visible;
         PreviewBrandGroup.MaxWidth = metrics.Compact ? 144 : 180;
@@ -133,11 +157,11 @@ public partial class MainWindow
         {
             Grid.SetRow(_previewIslandContainer, stacked ? 2 : 1);
             _previewIslandContainer.MaxWidth = metrics.IslandWidth;
-            _previewIslandStatus!.MaxWidth = Math.Max(40, metrics.IslandWidth - 72);
+            _previewIslandStatus!.MaxWidth = Math.Max(40, metrics.IslandWidth - 96);
             _previewIslandScroll!.MaxHeight = metrics.IslandDetailsHeight;
             if (metrics.Compact && !_previewIslandWasCompact) _previewStatusIsland!.IsExpanded = false;
             _previewIslandWasCompact = metrics.Compact;
-            var show = metrics.ShowStatusIsland && PreviewStylePolicy.Normalize(ConfigService.Config.PreviewStyle).DynamicIsland;
+            var show = metrics.ShowStatusIsland && design.DynamicIsland;
             _previewIslandContainer.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (!show) _previewStatusIsland!.IsExpanded = false;
         }
@@ -217,9 +241,14 @@ public partial class MainWindow
             _previewIslandScroll = new ScrollViewer { Content = islandBody,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 CanContentScroll = false, MaxHeight = metrics.IslandDetailsHeight };
+            var capsule = new DockPanel { LastChildFill = true, Margin = new Thickness(2, 2, 2, 2) };
+            var indicator = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Margin = new Thickness(0,0,9,0), VerticalAlignment = VerticalAlignment.Center };
+            indicator.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, SystemParameters.HighContrast ? "PreviewIslandTextBrush" : "SuccessTextBrush");
+            capsule.Children.Add(indicator);
+            capsule.Children.Add(_previewIslandStatus);
             _previewStatusIsland = new Expander
             {
-                Header = _previewIslandStatus, Content = _previewIslandScroll,
+                Header = capsule, Content = _previewIslandScroll,
                 Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 5, 12, 5),
                 ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_4a2a4f1a416d7cf3", "启动状态 · 展开查看详情；窄小窗口中会自动收起")
@@ -228,6 +257,11 @@ public partial class MainWindow
             _previewStatusIsland.SetResourceReference(AutomationProperties.NameProperty, "Str_Preview_LiveSummary");
             _previewIslandContainer = new Border { CornerRadius = new CornerRadius(22), HorizontalAlignment = HorizontalAlignment.Center,
                 Child = _previewStatusIsland, Margin = new Thickness(0, 6, 0, 0), MaxWidth = metrics.IslandWidth };
+            _previewIslandContainer.Padding = new Thickness(6,2,6,2);
+            _previewIslandContainer.BorderThickness = new Thickness(1);
+            _previewIslandContainer.SetResourceReference(Border.BorderBrushProperty, "PreviewCardBorderBrush");
+            _previewStatusIsland.Expanded += (_, _) => _previewIslandContainer.CornerRadius = new CornerRadius(16);
+            _previewStatusIsland.Collapsed += (_, _) => _previewIslandContainer.CornerRadius = new CornerRadius(22);
             _previewIslandContainer.SetResourceReference(Border.BackgroundProperty, "PreviewIslandBrush");
             // Navigation and status stay in measured rows. Details have their own bounded scroll viewport.
             while (PreviewHeaderLayout.RowDefinitions.Count < 3)
@@ -258,7 +292,8 @@ public partial class MainWindow
     private sealed class PreviewStatusSummaryConverter : IMultiValueConverter
     {
         public object Convert(object[] values, Type targetType, object parameter, System.Globalization.CultureInfo culture)
-            => values.OfType<string>().FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "";
+            => values.OfType<string>().Select(value => value.Trim().Replace('\n', ' ').Replace('\r', ' '))
+                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "XCL2";
         public object[] ConvertBack(object value, Type[] targetTypes, object parameter, System.Globalization.CultureInfo culture)
             => throw new NotSupportedException();
     }

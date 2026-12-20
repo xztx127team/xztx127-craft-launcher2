@@ -10,6 +10,7 @@ internal static class JavaExecutableArchitecture
         if (string.IsNullOrWhiteSpace(path)) return null;
         try
         {
+            path = JavaEnvironmentPaths.ResolveExecutable(path) ?? path;
             using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             return ReadBitness(stream);
         }
@@ -32,6 +33,7 @@ internal static class JavaExecutableArchitecture
         if (string.IsNullOrWhiteSpace(path)) return null;
         try
         {
+            path = JavaEnvironmentPaths.ResolveExecutable(path) ?? path;
             using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             return ReadMachine(stream) switch
             {

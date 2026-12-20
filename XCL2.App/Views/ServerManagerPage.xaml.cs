@@ -7,7 +7,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using XCL2.App.Models;
@@ -24,12 +23,12 @@ namespace XCL2.App.Views;
 public partial class ServerManagerPage : UserControl
 {
     private readonly MainWindow _owner;
-    private readonly ServerCoreDownloadService _coreService = new();
+    private readonly Lazy<ServerCoreDownloadService> _coreService = new(() => new ServerCoreDownloadService());
     private readonly JavaService _javaService = new();
 
     private ServerCoreType _selectedCoreType = ServerCoreType.Vanilla;
-    private readonly ObservableCollection<string> _mcVersions = new();
-    private readonly ObservableCollection<ServerCoreBuild> _buildVersions = new();
+    private List<string> _mcVersions = new();
+    private List<ServerCoreBuild> _buildVersions = new();
 
     // 旧版支持“下载后手动运行安装器/BuildTools”，新版改为下载队列自动完成整条流水线。
     // 两套能力都保留：默认自动执行；自动执行失败后把下载产物留在这里，允许用户修复 Java/Git/网络后手动重试。
@@ -55,7 +54,8 @@ public partial class ServerManagerPage : UserControl
     private Action? _pendingServerResourceDebouncedAction;
     private int _serverResourceSearchSeq;
     private bool _serverResourcePanelLoaded;
-    private int _instanceRefreshGeneration;
+    private readonly SemaphoreSlim _cardReaders = new(2);
+    private Lazy<string?> _serverLanAddress = new(ServerConnectionInfoService.GetLocalLanIPv4);
     private CancellationTokenSource? _instanceRefreshCancellation;
     private bool _instanceRefreshNeeded = true;
     private int _mcVersionRequest;
@@ -77,6 +77,10 @@ public partial class ServerManagerPage : UserControl
     {
         _owner = owner;
         InitializeComponent();
+        ServerHomeTiles.SizeChanged += (_, change) =>
+        {
+            if (change.WidthChanged) ServerHomeTiles.Columns = change.NewSize.Width < 490 ? 1 : 2;
+        };
         KeyDown += (_, e) =>
         {
             if (e.Handled || e.Key != Key.Escape || Keyboard.Modifiers != ModifierKeys.None
@@ -88,6 +92,10 @@ public partial class ServerManagerPage : UserControl
         McVersionCombo.ItemsSource = _mcVersions;
         BuildVersionCombo.ItemsSource = _buildVersions;
         BuildVersionCombo.DisplayMemberPath = nameof(ServerCoreBuild.DisplayVersion);
+        BuildVersionCombo.SelectionChanged += (_, _) => UpdateCoreDownloadAvailability();
+        McVersionCombo.IsEnabled = false;
+        BuildVersionCombo.IsEnabled = false;
+        DownloadCoreBtn.IsEnabled = false;
 
         TargetDirBox.Text = System.IO.Path.Combine(App.DataDir, "servers");
 
@@ -107,6 +115,12 @@ public partial class ServerManagerPage : UserControl
             _owner.ServerInstanceService.InstanceAdded += OnInstanceAddedByBackgroundTask;
             PresentationPreferencesService.Changed += OnAddressDisplayChanged;
             ResumeInstanceRefresh();
+            ResumeCoreCatalog();
+        };
+        CorePanel.IsVisibleChanged += (_, e) =>
+        {
+            if ((bool)e.NewValue) ResumeCoreCatalog();
+            else CancelCoreCatalogRequests();
         };
         InstancesPanel.IsVisibleChanged += (_, e) =>
         {
@@ -118,6 +132,7 @@ public partial class ServerManagerPage : UserControl
             _owner.ServerInstanceService.InstanceAdded -= OnInstanceAddedByBackgroundTask;
             PresentationPreferencesService.Changed -= OnAddressDisplayChanged;
             CancelInstanceRefresh();
+            CancelCoreCatalogRequests();
             _instanceRefreshNeeded = true;
             _serverResourceDebounceTimer?.Stop();
         };
@@ -125,7 +140,6 @@ public partial class ServerManagerPage : UserControl
         _initialized = true;
         Category_Checked(CatHome, new RoutedEventArgs()); // 补上初始化阶段被跳过的那次面板显隐
 
-        _ = LoadMcVersionsAsync();
     }
 
     private void ServerListMenu_Click(object sender, RoutedEventArgs e)
@@ -190,6 +204,8 @@ public partial class ServerManagerPage : UserControl
         ListPanelsHost.Visibility = Visibility.Visible;
 
         if (tag == "instances") ResumeInstanceRefresh();
+        if (tag == "core") ResumeCoreCatalog();
+        else CancelCoreCatalogRequests();
         if (tag == "plugins")
         {
             InitServerResourcePanel();
@@ -204,17 +220,21 @@ public partial class ServerManagerPage : UserControl
         }
     }
 
-    private async void CoreType_Checked(object sender, RoutedEventArgs e)
+    private void CoreType_Checked(object sender, RoutedEventArgs e)
     {
         if (!_initialized) return; // 同上：避免 InitializeComponent() 解析阶段的默认选中触发未初始化字段访问
         if (sender is not RadioButton rb || rb.Tag is not string tag) return;
         if (!Enum.TryParse<ServerCoreType>(tag, out var coreType)) return;
-        _selectedCoreType = coreType;
+        if (_selectedCoreType != coreType)
+        {
+            _selectedCoreType = coreType;
+            CancelCoreCatalogRequests();
+            ClearCoreCatalog();
+        }
 
         // Vanilla 没有单独的"构建版本"概念，隐藏该栏；Spigot 走 BuildTools 本地编译同样没有
-        // build 号概念（只需要选 MC 版本），也隐藏；其余类型显示对应标签
-        BuildVersionPanel.Visibility = coreType is ServerCoreType.Vanilla or ServerCoreType.Spigot
-            ? Visibility.Collapsed : Visibility.Visible;
+        // build 号概念（只需要选 MC 版本）；NeoForge 首级就是完整安装器版本。
+        BuildVersionPanel.Visibility = RequiresCoreBuild(coreType) ? Visibility.Visible : Visibility.Collapsed;
         BuildVersionLabel.Text = coreType switch
         {
             ServerCoreType.Paper => XCL2.App.Services.Loc.T("Str_Legacy_a45880aa395ab1d3", "Build 号"),
@@ -228,103 +248,7 @@ public partial class ServerManagerPage : UserControl
             _ => XCL2.App.Services.Loc.T("Str_Ui_Build", "构建版本")
         };
 
-        await LoadMcVersionsAsync();
-    }
-
-    private async Task LoadMcVersionsAsync()
-    {
-        var request = ++_mcVersionRequest;
-        ++_buildVersionRequest;
-        var coreType = _selectedCoreType;
-        _mcVersions.Clear();
-        _buildVersions.Clear();
-        McVersionCombo.IsEnabled = false;
-        DownloadCoreBtn.IsEnabled = false;
-
-        try
-        {
-            List<string> versions = coreType switch
-            {
-                ServerCoreType.Vanilla => await _coreService.GetVanillaVersionsAsync(includeSnapshots: false),
-                ServerCoreType.Paper => await _coreService.GetPaperVersionsAsync(),
-                ServerCoreType.Fabric => await _coreService.GetFabricMcVersionsAsync(),
-                ServerCoreType.Forge => await _coreService.GetForgeVersionsAsync(),
-                ServerCoreType.NeoForge => await LoadNeoForgeMcVersionPlaceholderAsync(),
-                ServerCoreType.Purpur => await _coreService.GetPurpurVersionsAsync(),
-                ServerCoreType.Folia => await _coreService.GetFoliaVersionsAsync(),
-                ServerCoreType.Velocity => await _coreService.GetVelocityVersionsAsync(),
-                ServerCoreType.Waterfall => await _coreService.GetWaterfallVersionsAsync(),
-                ServerCoreType.Spigot => await _coreService.GetVanillaVersionsAsync(includeSnapshots: false),
-                _ => new List<string>()
-            };
-
-            if (request != _mcVersionRequest || coreType != _selectedCoreType) return;
-            // 快速切换核心时只接收最后一次请求，避免旧列表返回导致第二次布局和闪动。
-            foreach (var v in versions) _mcVersions.Add(v);
-
-            if (_mcVersions.Count > 0) McVersionCombo.SelectedIndex = 0;
-        }
-        catch (Exception ex)
-        {
-            if (request != _mcVersionRequest) return;
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_31bc3bf2c0773f8d", "[获取版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Versions", "获取版本列表失败"));
-        }
-        finally
-        {
-            if (request == _mcVersionRequest)
-            {
-                McVersionCombo.IsEnabled = true;
-                DownloadCoreBtn.IsEnabled = true;
-            }
-        }
-    }
-
-    /// <summary>
-    /// NeoForge 的版本号是独立编号（如 21.1.100），不是直接的 MC 版本号；
-    /// 这里直接把 NeoForge 版本号本身列出来供用户选择，"MC 版本"栏对 NeoForge 而言
-    /// 实际展示的就是完整 NeoForge 版本号，下载时二者取值相同。
-    /// 后续如果要做"输入 MC 版本反查 NeoForge 版本"的映射，需要额外解析 NeoForge 版本号的命名约定，
-    /// 当前先用该更简单但完全可用的方式实现。
-    /// </summary>
-    private async Task<List<string>> LoadNeoForgeMcVersionPlaceholderAsync()
-        => await _coreService.GetNeoForgeVersionsAsync();
-
-    private async void McVersionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        var request = ++_buildVersionRequest;
-        var coreType = _selectedCoreType;
-        _buildVersions.Clear();
-        if (McVersionCombo.SelectedItem is not string mcVersion) return;
-        if (_selectedCoreType == ServerCoreType.Vanilla) return;
-        if (_selectedCoreType == ServerCoreType.NeoForge) return; // NeoForge 的"版本"栏就是完整版本号，无需二级选择
-        if (_selectedCoreType == ServerCoreType.Spigot) return; // Spigot 走本地编译，没有 build 号可选
-
-        try
-        {
-            List<ServerCoreBuild> builds = coreType switch
-            {
-                ServerCoreType.Paper => await _coreService.GetPaperBuildsAsync(mcVersion),
-                ServerCoreType.Fabric => await _coreService.GetFabricLoaderVersionsAsync(),
-                ServerCoreType.Forge => await _coreService.GetForgeInstallerVersionsAsync(mcVersion),
-                ServerCoreType.Purpur => await _coreService.GetPurpurBuildsAsync(mcVersion),
-                ServerCoreType.Folia => await _coreService.GetFoliaBuildsAsync(mcVersion),
-                ServerCoreType.Velocity => await _coreService.GetVelocityBuildsAsync(mcVersion),
-                ServerCoreType.Waterfall => await _coreService.GetWaterfallBuildsAsync(mcVersion),
-                _ => new List<ServerCoreBuild>()
-            };
-
-            if (request != _buildVersionRequest || coreType != _selectedCoreType ||
-                !string.Equals(McVersionCombo.SelectedItem as string, mcVersion, StringComparison.Ordinal)) return;
-            foreach (var b in builds) _buildVersions.Add(b);
-
-            var recommended = builds.FirstOrDefault(b => b.IsRecommended);
-            BuildVersionCombo.SelectedItem = recommended ?? builds.FirstOrDefault();
-        }
-        catch (Exception ex)
-        {
-            if (request != _buildVersionRequest) return;
-            ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Build_List_This_Is_Us", "获取构建版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_4ddf6bfa23548f0d", "[获取构建版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Builds", "获取构建版本列表失败"));
-        }
+        ResumeCoreCatalog();
     }
 
     private void BrowseTargetDir_Click(object sender, RoutedEventArgs e)
@@ -337,6 +261,11 @@ public partial class ServerManagerPage : UserControl
 
     private void DownloadCore_Click(object sender, RoutedEventArgs e)
     {
+        if (!IsCoreDownloadReady())
+        {
+            MessageBoxDialog.ShowInfo(Loc.T("Str_Server_ChooseReadyCoreVersion", "请等待版本列表加载完成，并选择有效的版本及构建号。"));
+            return;
+        }
         if (McVersionCombo.SelectedItem is not string mcVersion)
         {
             MessageBoxDialog.ShowInfo(Loc.T("Str_Cs_Please_Choose_A_Minecraft_Version_First", "请先选择 Minecraft 版本。"));
@@ -368,7 +297,7 @@ public partial class ServerManagerPage : UserControl
         };
 
         // Forge 的"构建版本"下拉框里存的就是完整安装器版本号（mcVer-forgeVer），
-        // NeoForge 则直接用选中的 McVersion 本身（见 LoadNeoForgeMcVersionPlaceholderAsync 的说明）
+        // NeoForge 首级列表就是完整安装器版本，直接使用选中的 McVersion。
         if (_selectedCoreType == ServerCoreType.Forge) req.InstallerVersion = buildVersion;
         else if (_selectedCoreType == ServerCoreType.NeoForge) req.InstallerVersion = mcVersion;
         else req.BuildOrLoaderVersion = buildVersion;
@@ -389,7 +318,7 @@ public partial class ServerManagerPage : UserControl
             var progress = item.CreateProgress();
             var textProgress = item.CreateTextProgress();
 
-            var result = await _coreService.DownloadAsync(req, progress, ct);
+            var result = await _coreService.Value.DownloadAsync(req, progress, ct);
 
             string launchTarget;
             bool launchTargetIsScript = false;
@@ -409,13 +338,13 @@ public partial class ServerManagerPage : UserControl
                     if (result.RequiresBuild)
                     {
                         item.StatusText = Loc.T("Str_Cs_Building_Spigot_With_Buildtools", "正在用 BuildTools 编译 Spigot");
-                        resultPath = await _coreService.RunSpigotBuildToolsAsync(
+                        resultPath = await _coreService.Value.RunSpigotBuildToolsAsync(
                             result.DownloadedFilePath, req.TargetDir, javaPath, mcVersion, textProgress, ct);
                     }
                     else
                     {
                         item.StatusText = Loc.T("Str_Cs_Running_The_Installer", "正在运行安装器");
-                        resultPath = await _coreService.RunForgeInstallerAsync(
+                        resultPath = await _coreService.Value.RunForgeInstallerAsync(
                             result.DownloadedFilePath, req.TargetDir, javaPath, textProgress, ct);
                     }
 
@@ -520,12 +449,12 @@ public partial class ServerManagerPage : UserControl
             {
                 if (string.IsNullOrWhiteSpace(mcVersion))
                     throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_ae931b2401ea2d26", "内部错误：缺少 Spigot 编译所需的 Minecraft 版本号。"));
-                resultPath = await _coreService.RunSpigotBuildToolsAsync(
+                resultPath = await _coreService.Value.RunSpigotBuildToolsAsync(
                     result.DownloadedFilePath, targetDir, javaPath, mcVersion, progress);
             }
             else
             {
-                resultPath = await _coreService.RunForgeInstallerAsync(
+                resultPath = await _coreService.Value.RunForgeInstallerAsync(
                     result.DownloadedFilePath, targetDir, javaPath, progress);
             }
 
@@ -731,147 +660,137 @@ public partial class ServerManagerPage : UserControl
         OpenServerProperties(instance);
     }
 
-    private sealed record InstanceCardData(ServerInstance Instance, int Port, string ConnectionText, ImageSource? Icon);
+    private sealed class ServerListEntry(ServerInstance instance, bool favorite)
+    {
+        public ServerInstance Instance { get; } = instance;
+        public bool Favorite { get; } = favorite;
+    }
+
+    private sealed record InstanceCardData(ServerInstance Instance, bool Favorite, int Port, string ConnectionText, ImageSource? Icon, ServerInstanceHealth Health);
 
     private void CancelInstanceRefresh()
     {
-        ++_instanceRefreshGeneration;
+        _instanceRefreshNeeded = true;
         _instanceRefreshCancellation?.Cancel();
+        _instanceRefreshCancellation?.Dispose();
         _instanceRefreshCancellation = null;
+        InstanceListPanel.ItemsSource = null;
     }
 
     private void ResumeInstanceRefresh()
     {
-        // 托盘隐藏或卸载会取消未完成的读取；重新可见时只恢复那次待加载任务。
-        // IsVisibleChanged 与 Category_Checked/Loaded 可能在同一次调用栈触发，
-        // 已有 CTS 时不再重复启动，完成后的列表也无需因窗口显示而重新读取。
-        if (_initialized && IsLoaded && InstancesPanel.IsVisible && _instanceRefreshNeeded &&
-            _instanceRefreshCancellation == null)
+        if (_initialized && IsLoaded && InstancesPanel.IsVisible && _instanceRefreshNeeded)
             RefreshInstanceList();
     }
 
-    private async void RefreshInstanceList()
+    private void RefreshInstanceList()
     {
         _instanceRefreshNeeded = true;
         if (!IsLoaded || !InstancesPanel.IsVisible) return;
         CancelInstanceRefresh();
-        var generation = _instanceRefreshGeneration;
-        var cancellation = new CancellationTokenSource();
-        _instanceRefreshCancellation = cancellation;
-        var token = cancellation.Token;
-        var config = _owner.ConfigService.Config;
-        config.FavoriteServerIds ??= new(); config.RecentServerIds ??= new();
-        var allInstances = _owner.ServerInstanceService.Instances.ToArray();
-        var instances = (_serverListFilter == "favorites" ? allInstances.Where(i => config.FavoriteServerIds.Contains(i.Id))
-            : _serverListFilter == "recent" ? allInstances.Where(i => config.EnableRecentServerHistory && config.RecentServerIds.Contains(i.Id))
-                .OrderBy(i => config.RecentServerIds.IndexOf(i.Id)) : allInstances.AsEnumerable()).ToArray();
-        ServerListMenuButton.Content = _serverListFilter == "favorites" ? XCL2.App.Services.Loc.T("Str_Legacy_76eb9de646f6c889", "已收藏 ▾") : _serverListFilter == "recent" ? XCL2.App.Services.Loc.T("Str_Legacy_76144f72622246d0", "最近启动 ▾") : XCL2.App.Services.Loc.T("Str_Legacy_1c0141c77420b392", "筛选与更多 ▾");
-        UiAnimationHelper.Reset(InstanceListPanel);
-        InstanceListPanel.Children.Clear();
+        _instanceRefreshCancellation = new CancellationTokenSource();
+        _serverLanAddress = new(ServerConnectionInfoService.GetLocalLanIPv4);
 
-        if (instances.Length == 0)
+        var config = _owner.ConfigService.Config;
+        var favorites = (config.FavoriteServerIds ??= new()).ToHashSet();
+        var all = _owner.ServerInstanceService.Instances;
+        IEnumerable<ServerInstance> filtered = all.OfType<ServerInstance>();
+        if (_serverListFilter == "favorites")
+            filtered = filtered.Where(i => favorites.Contains(i.Id));
+        else if (_serverListFilter == "recent")
         {
-            InstanceListPanel.Children.Add(new TextBlock
-            {
-                Text = allInstances.Length == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_3e423d370c019f21", "还没有创建任何服务器，点击右上角「创建服务器」开始。")
-                    : _serverListFilter == "recent" && !config.EnableRecentServerHistory ? XCL2.App.Services.Loc.T("Str_Legacy_8c94d89ffe63b0e9", "最近启动记录默认关闭。可在「筛选与更多」菜单中开启，或切回所有服务器。")
-                    : XCL2.App.Services.Loc.T("Str_Legacy_14984f9573d0c7ee", "此筛选下没有服务器。可在卡片的更多菜单中收藏，或切回所有服务器。"),
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush"),
-                Margin = new Thickness(0, 20, 0, 0),
-                HorizontalAlignment = HorizontalAlignment.Center
-            });
-            _instanceRefreshNeeded = false;
-            _instanceRefreshCancellation = null;
-            cancellation.Dispose();
-            return;
+            var rank = new Dictionary<string, int>();
+            if (config.EnableRecentServerHistory)
+                foreach (var id in config.RecentServerIds ??= new())
+                    if (id != null) rank.TryAdd(id, rank.Count);
+            filtered = filtered.Where(i => i.Id != null && rank.ContainsKey(i.Id)).OrderBy(i => rank[i.Id]);
         }
 
-        InstanceListPanel.Children.Add(LoadingPlaceholderFactory.Create(XCL2.App.Services.Loc.T("Str_Legacy_7135a1abc998278f", "正在读取服务器信息")));
+        var entries = filtered.Select(i => new ServerListEntry(i, favorites.Contains(i.Id))).ToArray();
+        ServerListMenuButton.Content = _serverListFilter == "favorites" ? Loc.T("Str_Legacy_76eb9de646f6c889", "已收藏 ▾")
+            : _serverListFilter == "recent" ? Loc.T("Str_Legacy_76144f72622246d0", "最近启动 ▾")
+            : Loc.T("Str_Legacy_1c0141c77420b392", "筛选与更多 ▾");
+        if (entries.Length == 0)
+            InstanceListEmpty.Text = all.Count == 0 ? Loc.T("Str_Legacy_3e423d370c019f21", "还没有创建任何服务器，点击右上角「创建服务器」开始。")
+                : _serverListFilter == "recent" && !config.EnableRecentServerHistory ? Loc.T("Str_Legacy_8c94d89ffe63b0e9", "最近启动记录默认关闭。可在「筛选与更多」菜单中开启，或切回所有服务器。")
+                : Loc.T("Str_Legacy_14984f9573d0c7ee", "此筛选下没有服务器。可在卡片的更多菜单中收藏，或切回所有服务器。");
+        InstanceListEmpty.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _instanceRefreshNeeded = false;
+        InstanceListPanel.ItemsSource = entries;
+    }
 
-        // 文件读取、DNS 和图片解码原来在每张卡片的 UI 构造中同步执行。
-        // 后台只读取快照/生成冻结的图像，WPF 控件始终留在 UI 线程创建。
-        var requests = instances.Select(instance => (
-            Instance: instance,
-            Snapshot: new ServerInstance
-            {
-                Directory = instance.Directory,
-                CoreType = instance.CoreType,
-                ServerPort = instance.ServerPort
-            },
-            IconPath: instance.IconPath,
-            RunningPort: _owner.ServerProcessManager.GetRunning(instance.Id)?.ServerPort)).ToArray();
+    private void InstanceCard_Loaded(object sender, RoutedEventArgs e) => LoadVisibleCard((ContentControl)sender);
+
+    private void InstanceCard_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        var host = (ContentControl)sender;
+        if (host.IsLoaded) LoadVisibleCard(host);
+    }
+
+    private void InstanceCard_Unloaded(object sender, RoutedEventArgs e) => ClearCard((ContentControl)sender);
+
+    private static void ClearCard(ContentControl host)
+    {
+        (host.Tag as CancellationTokenSource)?.Cancel();
+        host.Tag = null;
+        host.Content = null;
+    }
+
+    private async void LoadVisibleCard(ContentControl host)
+    {
+        ClearCard(host);
+        if (_instanceRefreshCancellation == null || host.DataContext is not ServerListEntry entry) return;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_instanceRefreshCancellation.Token);
+        host.Tag = cancel;
+        var token = cancel.Token;
+        var instance = entry.Instance;
+        host.Content = new TextBlock { Text = instance.DisplayName, Margin = new Thickness(16, 12, 16, 12) };
         try
         {
-            var data = await Task.Run(() =>
+            await _cardReaders.WaitAsync(token);
+            InstanceCardData data;
+            try
             {
-                token.ThrowIfCancellationRequested();
-                var ip = ServerConnectionInfoService.GetLocalLanIPv4();
-                return requests.Select(request =>
+                var runningPort = _owner.ServerProcessManager.GetRunning(instance.Id)?.ServerPort;
+                var snapshot = new ServerInstance
+                {
+                    Directory = instance.Directory, CoreType = instance.CoreType, LaunchTarget = instance.LaunchTarget,
+                    LaunchTargetIsScript = instance.LaunchTargetIsScript, ServerPort = instance.ServerPort
+                };
+                var iconPath = instance.IconPath;
+                var lanAddress = _serverLanAddress;
+                data = await Task.Run(() =>
                 {
                     token.ThrowIfCancellationRequested();
                     int port;
-                    try { port = request.RunningPort ?? ServerPortService.ReadPort(request.Snapshot); }
-                    catch { port = request.Snapshot.ServerPort ?? ServerPortService.DefaultPort; }
-                    BitmapImage? icon = null;
-                    if (!string.IsNullOrWhiteSpace(request.IconPath))
+                    try { port = runningPort ?? ServerPortService.ReadPort(snapshot); }
+                    catch { port = snapshot.ServerPort ?? ServerPortService.DefaultPort; }
+                    ImageSource? icon = null;
+                    if (!string.IsNullOrWhiteSpace(iconPath))
                     {
-                        try
-                        {
-                            using var stream = File.OpenRead(request.IconPath);
-                            var bitmap = new BitmapImage();
-                            bitmap.BeginInit();
-                            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                            bitmap.DecodePixelWidth = 80;
-                            bitmap.StreamSource = stream;
-                            bitmap.EndInit();
-                            bitmap.Freeze();
-                            icon = bitmap;
-                        }
-                        catch { /* 图标损坏或已移除时使用原占位图标。 */ }
+                        try { icon = CaptureImagePreview.Read(iconPath, 80, 80); }
+                        catch { /* 图标损坏或已移除时使用占位图标。 */ }
                     }
-                    var address = ip != null ? $"{ip}:{port}" : $"localhost:{port}";
-                    return new InstanceCardData(request.Instance, port, address, icon);
-                }).ToArray();
-            }, token);
-
-            if (generation != _instanceRefreshGeneration || !IsLoaded || !InstancesPanel.IsVisible) return;
-            var cards = new List<Border>(data.Length);
-            foreach (var entry in data)
-            {
-                token.ThrowIfCancellationRequested();
-                entry.Instance.ServerPort = entry.Port;
-                cards.Add(BuildInstanceCard(entry));
-                // 大列表分批生成，给加载图标与用户输入留下调度机会。
-                if (cards.Count % 4 == 0)
-                    await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
-                if (generation != _instanceRefreshGeneration || !IsLoaded || !InstancesPanel.IsVisible) return;
+                    token.ThrowIfCancellationRequested();
+                    var address = $"{lanAddress.Value ?? "localhost"}:{port}";
+                    return new InstanceCardData(instance, entry.Favorite, port, address, icon, ServerInstanceHealth.Inspect(snapshot));
+                }, token);
             }
-            var animate = !UiAnimationHelper.HasActivePageAncestor(InstanceListPanel);
-            if (animate) UiAnimationHelper.PrepareEntrance(InstanceListPanel);
-            InstanceListPanel.Children.Clear();
-            foreach (var card in cards) InstanceListPanel.Children.Add(card);
-            _instanceRefreshNeeded = false;
-            if (animate) UiAnimationHelper.StartPreparedEntrance(InstanceListPanel);
+            finally { _cardReaders.Release(); }
+            token.ThrowIfCancellationRequested();
+            instance.ServerPort = data.Port;
+            host.Content = BuildInstanceCard(data);
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (generation != _instanceRefreshGeneration) return;
-            InstanceListPanel.Children.Clear();
-            InstanceListPanel.Children.Add(new TextBlock
-            {
-                Text = XCL2.App.Services.Loc.T("Str_Legacy_7cc6f48bedb2b751", "服务器信息加载失败，请重新打开服务器列表。"),
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(12)
-            });
-            _instanceRefreshNeeded = false;
+            if (token.IsCancellationRequested) return;
+            host.Content = new TextBlock { Text = instance.DisplayName + " — " + Loc.T("Str_Legacy_7cc6f48bedb2b751", "服务器信息加载失败，请重新打开服务器列表。"), TextWrapping = TextWrapping.Wrap };
             System.Diagnostics.Debug.WriteLine($"[服务器列表加载失败] {ex}");
         }
         finally
         {
-            if (ReferenceEquals(_instanceRefreshCancellation, cancellation)) _instanceRefreshCancellation = null;
-            cancellation.Dispose();
+            if (ReferenceEquals(host.Tag, cancel)) host.Tag = null;
         }
     }
 
@@ -918,12 +837,12 @@ public partial class ServerManagerPage : UserControl
         titleLine.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         titleLine.Children.Add(new TextBlock
         {
-            Text = (_owner.ConfigService.Config.FavoriteServerIds?.Contains(instance.Id) == true ? "★ " : "") + instance.DisplayName,
+            Text = (data.Favorite ? "★ " : "") + instance.DisplayName,
             ToolTip = instance.DisplayName, TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = 15, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center
         });
-        var statusText = new TextBlock { Text = isRunning ? XCL2.App.Services.Loc.T("Str_Legacy_db6874422884f714", "运行中") : XCL2.App.Services.Loc.T("Str_Legacy_f2a9a78f242877de", "已停止"), FontSize = 11 };
-        statusText.SetResourceReference(TextBlock.ForegroundProperty, isRunning ? "SuccessTextBrush" : "TextSecondaryBrush");
+        var statusText = new TextBlock { Text = !isRunning && data.Health.IsDamaged ? "已损坏 / 未完成" : isRunning ? XCL2.App.Services.Loc.T("Str_Legacy_db6874422884f714", "运行中") : XCL2.App.Services.Loc.T("Str_Legacy_f2a9a78f242877de", "已停止"), FontSize = 11 };
+        statusText.SetResourceReference(TextBlock.ForegroundProperty, !isRunning && data.Health.IsDamaged ? "WarningTextBrush" : isRunning ? "SuccessTextBrush" : "TextSecondaryBrush");
         var statusBadge = new Border
         {
             CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 1), Margin = new Thickness(8, 0, 0, 0),
@@ -946,10 +865,21 @@ public partial class ServerManagerPage : UserControl
             Grid.SetColumn(defaultBadge, 2); titleLine.Children.Add(defaultBadge);
         }
         infoPanel.Children.Add(titleLine);
+        if (!string.IsNullOrWhiteSpace(data.Health.Message))
+        {
+            var healthText = new TextBlock
+            {
+                Text = data.Health.IsDamaged ? "⚠ 此服务器已损坏或安装未完成：" + data.Health.Message + "；请重新安装或补全核心。" : data.Health.Message,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 0), FontSize = 12
+            };
+            healthText.SetResourceReference(TextBlock.ForegroundProperty, "WarningTextBrush");
+            infoPanel.Children.Add(healthText);
+        }
         infoPanel.Children.Add(new TextBlock
         {
             Text = XCL2.App.Services.Loc.F("Str_Legacy_cf9afcf4de9acc2e", "{0} · MC {1} · 内存 {2}~{3}MB{4}", (instance.CoreType), (instance.McVersion), (instance.MinMemoryMb), (instance.MaxMemoryMb), ((instance.CpuLimitPercent != null ? $" · CPU上限 {instance.CpuLimitPercent}%" : ""))),
-            Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush"),
+            
             FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 4, 0, 0)
         });
@@ -966,7 +896,7 @@ public partial class ServerManagerPage : UserControl
             Text = XCL2.App.Services.Loc.F("Str_Legacy_e90d87e5f80bf908", "连接地址：{0}", (PresentationPreferencesService.FormatServerAddress(connectionText, _owner.ConfigService.Config))),
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush"),
+            
             FontSize = 12
         });
         var copyAddrBtn = new Button
@@ -1029,8 +959,8 @@ public partial class ServerManagerPage : UserControl
         }
         else
         {
-            var startBtn = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_1e80dd36772a5d5b", "▶ 启动"), Style = (Style)FindResource("PrimaryButton"), Margin = new Thickness(0, 0, 6, 0) };
-            startBtn.Click += (_, _) => StartInstance(instance);
+            var startBtn = new Button { Content = data.Health.IsDamaged ? "修复 / 重新安装" : XCL2.App.Services.Loc.T("Str_Legacy_1e80dd36772a5d5b", "▶ 启动"), Style = (Style)FindResource("PrimaryButton"), Margin = new Thickness(0, 0, 6, 0) };
+            startBtn.Click += (_, _) => { if (data.Health.IsDamaged) ReinstallInstanceCore(instance); else StartInstance(instance); };
             btnPanel.Children.Add(startBtn);
 
             var deleteBtn = new Button
@@ -1142,11 +1072,11 @@ public partial class ServerManagerPage : UserControl
 
         // "清除服务器数据"：跟卡片上的"删除"按钮不同，该会连同磁盘上的服务端文件夹
         // 一起永久删除（世界存档/插件/配置/日志全部清掉），是这批操作里最具破坏性的一个，
-        // 单独放在最后一组、并且加上警示色文字，跟前面的常规操作明显区分开。
+        // 危险操作单独分组并加粗，文字在每种主题和选中态都跟随菜单。
         var clearDataItem = new MenuItem
         {
             Header = XCL2.App.Services.Loc.T("Str_Legacy_0b4ede43ab776b27", "清除服务器数据（永久删除文件）..."),
-            Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush")
+            FontWeight = FontWeights.SemiBold
         };
         clearDataItem.Click += (_, _) => ClearServerData(instance);
         menu.Items.Add(clearDataItem);

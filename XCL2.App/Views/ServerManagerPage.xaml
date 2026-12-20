@@ -10,6 +10,7 @@
              没有提到 App.xaml 全局资源字典，两个 UserControl 之间不能直接互相引用对方的
              局部资源，最简单可靠的办法就是各自保留一份同名同内容的样式定义。 -->
         <Style x:Key="TileButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush2}"/>
@@ -40,18 +41,20 @@
             <Setter Property="CornerRadius" Value="9"/>
             <Setter Property="Margin" Value="0,0,0,12"/>
         </Style>
-        <Style x:Key="TileIconText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Style x:Key="TileIconText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="FontSize" Value="18"/>
             <Setter Property="HorizontalAlignment" Value="Center"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
-        <Style x:Key="TileTitleText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Style x:Key="TileTitleText" TargetType="TextBlock">
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="Margin" Value="0,0,0,4"/>
         </Style>
-        <Style x:Key="TileDescText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+        <Style x:Key="TileDescText" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
@@ -144,7 +147,8 @@
                     <TextBlock Grid.Row="1" Text="{DynamicResource Str_Ui_Pick_What_You_Want_To_Do_And_Jump_Straig}"
                                Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" Margin="0,0,0,14"/>
 
-                    <UniformGrid Grid.Row="2" Columns="2" Rows="2" VerticalAlignment="Top">
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <UniformGrid x:Name="ServerHomeTiles" Columns="2" VerticalAlignment="Top">
                         <Button Style="{StaticResource TileButton}" Margin="0,0,10,10" Click="TileEasySetup_Click">
                             <StackPanel>
                                 <Border Style="{StaticResource TileIconBadge}" Background="{DynamicResource TileBadgeOrangeBrush}">
@@ -185,6 +189,7 @@
                             </StackPanel>
                         </Button>
                     </UniformGrid>
+                    </ScrollViewer>
                 </Grid>
 
                 <!-- ===== 核心下载面板 ===== -->
@@ -256,7 +261,7 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="TargetDirBox" Grid.Column="0" Style="{StaticResource SearchTextBox}"
-                                     Height="34" IsReadOnly="True" Margin="0,0,8,0"/>
+                                     MinHeight="34" IsReadOnly="True" Margin="0,0,8,0"/>
                             <Button Grid.Column="1" Content="{DynamicResource Str_Ui_Browse}" Style="{StaticResource PrimaryButton}"
                                     Click="BrowseTargetDir_Click"/>
                         </Grid>
@@ -310,9 +315,26 @@
                                 Padding="16,10" Click="CreateServer_Click"/>
                     </Grid>
 
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" services:ScrollWheelBehavior.EnableFastWheel="True">
-                        <StackPanel x:Name="InstanceListPanel"/>
-                    </ScrollViewer>
+                    <ListBox x:Name="InstanceListPanel" Grid.Row="1" Background="Transparent" BorderThickness="0" Padding="0"
+                             VirtualizingPanel.CacheLength="0.5" VirtualizingPanel.CacheLengthUnit="Page"
+                             ScrollViewer.IsDeferredScrollingEnabled="True" TextSearch.TextPath="Instance.DisplayName">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <ContentControl MinHeight="98" HorizontalContentAlignment="Stretch" Focusable="False"
+                                                Loaded="InstanceCard_Loaded" Unloaded="InstanceCard_Unloaded"
+                                                DataContextChanged="InstanceCard_DataContextChanged"/>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock x:Name="InstanceListEmpty" Grid.Row="1" Visibility="Collapsed" TextWrapping="Wrap"
+                               HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,20,0,0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
                 </Grid>
 
                 <!-- ===== 服务端资源下载面板：统一承载 插件/资源包/数据包/光影包/Mod 五个分类，
@@ -343,7 +365,7 @@
                          范围之外（父级 Border 会裁掉溢出内容），看起来这一项"消失"或"点不到"。
                          改成 WrapPanel 后，空间不够时会自动换到下一行，任何窗口宽度下都能完整显示
                          并点击到，不会再被裁切到看不见/点不到的地方。 -->
-                    <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+                    <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
                         <RadioButton x:Name="SrvResPlugin" Style="{StaticResource DownloadCategoryButton}" IsChecked="True"
                                      Content="{DynamicResource Str_Ui_Plugins}" Checked="ServerResourceType_Checked" Tag="Plugin" Margin="0,0,6,4"/>
                         <RadioButton x:Name="SrvResResourcePack" Style="{StaticResource DownloadCategoryButton}"

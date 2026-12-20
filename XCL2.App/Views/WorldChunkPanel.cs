@@ -43,9 +43,9 @@ internal sealed class WorldChunkPanel : UserControl
         { if (_busy) return; _busy = true; _controls.IsEnabled = false; try { await action(); } catch (Exception ex) { _status.Text = XCL2.App.Services.Loc.F("Str_Legacy_20d3c639d1538823", "操作未完成：{0}", (ex.Message)); } finally { _busy = false; _controls.IsEnabled = _world != null; } };
         panel.Children.Add(button);
     }
-    public void SetWorld(WorldArchive world)
+    public void SetWorld(WorldArchive world, IReadOnlyList<WorldMapDimension>? dimensions = null)
     {
-        _world = world; _dimension.ItemsSource = WorldMapReader.Dimensions(world.Path); _dimension.SelectedIndex = 0;
+        _world = world; _dimension.ItemsSource = dimensions ?? WorldMapReader.Dimensions(world.Path); _dimension.SelectedIndex = 0;
         _cx.Text = WorldMapReader.FloorDiv(world.Settings.SpawnX ?? 0, 16).ToString(CultureInfo.InvariantCulture);
         _cz.Text = WorldMapReader.FloorDiv(world.Settings.SpawnZ ?? 0, 16).ToString(CultureInfo.InvariantCulture);
         _details.Clear(); _controls.IsEnabled = !_busy;

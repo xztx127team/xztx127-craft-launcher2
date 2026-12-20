@@ -59,11 +59,10 @@ public class InstanceIntegrityService
         var client = inheritance.ClientLayer;
         result.ClientDetail = client.Detail;
         result.ClientVersionId = client.VersionId;
-        var jarBaseName = string.IsNullOrEmpty(client.Detail.Id) ? client.VersionId : client.Detail.Id;
         string? jar = null;
         try
         {
-            jar = LauncherService.ResolveVersionFile(client.Directory, jarBaseName, "jar");
+            jar = LauncherService.ResolveClientJar(client);
             if (jar == null)
             {
                 if (Directory.Exists(client.Directory) && Directory.EnumerateFiles(client.Directory, "*.jar").Any())

@@ -73,7 +73,11 @@ public partial class MainWindow
                 try
                 {
                     var image = PluginUiContributionRegistry.ResolveImage(background.Context, ((PluginBackgroundDefinition)background.Definition).RelativeImagePath);
-                    if (_appliedPluginBackground != image && SetCustomBackgroundImage(image)) _appliedPluginBackground = image;
+                    if (_appliedPluginBackground != image)
+                    {
+                        _appliedPluginBackground = image;
+                        _ = ApplyPluginWallpaperAsync(image);
+                    }
                 }
                 catch (Exception ex) { background.Context.Log("BackgroundFailed: " + ex.GetType().Name); RestorePluginBackground(); }
             }
@@ -81,9 +85,15 @@ public partial class MainWindow
         }
         finally { _refreshingPluginUi = false; }
     }
+    private async Task ApplyPluginWallpaperAsync(string path)
+    {
+        if (await SetBackgroundAsync(path) == false && _appliedPluginBackground == path)
+            RestorePluginBackground();
+    }
+
     private void RestorePluginBackground()
     {
         if (_appliedPluginBackground == null) return; _appliedPluginBackground = null;
-        if (!SetCustomBackgroundImage(ConfigService.Config.CustomBackgroundImagePath)) SetCustomBackgroundImage(null);
+        _ = ApplyConfiguredWallpaperAsync(ConfigService.Config.CustomBackgroundImagePath);
     }
 }

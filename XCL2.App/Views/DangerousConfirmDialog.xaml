@@ -11,7 +11,7 @@
         <TextBlock x:Name="MessageText" TextWrapping="Wrap" Margin="0,0,0,14"
                    Foreground="{DynamicResource TextSecondaryBrush}"/>
         <TextBlock x:Name="ConfirmCodeHintText" Text="{DynamicResource Str_Legacy_8418d11608fabc36}" Margin="0,0,0,6" TextWrapping="Wrap"/>
-        <TextBox x:Name="ConfirmCodeBox" Height="30" VerticalContentAlignment="Center"/>
+        <TextBox x:Name="ConfirmCodeBox" MinHeight="30" VerticalContentAlignment="Center"/>
         <TextBlock x:Name="ErrorText" Foreground="{DynamicResource WarningTextBrush}" FontSize="12" Margin="0,6,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
         <TextBlock x:Name="HoldHint" Text="{DynamicResource Str_Legacy_664d47fe5b983d8e}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" Foreground="{DynamicResource TextSecondaryBrush}"/>
         <WrapPanel HorizontalAlignment="Right" Margin="0,18,0,0">

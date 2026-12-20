@@ -187,7 +187,7 @@ public static class OverlayDialogService
         var configurable = !forceVisible && RequiredVisibility.Value == 0 && dialog is not IRequiredOverlayDialog &&
             entry.DismissOnEsc && _host.IsLoaded;
         if (configurable) entry.DeliverySettingKey = key;
-        if (!configurable || route == DialogDelivery.Popup)
+        if (!configurable || NativeApprovalService.IsLauncherForeground || route == DialogDelivery.Popup)
         {
             Push(entry);
             return;

@@ -46,7 +46,7 @@ public static class PreviewTextCatalog
         ["Str_Preview_Open"] = "Open",
         ["Str_Preview_SettingsTitle"] = "Settings and extension APIs",
         ["Str_Preview_SettingsSubtitle"] = "You control these permissions. Plugins also need their own declarations and approval.",
-        ["Str_Preview_PreviewApi"] = "Allow plugins to customize the WinUI 3 preview",
+        ["Str_Preview_PreviewApi"] = "Allow plugins to customize the interface preview",
         ["Str_Preview_WorldApi"] = "Allow the world API",
         ["Str_Preview_PreviewApiHint"] = "ui.preview: register or update cards, titles, accent colors and layout density in this preview only.",
         ["Str_Preview_WorldApiHint"] = "worlds.read / worlds.write: read worlds in configured game folders. Changes still require your confirmation and an automatic backup.",
@@ -156,9 +156,6 @@ public static class PreviewTextCatalog
         ["Str_Preview_Note_seed"] = "Affects future chunks only; existing terrain will not be regenerated",
         ["Str_Preview_Note_mapFeatures"] = "Existing chunks are unchanged",
         ["Str_Preview_Note_gameRules"] = "Rule names are case-sensitive. Values must be true/false or non-negative 32-bit integers. Rules not submitted are preserved",
-        ["Str_Preview_UnsupportedPlatform"] = "This system or compatibility mode does not support the native WinUI preview. Continue using the main launcher interface.",
-        ["Str_Preview_ProgramMissing"] = "The native preview component was not found. Reinstall or extract the complete launcher release, including the WinUI.Preview folder, then try again.",
-        ["Str_Preview_StartFailed"] = "Could not start the WinUI 3 preview.",
     };
 
     public static string Source(string key) => English.TryGetValue(key, out var value) ? value : key;

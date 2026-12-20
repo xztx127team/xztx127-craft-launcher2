@@ -79,7 +79,7 @@ public static class PluginTemplateGenerator
                         OnClick = async ui => { await ui.Plugin.Control.NavigateAsync("api", ui.Stopping); }
                     });
                     // API 2.0：先在 plugin.json 声明 ui.preview，再由用户在 API 设置开启并授权。
-                    // ctx.Preview.RegisterCard("hello", "你好，世界", "原生 WinUI 3 卡片", "worlds");
+                    // ctx.Preview.RegisterCard("hello", "你好，世界", "预览卡片", "worlds");
                     // ctx.Preview.SetAppearance("我的 XCL2", "#1BD96A", compact: false);
                     // await ctx.Worlds.GetSnapshotAsync(); // 需要 worlds.read
 

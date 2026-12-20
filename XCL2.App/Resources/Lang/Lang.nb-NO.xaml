@@ -1099,7 +1099,7 @@ Passordet ditt behandles bare av vertsprogrammet.</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_read">Les brukervalgte prosjekter, søk i filer og les dem i deler</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Endre bare utkast til tilleggsprosjekter i mapper beskyttet av verten; eksterne prosjekter er skrivebeskyttet, og oppstartskonfigurasjon eller kjørbare filer kan ikke overskrives</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">Lagre, oppdater og gjenopprett dette tilleggets oppgavetrinn og kontrollpunkter</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">Endre kort, titler, farger og tetthet i den native WinUI 3-forhåndsvisningen</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">Endre kort, titler, farger og tetthet i den native WPF-forhåndsvisningen</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">Les innstillinger for Java-verdener i konfigurerte mapper</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Endre lagrede verdener etter brukergodkjenning for hver handling og automatisk sikkerhetskopiering</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Les kontonavn og UUID-er, uten påloggingsopplysninger</system:String>

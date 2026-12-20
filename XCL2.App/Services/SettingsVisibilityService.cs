@@ -157,7 +157,6 @@ public static class SettingsVisibilityService
             {
                 new SettingItem { Key = "Set.Appearance.Win11", Label = "Win11 视觉效果", Names = new[] { "Win11EffectsCheck" } },
                 new SettingItem { Key = "Set.Appearance.FeatureSearch", Label = "顶部功能搜索框", Names = new[] { "ShowFeatureSearchCheck" } },
-                new SettingItem { Key = "Set.Appearance.WinUi3", Label = "WinUI 3 设计语言", Names = new[] { "WinUi3DesignCheck" } },
                 new SettingItem { Key = "Set.Appearance.Backdrop", Label = "背景材质", Names = new[] { "BackdropMaterialPanel" } },
                 new SettingItem { Key = "Set.Appearance.Font", Label = "界面字体", Names = new[] { "AppFontCombo" } },
                 new SettingItem { Key = "Set.Appearance.FontLayers", Label = "字体分层设置", Names = new[] { "TitleBarFontCombo" }, WholeSection = true },
@@ -194,7 +193,7 @@ public static class SettingsVisibilityService
                 .Select(option => new SettingItem
                 {
                     Key = $"Set.Perf.Animation.{option.Kind}",
-                    Label = $"{option.Label}动画与强度",
+                    Label = option.Kind == AnimationKind.More ? "更多动画与强度" : $"{option.Label}动画与强度",
                     Names = new[] { $"Animation_{option.Kind}_Row" }
                 })).ToArray()
         },
@@ -245,6 +244,54 @@ public static class SettingsVisibilityService
                 new SettingItem { Key = "Set.Advanced.Danger", Label = "危险操作", Names = new[] { "DisableRegistryBtn" }, WholeSection = true },
             }
         },
+        new SettingGroup
+        {
+            Key = "SetGroup.Layout", GroupLabel = "材质与布局",
+            Items = new[]
+            {
+                new SettingItem { Key = "Set.Layout.Glass", Label = "液态玻璃、折射与光影", Names = new[] { "MaterialSettingsCard" } },
+                new SettingItem { Key = "Set.Layout.Sidebar", Label = "侧边栏布局与标签", Names = new[] { "SidebarAppearanceSettingsGroup" } },
+                new SettingItem { Key = "Set.Layout.TitleBar", Label = "标题栏配色", Names = new[] { "TitleBarColorEditor" } },
+                new SettingItem { Key = "Set.Layout.Preview", Label = "新界面预览样式", Names = new[] { "PreviewStyleSettingsHost" } },
+                new SettingItem { Key = "Set.Layout.CenterTitle", Label = "标题居中", Names = new[] { "TitleBarCenterCheck" } },
+                new SettingItem { Key = "Set.Layout.Icon", Label = "显示标题栏图标", Names = new[] { "TitleBarIconCheck" } },
+                new SettingItem { Key = "Set.Layout.Compact", Label = "紧凑工具栏", Names = new[] { "TitleBarCompactToolsCheck" } },
+                new SettingItem { Key = "Set.Layout.Motion", Label = "分项动画设置", Names = new[] { "AnimationOptionsPanel" } },
+                new SettingItem { Key = "Set.Layout.VideoAudio", Label = "视频背景声音", Names = new[] { "CustomBackgroundVideoSoundCheck" } },
+                new SettingItem { Key = "Set.Layout.CustomTheme", Label = "自定义主题", Names = new[] { "CustomThemeSettingsPanel" } },
+            }
+        },
+        new SettingGroup
+        {
+            Key = "SetGroup.Experience", GroupLabel = "体验与维护",
+            Items = new[]
+            {
+                new SettingItem { Key = "Set.Experience.Habits", Label = "使用习惯与历史记录", Names = new[] { "UxHabitsSettingsGroup" } },
+                new SettingItem { Key = "Set.Experience.Recovery", Label = "崩溃恢复与启动检查", Names = new[] { "RecoverySettingsGroup" } },
+                new SettingItem { Key = "Set.Experience.Overlay", Label = "性能监控浮窗", Names = new[] { "PerformanceOverlaySettingsGroup" } },
+                new SettingItem { Key = "Set.Experience.Compatibility", Label = "Windows 兼容性", Names = new[] { "WindowsCompatibilitySettingsGroup" } },
+                new SettingItem { Key = "Set.Experience.StartupUpdate", Label = "启动时检查更新", Names = new[] { "CheckLauncherUpdatesOnStartupCheck" } },
+                new SettingItem { Key = "Set.Experience.ReleaseNotes", Label = "更新日志弹窗", Names = new[] { "ShowUpdateChangelogPopupCheck" } },
+                new SettingItem { Key = "Set.Experience.Touch", Label = "触摸模式", Names = new[] { "TouchModeCheck" } },
+                new SettingItem { Key = "Set.Experience.Input", Label = "询问输入模式", Names = new[] { "AskInputModeCheck" } },
+                new SettingItem { Key = "Set.Experience.Pin", Label = "置顶窗口管理", Names = new[] { "ManagePinnedWindowsButton" } },
+                new SettingItem { Key = "Set.Experience.Backups", Label = "启动与退出备份", Names = new[] { "BackupOnStartupCheck", "BackupOnCloseCheck", "LifecycleBackupTargetsPanel" } },
+            }
+        },
+        new SettingGroup
+        {
+            Key = "SetGroup.Instances", GroupLabel = "实例与下载体验",
+            Items = new[]
+            {
+                new SettingItem { Key = "Set.Instances.Defaults", Label = "全局实例默认值", Names = new[] { "GlobalInstanceDefaultsHost" } },
+                new SettingItem { Key = "Set.Instances.Process", Label = "游戏进程托管方式", Names = new[] { "GameProcessModeSettingsHost" } },
+                new SettingItem { Key = "Set.Instances.JavaHint", Label = "缺少 Java 提示设置", Names = new[] { "SuppressMissingJavaPromptCheck" } },
+                new SettingItem { Key = "Set.Instances.Continuous", Label = "游戏版本连续加载", Names = new[] { "DownloadGamesContinuousCheck" } },
+                new SettingItem { Key = "Set.Instances.ResourcePages", Label = "社区资源连续加载", Names = new[] { "DownloadResourcesContinuousCheck" } },
+                new SettingItem { Key = "Set.Instances.Community", Label = "社区资源免弹窗下载", Names = new[] { "CommunityResourceNoPopupCheck" } },
+                new SettingItem { Key = "Set.Instances.Pack", Label = "整合包免弹窗下载", Names = new[] { "ModpackNoPopupCheck" } },
+            }
+        },
     };
 
     /// <summary>F10 临时显示是否生效（进程内状态，不持久化，也不写回配置）。</summary>
@@ -252,10 +299,21 @@ public static class SettingsVisibilityService
 
     /// <summary>该 key（大类或单项）当前是不是应该显示出来。</summary>
     public static bool IsVisible(AppConfig cfg, string key)
-        => TemporaryRevealActive || !cfg.HiddenSettingKeys.Contains(key);
+        => TemporaryRevealActive || (!cfg.HiddenSettingKeys.Contains(key) &&
+            !(cfg.SimplifiedModeEnabled && SimplifiedHidden.Contains(key)));
+
+    internal static readonly HashSet<string> SimplifiedHidden = new(StringComparer.Ordinal)
+    {
+        "Set.Java.ScanDisk", "Set.Game.VersionTypeLabel", "Set.Appearance.FontLayers",
+        "Set.Appearance.PopupDrawer", "Set.Advanced.Registry", "Set.Advanced.Danger",
+        "Set.Layout.TitleBar", "Set.Layout.CenterTitle", "Set.Layout.Icon", "Set.Layout.Compact",
+        "Set.Layout.Motion", "Set.Layout.CustomTheme", "Set.Experience.Overlay",
+        "Set.Experience.Compatibility", "Set.Instances.Process", "Set.Instances.Defaults",
+        "Set.Instances.JavaHint", "Set.Instances.Continuous", "Set.Instances.ResourcePages"
+    };
 
     /// <summary>当前配置里有没有任何被隐藏的设置项。MainWindow 用它决定这一次 F10
     /// 该不该被"临时显示"抢走——没有隐藏任何东西时不拦截，F10 交回系统/其它处理，
     /// 不给没用该功能的用户添乱。</summary>
-    public static bool HasAnyHidden(AppConfig cfg) => cfg.HiddenSettingKeys.Count > 0;
+    public static bool HasAnyHidden(AppConfig cfg) => cfg.SimplifiedModeEnabled || cfg.HiddenSettingKeys.Count > 0;
 }

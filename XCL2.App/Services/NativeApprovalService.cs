@@ -18,15 +18,21 @@ public static class NativeApprovalService
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int count);
 
-    public static bool ShouldUseNative
+    internal static bool IsLauncherForeground
     {
         get
         {
-            var main = Application.Current?.MainWindow;
-            return ConfigService.Active?.Config.NativeBackgroundApprovals != false
-                && (main == null || !main.IsVisible || !main.IsActive || main.WindowState == WindowState.Minimized);
+            var app = Application.Current;
+            if (app == null || app.Dispatcher.HasShutdownStarted) return false;
+            if (!app.Dispatcher.CheckAccess()) return app.Dispatcher.Invoke(() => IsLauncherForeground);
+            // A settings/tool window can be active while its main-window owner is inactive.
+            return app.Windows.Cast<Window>().Any(window =>
+                window.IsVisible && window.IsActive && window.WindowState != WindowState.Minimized);
         }
     }
+
+    public static bool ShouldUseNative =>
+        ConfigService.Active?.Config.NativeBackgroundApprovals != false && !IsLauncherForeground;
 
     public static bool Confirm(string message, string title, Window? owner = null)
         => Ask(message, title, false, owner) == 6;

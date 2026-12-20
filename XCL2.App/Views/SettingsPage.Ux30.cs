@@ -144,7 +144,6 @@ public partial class SettingsPage
         ("WidthBox", "WindowWidth"),
         ("Win11EffectsCheck", "EnableWin11VisualEffects"),
         ("NativeApprovalsCheck", "NativeBackgroundApprovals"),
-        ("WinUi3DesignCheck", "EnableWinUi3Design"),
         ("WindowAnimationsCheck", "EnableUiAnimations"),
         ("WindowOpacitySlider", "WindowOpacityPercent"),
         ("WindowTransparencyCheck", "EnableWindowTransparency"),
@@ -164,6 +163,7 @@ public partial class SettingsPage
     private sealed record UxResetEntry(FrameworkElement Control, string Label, string Group, Action Reset);
     private sealed record UxSettingValue(string Label, string Value, string Display);
     private readonly Dictionary<string, UxResetEntry> _uxResetEntries = new(StringComparer.Ordinal);
+    private readonly HashSet<FrameworkElement> _uxResetMenuOwners = new();
     private Dictionary<string, UxSettingValue> _uxSavedValues = new(StringComparer.Ordinal);
     private List<string> _uxLastSavedChanges = new();
     private bool _uxSavingSettings;
@@ -313,17 +313,25 @@ public partial class SettingsPage
         SyncUxExternallySavedControls(names);
     }
 
-    private void InitializeUxSettings()
+    private readonly AppConfig _pageDefaults = new();
+
+    private void RegisterPreferenceResets(bool performanceOnly)
     {
-        InitializeUxOptions(_owner.ConfigService.Config);
-        var defaults = new AppConfig();
         foreach (var (name, property) in UxDefaultBindings)
         {
+            if (name.StartsWith("PerformanceOverlay", StringComparison.Ordinal) != performanceOnly) continue;
             if (FindName(name) is not FrameworkElement control) continue;
             var info = typeof(AppConfig).GetProperty(property, BindingFlags.Instance | BindingFlags.Public);
             if (info == null) continue;
-            RegisterUxReset(control, () => ApplyUxDefault(control, info.GetValue(defaults)));
+            RegisterUxReset(control, () => ApplyUxDefault(control, info.GetValue(_pageDefaults)));
         }
+    }
+
+    private void InitializeUxSettings()
+    {
+        InitializeUxOptions(_owner.ConfigService.Config);
+        var defaults = _pageDefaults;
+        RegisterPreferenceResets(performanceOnly: false);
         RegisterUxReset(CloseActionCombo, () => CloseActionCombo.SelectedIndex = defaults.DefaultCloseAction switch
         { CloseButtonAction.MinimizeToTray => 1, CloseButtonAction.Minimize => 2, CloseButtonAction.AskEachTime => 3, _ => 0 });
         RegisterUxReset(PostGameLaunchActionCombo, () => PostGameLaunchActionCombo.SelectedIndex = (int)defaults.PostGameLaunchAction);
@@ -335,8 +343,6 @@ public partial class SettingsPage
         RegisterUxReset(LaunchHealthModeCombo, () => SelectComboByTag(LaunchHealthModeCombo, defaults.IntegrityCheckMode == IntegrityCheckMode.Strict ? "Strict" : "Simple"));
         RegisterUxReset(LaunchCheckNetworkCombo, () => SelectComboByTag(LaunchCheckNetworkCombo, defaults.LaunchCheckNetworkMode.ToString()));
         RegisterUxReset(ExpandedCheckAfterCrashCheck, () => ExpandedCheckAfterCrashCheck.IsChecked = defaults.OfferExpandedCheckAfterCrash);
-        RegisterHardwarePerformanceResets(defaults);
-        RegisterUxReset(PerformanceOverlayScopeCombo, () => SelectComboByTag(PerformanceOverlayScopeCombo, defaults.PerformanceOverlayAllInstances ? "All" : "Selected"));
         RegisterUxReset(UiZoomWheelCheck, () => UiZoomWheelCheck.IsChecked = defaults.UiZoomShortcutBindings.Contains(UiZoomShortcutMode.CtrlWheel));
         RegisterUxReset(UiZoomArrowCheck, () => UiZoomArrowCheck.IsChecked = defaults.UiZoomShortcutBindings.Contains(UiZoomShortcutMode.CtrlArrow));
         RegisterUxReset(FeatureSearchWidthSlider, () => FeatureSearchWidthSlider.Value = FeatureSearchLayout.Default.Width);
@@ -356,20 +362,11 @@ public partial class SettingsPage
         RegisterUxReset(SidebarFontSizeSlider, () => SidebarFontSizeSlider.Value = 14);
         RegisterUxReset(SidebarShowIconsCheck, () => SidebarShowIconsCheck.IsChecked = true);
         RegisterUxReset(SidebarStartCollapsedCheck, () => SidebarStartCollapsedCheck.IsChecked = false);
-        foreach (var input in _sidebarLabelControls.Values) RegisterUxReset(input, () => input.Text = "");
-        foreach (var (kind, controls) in _animationControls)
-        {
-            var option = AnimationSettingsService.GetOption(defaults, kind);
-            RegisterUxReset(controls.Enabled, () => controls.Enabled.IsChecked = option.Enabled);
-            RegisterUxReset(controls.Intensity, () => controls.Intensity.Value = option.IntensityPercent);
-            if (_notificationDurationControls.TryGetValue(kind, out var duration))
-                RegisterUxReset(duration, () => duration.Value = option.DurationSeconds);
-        }
-        RegisterExperienceDefaults(defaults);
+        RegisterExperienceDefaults();
         InstallUxGroupResetMenus();
         _uxSavedValues = CaptureUxSettingsValues();
         _uxSettingsReady = true;
-        UpdateUxChangeSummary();
+        UpdateUxChangeSummary(_uxSavedValues);
         _uxExternalConfigSnapshot = CaptureUxExternalConfig();
         Loaded += (_, _) =>
         {
@@ -386,12 +383,47 @@ public partial class SettingsPage
         };
     }
 
+    private void RegisterAnimationResets()
+    {
+        var defaults = _pageDefaults;
+        foreach (var (kind, controls) in _animationControls)
+        {
+            var option = AnimationSettingsService.GetOption(defaults, kind);
+            RegisterUxReset(controls.Enabled, () => controls.Enabled.IsChecked = option.Enabled);
+            RegisterUxReset(controls.Intensity, () => controls.Intensity.Value = option.IntensityPercent);
+            if (_notificationDurationControls.TryGetValue(kind, out var duration))
+                RegisterUxReset(duration, () => duration.Value = option.DurationSeconds);
+        }
+    }
+
     private void RegisterUxReset(FrameworkElement control, Action reset)
     {
         var key = UxControlKey(control);
         if (string.IsNullOrEmpty(key)) return;
         var entry = new UxResetEntry(control, CompactUxLabel(UxSettingLabel(control)), CompactUxLabel(UxSettingGroup(control)), reset);
         _uxResetEntries[key] = entry;
+        if (!_uxResetMenuOwners.Add(control)) return;
+        // Build menu items only for the control whose menu is opened. Creating hundreds
+        // of unused TextBox edit menus here used to dominate settings-page construction.
+        control.ContextMenuOpening += (_, args) =>
+        {
+            if (!_uxResetEntries.TryGetValue(key, out var current)) return;
+            var needsOpen = control.ContextMenu == null;
+            PopulateUxResetMenu(control, current);
+            if (needsOpen)
+            {
+                args.Handled = true;
+                var menu = control.ContextMenu!;
+                menu.PlacementTarget = control;
+                menu.Placement = args.CursorLeft < 0 ? System.Windows.Controls.Primitives.PlacementMode.Bottom
+                    : System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+                menu.IsOpen = true;
+            }
+        };
+    }
+
+    private void PopulateUxResetMenu(FrameworkElement control, UxResetEntry entry)
+    {
         var context = control.ContextMenu ?? new ContextMenu();
         if (control is TextBox && context.Items.Count == 0)
         {
@@ -411,24 +443,19 @@ public partial class SettingsPage
 
     private void InstallUxGroupResetMenus()
     {
-        foreach (var header in SettingsRootPanel.Children.OfType<TextBlock>().Where(text => text.FontSize >= 14 && text.FontSize < 20))
-        {
-            var group = header.Text;
-            if (!_uxResetEntries.Values.Any(entry => entry.Group == group)) continue;
-            var reset = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_165f6943c39d35ba", "恢复此组默认值…") };
-            reset.Click += (_, _) => ConfirmUxGroupReset(group);
-            header.ContextMenu = new ContextMenu();
-            header.ContextMenu.Items.Add(reset);
-        }
+        var groups = _uxResetEntries.Values.Select(entry => entry.Group).ToHashSet(StringComparer.Ordinal);
+        foreach (var header in SettingsRootPanel.Items.OfType<TextBlock>().Where(text => text.FontSize >= 14 && text.FontSize < 20))
+            if (groups.Contains(header.Text)) InstallUxGroupResetMenu(header, header.Text);
         foreach (var expander in FindSettingsControls<Expander>(SettingsRootPanel))
-        {
-            var group = expander.Header as string;
-            if (string.IsNullOrWhiteSpace(group) || !_uxResetEntries.Values.Any(entry => entry.Group == group)) continue;
-            var reset = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_165f6943c39d35ba", "恢复此组默认值…") };
-            reset.Click += (_, _) => ConfirmUxGroupReset(group);
-            expander.ContextMenu = new ContextMenu();
-            expander.ContextMenu.Items.Add(reset);
-        }
+            if (expander.Header is string group && groups.Contains(group)) InstallUxGroupResetMenu(expander, group);
+    }
+
+    private void InstallUxGroupResetMenu(FrameworkElement element, string group)
+    {
+        var reset = new MenuItem { Header = Loc.T("Str_Legacy_165f6943c39d35ba", "恢复此组默认值…") };
+        reset.Click += (_, _) => ConfirmUxGroupReset(group);
+        element.ContextMenu = new ContextMenu();
+        element.ContextMenu.Items.Add(reset);
     }
 
     private void ConfirmUxGroupReset(string group)
@@ -475,6 +502,9 @@ public partial class SettingsPage
                 break;
             case Slider { Name: "WindowOpacitySlider" } panel when value is int opacity: panel.Value = 100 - opacity; break;
             case Slider slider when value != null: slider.Value = Convert.ToDouble(value, CultureInfo.InvariantCulture); break;
+            case ComboBox combo when IsScopedFontCombo(combo):
+                SetScopedFontOptions(combo, combo.Items.OfType<ScopedFontOption>(), value as string);
+                break;
             case ComboBox combo:
                 var expected = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
                 foreach (var item in combo.Items.OfType<ComboBoxItem>())
@@ -535,11 +565,17 @@ public partial class SettingsPage
         for (var depth = 0; depth < 10 && current != null; depth++)
         {
             var parent = LogicalTreeHelper.GetParent(current);
-            if (parent is Panel panel)
+            System.Collections.IList? siblings = parent switch
             {
-                var index = panel.Children.IndexOf(current as UIElement);
+                Panel panel => panel.Children,
+                SettingsRows rows => rows.Items,
+                _ => null
+            };
+            if (siblings != null)
+            {
+                var index = siblings.IndexOf(current);
                 for (var i = index - 1; i >= 0; i--)
-                    if (panel.Children[i] is TextBlock text && !string.IsNullOrWhiteSpace(text.Text)) return text.Text;
+                    if (siblings[i] is TextBlock text && !string.IsNullOrWhiteSpace(text.Text)) return text.Text;
             }
             current = parent;
         }
@@ -548,33 +584,38 @@ public partial class SettingsPage
 
     private string UxSettingGroup(FrameworkElement control)
     {
+        DependencyObject? topLevel = control;
         for (DependencyObject? current = control; current != null && !ReferenceEquals(current, SettingsRootPanel); current = LogicalTreeHelper.GetParent(current))
+        {
             if (current is Expander { Header: string title }) return title;
+            topLevel = current;
+        }
         var group = "基础与模式";
-        foreach (UIElement child in SettingsRootPanel.Children)
+        foreach (UIElement child in SettingsRootPanel.Items)
         {
             if (child is TextBlock text && text.FontSize >= 14 && text.FontSize < 20 && !string.IsNullOrWhiteSpace(text.Text)) group = text.Text;
-            if (ReferenceEquals(child, control) || FindSettingsControls<FrameworkElement>(child).Any(item => ReferenceEquals(item, control))) return group;
+            if (ReferenceEquals(child, topLevel)) return group;
         }
         return group;
     }
 
-    private Dictionary<string, UxSettingValue> CaptureUxSettingsValues()
+    private Dictionary<string, UxSettingValue> CaptureUxSettingsValues(DependencyObject? section = null)
     {
         var result = new Dictionary<string, UxSettingValue>(StringComparer.Ordinal);
+        var controls = FindSettingsControls<Control>(section ?? SettingsRootPanel).ToArray();
         void Add(FrameworkElement control, object? value, string display)
         {
             var key = UxControlKey(control);
             if (key.Length > 0) result[key] = new(CompactUxLabel(UxSettingLabel(control)), JsonSerializer.Serialize(value), display);
         }
-        foreach (var text in FindSettingsControls<TextBox>(SettingsRootPanel))
+        foreach (var text in controls.OfType<TextBox>())
             if ((!text.IsReadOnly || Equals(text.Tag, LauncherCloseShortcut.RecordingTag) || ReferenceEquals(text, TitleBarImagePathBox)) && !InputExperienceService.GetIsAuxiliary(text) && !ReferenceEquals(text, SettingsSearchBox) && !ReferenceEquals(text, CustomAccentColorBox)) Add(text, MeaningfulInputValue(text), "文本已修改");
-        foreach (var check in FindSettingsControls<CheckBox>(SettingsRootPanel))
+        foreach (var check in controls.OfType<CheckBox>())
             if (!ReferenceEquals(check, FeatureSearchEditCheck)) Add(check, check.IsChecked, check.IsChecked == true ? "开启" : "关闭");
-        foreach (var radio in FindSettingsControls<RadioButton>(SettingsRootPanel)) Add(radio, radio.IsChecked, radio.IsChecked == true ? "选中" : "未选中");
-        foreach (var slider in FindSettingsControls<Slider>(SettingsRootPanel))
+        foreach (var radio in controls.OfType<RadioButton>()) Add(radio, radio.IsChecked, radio.IsChecked == true ? "选中" : "未选中");
+        foreach (var slider in controls.OfType<Slider>())
             if (!ReferenceEquals(slider, AccentRSlider) && !ReferenceEquals(slider, AccentGSlider) && !ReferenceEquals(slider, AccentBSlider)) Add(slider, Math.Round(slider.Value, 3), slider.Value.ToString("0.###", CultureInfo.CurrentCulture));
-        foreach (var combo in FindSettingsControls<ComboBox>(SettingsRootPanel))
+        foreach (var combo in controls.OfType<ComboBox>())
         {
             if (ReferenceEquals(combo, PerformanceTemplateFieldCombo)) continue; // 插入字段工具，不是待保存设置。
             if (ReferenceEquals(combo, UiSkinCombo)) { Add(combo, _committedUiSkin, ThemeService.GetDisplayName(_committedUiSkin)); continue; }
@@ -584,9 +625,15 @@ public partial class SettingsPage
                 ComboBoxItem item => item.Tag?.ToString() ?? item.Content?.ToString() ?? "",
                 _ => combo.SelectedValue?.ToString() ?? combo.SelectedItem?.ToString() ?? ""
             };
-            var display = combo.SelectedItem is ComboBoxItem choice ? choice.Content?.ToString() ?? "选择已修改" : "选择已修改";
+            var display = combo.SelectedItem switch
+            {
+                ScopedFontOption font => font.DisplayName,
+                ComboBoxItem choice => choice.Content?.ToString() ?? "选择已修改",
+                _ => "选择已修改"
+            };
             Add(combo, value, display);
         }
+        if (section != null) return result;
         result["CustomAccentColor"] = new("自定义主题颜色", _committedCustomAccentColor ?? "", _committedCustomAccentColor ?? "未指定");
         result["UiSkinCandidates"] = new("配色候选列表", JsonSerializer.Serialize(_pendingSkinCandidates), "列表已修改");
         result["HiddenFeatures"] = new("隐藏功能入口", JsonSerializer.Serialize(_pendingHiddenFeatureKeys.OrderBy(key => key, StringComparer.Ordinal)), "列表已修改");
@@ -594,10 +641,10 @@ public partial class SettingsPage
         return result;
     }
 
-    private List<string> GetUxPendingChanges()
+    private List<string> GetUxPendingChanges(Dictionary<string, UxSettingValue>? current = null)
     {
         if (!_uxSettingsReady) return new();
-        var current = CaptureUxSettingsValues();
+        current ??= CaptureUxSettingsValues();
         bool IsSavedInCurrentMode(string key) => key switch
         {
             nameof(JavaArchCombo) or nameof(JavaInstallModeCombo) or nameof(JavaVersionCombo) or nameof(EnforceJavaVersionMatchCheck) => AdvancedModeCheck.IsChecked == true,
@@ -609,10 +656,10 @@ public partial class SettingsPage
             .Distinct(StringComparer.Ordinal).ToList();
     }
 
-    private void UpdateUxChangeSummary()
+    private void UpdateUxChangeSummary(Dictionary<string, UxSettingValue>? current = null)
     {
         if (!_uxSettingsReady) return;
-        var changes = GetUxPendingChanges();
+        var changes = GetUxPendingChanges(current);
         _uxSummaryIsLatestSave = changes.Count == 0 && _uxLastSavedChanges.Count > 0;
         var count = _uxSummaryIsLatestSave ? _uxLastSavedChanges.Count : changes.Count;
         UxChangeSummaryButton.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -622,10 +669,11 @@ public partial class SettingsPage
     private void MarkUxValuesAsSaved()
     {
         if (!_uxSettingsReady) return;
-        var changes = GetUxPendingChanges();
+        var current = CaptureUxSettingsValues();
+        var changes = GetUxPendingChanges(current);
         if (changes.Count > 0) _uxLastSavedChanges = changes;
-        _uxSavedValues = CaptureUxSettingsValues();
-        UpdateUxChangeSummary();
+        _uxSavedValues = current;
+        UpdateUxChangeSummary(current);
     }
 
     private void UxChangeSummary_Click(object sender, RoutedEventArgs e)

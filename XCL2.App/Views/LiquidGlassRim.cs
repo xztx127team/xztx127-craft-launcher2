@@ -30,6 +30,7 @@ public sealed class LiquidGlassRim : Grid
     private readonly OrthographicCamera _camera = new(new Point3D(0, 0, 2), new Vector3D(0, 0, -1), new Vector3D(0, 1, 0), 1);
     private readonly GeometryModel3D _surface = new();
     private readonly DirectionalLight _light = new(Colors.White, new Vector3D(.45, -.5, -1));
+    private readonly DirectionalLight _fill = new(Color.FromRgb(91,153,211), new Vector3D(-.7,.8,-.65));
     private FrameworkElement? _region;
     private readonly PointerFrame _frame;
     private int _strength;
@@ -71,19 +72,23 @@ public sealed class LiquidGlassRim : Grid
 
     private void PositionLight(Point p)
     {
-        _light.Direction = new Vector3D(1 - 2 * p.X / Math.Max(1, ActualWidth),
-            2 * p.Y / Math.Max(1, ActualHeight) - 1, -1);
+        var x = Math.Clamp(1 - 2 * p.X / Math.Max(1, ActualWidth), -1, 1);
+        var y = Math.Clamp(2 * p.Y / Math.Max(1, ActualHeight) - 1, -1, 1);
+        _light.Direction = new Vector3D(x * 1.25, y * 1.25, -.92);
+        _fill.Direction = new Vector3D(-x * .8 - .28, -y * .8 + .3, -.64);
     }
 
     private void InitializeSurface()
     {
         var material = new MaterialGroup();
         material.Children.Add(new EmissiveMaterial(_texture));
-        material.Children.Add(new SpecularMaterial(new SolidColorBrush(Color.FromRgb(115, 125, 138)), 26));
+        material.Children.Add(new SpecularMaterial(new SolidColorBrush(Color.FromRgb(142, 152, 171)), 51));
+        material.Children.Add(new SpecularMaterial(new SolidColorBrush(Color.FromRgb(33, 39, 54)), 10));
         _surface.Material = material;
         var view = new Viewport3D { Camera = _camera, IsHitTestVisible = false };
         view.Children.Add(new ModelVisual3D { Content = _surface });
         view.Children.Add(new ModelVisual3D { Content = _light });
+        view.Children.Add(new ModelVisual3D { Content = _fill });
         Children.Add(view);
     }
 
@@ -111,7 +116,7 @@ public sealed class LiquidGlassRim : Grid
 
     private static MeshGeometry3D BuildBevel(double width, double height, double strength)
     {
-        const int layers = 9, arcSteps = 8, count = 4 * (arcSteps + 1);
+        const int layers = 14, arcSteps = 14, count = 4 * (arcSteps + 1);
         double radius = Math.Min(20, Math.Min(width, height) * .24);
         double depth = radius * (.32 + .55 * strength);
         var mesh = new MeshGeometry3D();
@@ -119,10 +124,10 @@ public sealed class LiquidGlassRim : Grid
         {
             double t = (double)layer / layers;
             double inset = t * depth;
-            double slope = 1 - t;
+            double slope = Math.Cos(t * Math.PI / 2);
             // Snell's law for a glass/air interface, n = 1.5.
             double bend = Math.Asin(slope) - Math.Asin(slope / 1.5);
-            double shift = Math.Tan(bend) * depth * strength;
+            double shift = Math.Tan(bend) * depth * strength * (1 - t * t);
             for (int corner = 0; corner < 4; corner++)
             for (int step = 0; step <= arcSteps; step++)
             {

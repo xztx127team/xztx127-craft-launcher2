@@ -658,6 +658,7 @@
 
         
         <Border x:Name="ContentAreaBorder" Grid.Row="1" Grid.Column="1" Margin="16" Panel.ZIndex="-1">
+            <DockPanel>
             <Grid>
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                 <local:LauncherMaterialLayer Grid.RowSpan="2"/>
@@ -689,12 +690,44 @@
                         Style="{StaticResource PrimaryButton}" Padding="14,6"
                         Click="ReReadAgreements_Click" Visibility="Collapsed"/>
             </Grid>
+            </DockPanel>
         </Border>
 
         
         <!-- Adjust the underlying launcher page. Floating reading surfaces retain their own theme contrast. -->
         <Border x:Name="BrightnessOverlay" Grid.Column="0" Grid.ColumnSpan="2"
                 Background="Black" Opacity="0" IsHitTestVisible="False" Grid.RowSpan="2"/>
+
+        <Border x:Name="HolidayCard" Grid.Row="1" Grid.ColumnSpan="2" Panel.ZIndex="1"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12,8,20,72" Visibility="Collapsed"
+                Background="{DynamicResource PopupSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush2}"
+                BorderThickness="1" CornerRadius="16" Padding="12">
+            <Border.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="本次隐藏" Click="HideHoliday_Click"/>
+                    <MenuItem Header="以后隐藏这个节日" Click="HideHolidayPermanently_Click"/>
+                    <MenuItem Header="选择节日与试玩" Click="HolidayPreferences_Click"/>
+                </ContextMenu>
+            </Border.ContextMenu>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="×" Padding="6,1" Margin="4,0,0,0" Click="HideHoliday_Click"
+                                ToolTip="{DynamicResource Str_Festive_Hide}" AutomationProperties.Name="{DynamicResource Str_Festive_Hide}"/>
+                        <Button DockPanel.Dock="Right" Content="?" Padding="6,1" Margin="4,0,0,0" Click="HolidayHelp_Click"
+                                ToolTip="{DynamicResource Str_Festive_Help}" AutomationProperties.Name="{DynamicResource Str_Festive_Help}"/>
+                        <Button x:Name="HolidayAction" Click="PlayHoliday_Click" Padding="5,2" Style="{DynamicResource SecondaryButton}">
+                            <StackPanel Orientation="Horizontal">
+                                <local:HolidayIllustration x:Name="HolidayArt" Width="67" Height="31" IsHitTestVisible="False"/>
+                                <TextBlock x:Name="HolidayCaption" Margin="4,0" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="160"/>
+                            </StackPanel>
+                        </Button>
+                    </DockPanel>
+                    <ContentControl x:Name="HolidayPlayHost" Width="308" Visibility="Collapsed" Margin="2,8,2,0"
+                                    HorizontalContentAlignment="Stretch"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
 
         <!-- 无背景的非模态 AI 层：只有右侧卡片命中鼠标，空白区域继续交给页面。 -->
         <Canvas x:Name="AiSideDrawerLayer" Grid.Row="1" Grid.Column="1" Margin="16"
@@ -726,7 +759,7 @@
             </Viewbox>
         </Button>
 
-        <Grid x:Name="OverlayRoot" Grid.Column="0" Grid.ColumnSpan="2" Visibility="Collapsed" Focusable="False" Grid.RowSpan="2">
+        <Grid Panel.ZIndex="4" x:Name="OverlayRoot" Grid.Column="0" Grid.ColumnSpan="2" Visibility="Collapsed" Focusable="False" Grid.RowSpan="2">
             <!-- 遮罩层：半透明黑，点击可选是否允许"点遮罩关闭"（由 OverlayDialogService 按每次
                  弹窗调用时的参数决定，见 OverlayOptions.DismissOnBackgroundClick）。 -->
             <Border x:Name="OverlayScrim" Background="#99000000" MouseLeftButtonUp="OverlayScrim_MouseLeftButtonUp"/>
@@ -767,7 +800,7 @@
              拖拽提示要压在弹窗之上：用户在开着弹窗的时候拖文件进来，也应该看到提示，
              否则会以为拖拽没被接住。IsHitTestVisible=False 让它只是"贴一层视觉"，
              不拦截鼠标事件，拖放本身仍由 Window 级的 Drop 事件处理。 -->
-        <Border x:Name="DragHintLayer" Grid.Column="0" Grid.ColumnSpan="2"
+        <Border Panel.ZIndex="4" x:Name="DragHintLayer" Grid.Column="0" Grid.ColumnSpan="2"
                 Visibility="Collapsed" IsHitTestVisible="False"
                 Background="#CC0B1220" Grid.RowSpan="2">
             <Border HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -800,36 +833,6 @@
         </StackPanel>
 
 
-
-
-        <!-- ===== 愚人节小白旗 =====
-             正常 4 月 1 日彩蛋，或“千万别点”第三个确定临时触发的会话彩蛋处于活动状态时显示。
-             放在最右下角、AI 悬浮球左边一点，不遮挡悬浮球。这里不再使用 Emoji 字体：
-             部分 Windows 字体/回退字体会把白旗渲染成两条横线或缺字方框，因此改成固定矢量图形。
-             按钮/图形尺寸在原有 36/24 基础上整体放大两倍（72/48）：原尺寸太小，鼠标不好精准
-             点中；HorizontalAlignment=Right + VerticalAlignment=Bottom 意味着按钮是以右下角
-             为锚点向左上方向扩张变大的，不会因为变大而反过来跟右侧的 AI 悬浮球重叠，
-             右侧 Margin 保持 66 不用跟着放大调整。 -->
-        <Button x:Name="AprilFoolsFlagButton" Grid.RowSpan="2" Grid.Column="0" Grid.ColumnSpan="2"
-                HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                Width="72" Height="72" Margin="0,0,66,22"
-                Background="Transparent" BorderThickness="0" Cursor="Hand"
-                Click="AprilFoolsFlagButton_Click"
-                ToolTip="{DynamicResource Str_Legacy_2ad62835d04472a0}"
-                Visibility="Collapsed" Panel.ZIndex="999">
-            <Viewbox Width="48" Height="48" Stretch="Uniform" IsHitTestVisible="False">
-                <Canvas Width="24" Height="24">
-                    <!-- 白色旗面 + 深色描边：亮/暗主题和不同背景下都能看清。 -->
-                    <Path Data="M 7,3 L 18,3 L 16,7 L 18,11 L 7,11 Z"
-                          Fill="White" Stroke="#666666" StrokeThickness="1.4"
-                          StrokeLineJoin="Round"/>
-                    <!-- 旗杆与底脚，不依赖任何字体/Emoji 渲染。 -->
-                    <Path Data="M 7,2.5 L 7,21 M 4.5,21 L 10,21"
-                          Stroke="#666666" StrokeThickness="1.8"
-                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                </Canvas>
-            </Viewbox>
-        </Button>
 
 
         </Grid>

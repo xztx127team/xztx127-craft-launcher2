@@ -1,4 +1,5 @@
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.Json;
 using XCL2.App.Models;
 
@@ -131,6 +132,34 @@ internal sealed class VersionDependencyPaths
     private static string[] Distinct(IEnumerable<string> paths) => paths.Select(Path.GetFullPath)
         .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).ToArray();
 
+    // Some imported profiles retain a launcher-relative artifact path while the shared
+    // cache uses the normal Maven layout. Only try paths for this exact coordinate;
+    // never substitute a different version or an arbitrary same-named JAR.
+    internal static IReadOnlyList<string> LibraryRelativePaths(LibraryEntry library)
+    {
+        var paths = new List<string>();
+        void Add(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            paths.Add(path);
+            if (path.Replace('\\', '/').StartsWith("libraries/", StringComparison.OrdinalIgnoreCase))
+                paths.Add(path[10..]);
+        }
+        Add(library.Downloads?.Artifact?.Path);
+        Add(library.GetMavenPath());
+        return paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private bool MatchesSha1(string path, string expected)
+    {
+        using var input = File.OpenRead(path);
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+        var buffer = new byte[81920]; int count;
+        while ((count = input.Read(buffer, 0, buffer.Length)) > 0)
+        { _cancellationToken.ThrowIfCancellationRequested(); digest.AppendData(buffer, 0, count); }
+        return Convert.ToHexString(digest.GetHashAndReset()).Equals(expected, StringComparison.OrdinalIgnoreCase);
+    }
+
     internal LibraryFile ResolveLibrary(LibraryEntry library, bool strict = false)
     {
         var artifact = library.Downloads?.Artifact;
@@ -138,8 +167,7 @@ internal sealed class VersionDependencyPaths
         var relative = !string.IsNullOrWhiteSpace(artifact?.Path) ? artifact.Path! : library.GetMavenPath();
         if (string.IsNullOrWhiteSpace(relative))
             return new(name, "", false, Array.Empty<string>(), "元数据未声明可定位的依赖路径，无法判断文件是否缺失", true);
-        var relativePaths = new List<string> { relative };
-        if (relative.Replace('\\', '/').StartsWith("libraries/", StringComparison.OrdinalIgnoreCase)) relativePaths.Add(relative[10..]);
+        var relativePaths = LibraryRelativePaths(library);
         foreach (var path in relativePaths) ArchiveImportSafety.ValidateRelative(path);
         var candidateList = new List<string>(); var incomplete = false;
         foreach (var root in LibraryRoots)
@@ -156,6 +184,7 @@ internal sealed class VersionDependencyPaths
         if (candidates.Length == 0) throw new InvalidDataException("没有可以安全读取的依赖搜索目录。");
         string? firstExisting = null, problem = null;
         var readable = new List<string>();
+        var modifiedArchives = new List<string>();
         foreach (var candidate in candidates)
         {
             _cancellationToken.ThrowIfCancellationRequested();
@@ -168,8 +197,17 @@ internal sealed class VersionDependencyPaths
                 firstExisting ??= candidate;
                 if ((attributes & FileAttributes.Directory) != 0) { problem ??= "依赖文件位置被目录占用"; continue; }
                 var length = new FileInfo(candidate).Length;
-                if (length == 0 || artifact?.Size > 0 && length != artifact.Size)
-                { problem ??= "文件为空或大小与元数据不一致"; continue; }
+                if (length == 0) { problem ??= "依赖文件为空"; continue; }
+                if (artifact?.Size > 0 && length != artifact.Size)
+                {
+                    problem ??= "文件大小与元数据不一致";
+                    // Compatibility patches can replace libraries without updating the
+                    // publisher's size. Retain a readable archive as unverified in the
+                    // normal launch check; strict inspection still reports the mismatch.
+                    if (!strict && candidate.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) &&
+                        RequiredFileProbe.IsUsable(candidate, inspectArchive: true)) modifiedArchives.Add(candidate);
+                    continue;
+                }
                 readable.Add(candidate);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -183,17 +221,22 @@ internal sealed class VersionDependencyPaths
                 {
                     try
                     {
-                        if (RequiredFileProbe.IsUsable(candidate, artifact?.Size ?? 0, inspectArchive: true))
-                            return new(name, candidate, true, candidates, null);
+                        if (!RequiredFileProbe.IsUsable(candidate, artifact?.Size ?? 0, inspectArchive: true)) continue;
+                        if (strict && IsHash(artifact?.Sha1) && !MatchesSha1(candidate, artifact!.Sha1))
+                        { problem = "SHA-1 与元数据不一致"; continue; }
+                        return new(name, candidate, true, candidates, null);
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     { incomplete = true; SearchErrors.Add("归档目录未能检查 " + candidate + ": " + ex.Message); }
                 }
                 return new(name, readable[0], false, candidates,
-                    incomplete ? "文件存在，但归档目录未能读取" : "JAR 的归档目录不完整", incomplete);
+                    incomplete ? "文件存在，但归档目录未能读取" : problem ?? "JAR 的归档目录不完整", incomplete);
             }
             return new(name, readable[0], true, candidates, null);
         }
+        if (modifiedArchives.Count > 0)
+            return new(name, modifiedArchives[0], false, candidates,
+                "现有 JAR 可读取，但大小与元数据不同，可能经过兼容性替换；完整性未验证", true);
         if (firstExisting != null && problem != null) return new(name, firstExisting, false, candidates, problem);
         return new(name, firstExisting ?? candidates[0], false, candidates,
             incomplete ? "部分候选目录无法读取，尚不能确认依赖缺失" : "所有已检查路径中均缺失", incomplete);
@@ -242,7 +285,7 @@ internal sealed class VersionDependencyPaths
                 firstCompatible ??= path;
                 if (nativeLibraries.Length == 0) return Select(path, null);
                 var check = GraphicsDependencyPolicy.InspectNativeClassifiers(Path.Combine(MinecraftDirectory, "libraries"),
-                    path, nativeLibraries, architecture, lib => ResolveLibrary(lib, strict: strict).Path, _cancellationToken, strict: false);
+                    path, nativeLibraries, architecture, lib => ResolveLibrary(lib, strict: strict).Path, _cancellationToken, strict: strict);
                 firstInspection ??= check;
                 if (check.MissingDependencies.Count > 0)
                 {

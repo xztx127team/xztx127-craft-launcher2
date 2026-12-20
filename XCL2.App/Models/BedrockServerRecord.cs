@@ -22,5 +22,8 @@ public class BedrockServerRecord
     /// AppConfig.BedrockServerDefaultDownloadDir 默认目录），不是启动器写死的固定路径。</summary>
     public string Directory { get; set; } = "";
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string DisplayLabel => $"{DisplayName} — {Directory}";
+
     public DateTime InstalledAtUtc { get; set; } = DateTime.UtcNow;
 }

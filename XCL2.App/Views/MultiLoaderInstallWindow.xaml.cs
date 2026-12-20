@@ -104,20 +104,20 @@ public partial class MultiLoaderInstallWindow : OverlayDialogControl
                 SetUnlocked(true);
                 _accessWatcher?.Refresh();
                 TokenStatusText.Text = Loc.T("Str_Cs_Token_Accepted_Welcome_To_The_Unfinished", "✅ Token 校验通过，欢迎来到还没写完的角落。下面可以开始配置了。");
-                TokenStatusText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessTextBrush");
+                TokenStatusText.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "SuccessTextBrush");
                 TokenPanel.Visibility = Visibility.Collapsed;
                 InstallPanel.Visibility = Visibility.Visible;
             }
             else
             {
                 TokenStatusText.Text = XCL2.App.Services.Loc.T("Str_Legacy_f618a9fdf147a204", "密码错误或已过期，请选择查看密码重新取得。");
-                TokenStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+                TokenStatusText.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "DangerBrush");
             }
         }
         catch (Exception ex)
         {
             TokenStatusText.Text = XCL2.App.Services.Loc.F("Str_Legacy_3039560f624e64ce", "无法保存解锁状态：{0}", (ex.Message));
-            TokenStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            TokenStatusText.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "DangerBrush");
         }
     }
 

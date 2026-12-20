@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media.Imaging;
 using XCL2.App.Services;
 using XCL2.App.Views.Tools;
@@ -23,11 +24,16 @@ public partial class ToolboxPage
         Add(XCL2.App.Services.Loc.T("Str_Legacy_134d88fd296c7eca", "MC 主题 3D 文字下载"), HongheAssetPolicy.Text3dUrl,
             XCL2.App.Services.Loc.T("Str_Legacy_f6345dce0db2d8ea", "在红河 3D 文字工具中输入中英文，调整字体、材质和角度，导出透明 PNG。"));
 
-        void Add(string title, string url, string hint) => ToolboxTabControl.Items.Add(new TabItem
+        void Add(string title, string url, string hint)
         {
-            Header = title,
-            Content = new HongheAssetTool(title, url, hint, UseHonghePngForAchievement)
-        });
+            var tab = new TabItem { Header = title };
+            Selector.AddSelectedHandler(tab, (_, e) =>
+            {
+                if (ReferenceEquals(e.OriginalSource, tab) && tab.Content == null)
+                    tab.Content = new HongheAssetTool(title, url, hint, UseHonghePngForAchievement);
+            });
+            ToolboxTabControl.Items.Add(tab);
+        }
     }
 
     private void AchOpenHonghe_Click(object sender, RoutedEventArgs e) => SelectToolboxFeature(_hongheIconsTabIndex);

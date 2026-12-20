@@ -22,7 +22,8 @@ namespace XCL2.App.Views;
 /// </summary>
 public partial class ModpackTargetVersionDialog : OverlayDialogControl
 {
-    private readonly List<GameVersion> _existingVersions;
+    private readonly List<GameVersion> _existingVersions = new();
+    private readonly HashSet<string> _existingVersionIds = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>用户确认后的目标版本目录名（不是完整路径，只是 versions/ 下的那一级目录名）。</summary>
     public string TargetVersionId { get; private set; } = "";
@@ -39,6 +40,7 @@ public partial class ModpackTargetVersionDialog : OverlayDialogControl
     {
         InitializeComponent();
         _existingVersions = existingVersions.ToList();
+        foreach (var version in _existingVersions) _existingVersionIds.Add(version.Id);
 
         NewNameBox.Text = SanitizeForFolderName(suggestedName);
 
@@ -61,11 +63,8 @@ public partial class ModpackTargetVersionDialog : OverlayDialogControl
     /// （可能带有 / \ : * ? " &lt; &gt; | 等符号，或者纯 emoji）当目录名时创建目录失败。</summary>
     private static string SanitizeForFolderName(string name)
     {
-        var invalid = Path.GetInvalidFileNameChars();
-        var cleaned = new string(name.Where(c => !invalid.Contains(c)).ToArray()).Trim();
-        return string.IsNullOrWhiteSpace(cleaned)
-            ? "modpack-" + DateTime.Now.ToString("yyyyMMdd-HHmmss")
-            : cleaned;
+        return ModpackInstallService.SanitizeInstanceName(string.IsNullOrWhiteSpace(name)
+            ? "modpack-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") : name);
     }
 
     private void OptionChanged(object sender, RoutedEventArgs e) => UpdatePanelState();
@@ -80,6 +79,7 @@ public partial class ModpackTargetVersionDialog : OverlayDialogControl
         var creatingNew = OptCreateNew.IsChecked == true;
         NewNameBox.IsEnabled = creatingNew;
         ExistingVersionCombo.IsEnabled = !creatingNew && _existingVersions.Count > 0;
+        if (ExistingVersionSearch != null) ExistingVersionSearch.IsEnabled = ExistingVersionCombo.IsEnabled;
     }
 
     private void Ok_Click(object sender, RoutedEventArgs e)
@@ -93,7 +93,7 @@ public partial class ModpackTargetVersionDialog : OverlayDialogControl
                 NewNameErrorText.Visibility = Visibility.Visible;
                 return;
             }
-            if (_existingVersions.Any(v => string.Equals(v.Id, name, StringComparison.OrdinalIgnoreCase)))
+            if (_existingVersionIds.Contains(name))
             {
                 NewNameErrorText.Text = Loc.T("Str_Cs_A_Version_Folder_With_That_Name_Already_", "已经有一个同名的版本目录了，请换一个名称。");
                 NewNameErrorText.Visibility = Visibility.Visible;
@@ -117,6 +117,18 @@ public partial class ModpackTargetVersionDialog : OverlayDialogControl
         }
 
         CloseWith(true);
+    }
+
+
+    private void ExistingVersionSearch_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if (ExistingVersionCombo == null) return;
+        var selected = ExistingVersionCombo.SelectedItem as GameVersion;
+        var query = ExistingVersionSearch.Text.Trim();
+        var matches = query.Length == 0 ? _existingVersions : _existingVersions.Where(version =>
+            version.Id.Contains(query, StringComparison.OrdinalIgnoreCase) || version.Details.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        ExistingVersionCombo.ItemsSource = matches;
+        ExistingVersionCombo.SelectedItem = selected != null && matches.Contains(selected) ? selected : matches.FirstOrDefault();
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => CloseWith(false);

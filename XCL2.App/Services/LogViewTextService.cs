@@ -29,7 +29,8 @@ public static class LogViewTextService
         {
             var line = sourceLines[i];
             Match? match = null;
-            try { match = Severity.Match(line); } catch (RegexMatchTimeoutException) { }
+            if (level.Length > 0)
+                try { match = Severity.Match(line); } catch (RegexMatchTimeoutException) { }
             if (match?.Success == true) currentLevel = match.Groups[1].Value.ToUpperInvariant().Replace("WARNING", "WARN");
             // Unknown leading lines stay visible so an unclassified error cannot silently disappear.
             var matchesLevel = level.Length == 0 || currentLevel.Length == 0 || currentLevel == level;

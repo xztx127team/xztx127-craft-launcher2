@@ -44,19 +44,31 @@ public partial class LogsPage
 
     private void SetLogViewSource(TextBox box, string text, bool initial = false)
     {
+        var filtered = _logViewKeyword.Length > 0 || _logViewLevel.Length > 0;
         if (!initial && _logViewSources.TryGetValue(box, out var previous) && previous == text &&
-            _logViewProjections.TryGetValue(box, out var unchanged) && box.Text == unchanged.Text) return;
+            (!filtered || (_logViewProjections.TryGetValue(box, out var unchanged) && box.Text == unchanged.Text))) return;
         _logViewSources[box] = text;
-        var projection = LogViewTextService.Project(text, _logViewKeyword, _logViewLevel);
-        _logViewProjections[box] = projection;
-        if (box.Text == projection.Text) return;
+        string display;
+        if (filtered)
+        {
+            var projection = LogViewTextService.Project(text, _logViewKeyword, _logViewLevel);
+            _logViewProjections[box] = projection;
+            display = projection.Text;
+        }
+        else
+        {
+            // 未筛选时无需为每行建立映射对象，只有复制行号时才创建映射。
+            _logViewProjections.Remove(box);
+            display = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", Environment.NewLine);
+        }
+        if (box.Text == display) return;
         var offset = box.VerticalOffset;
         var horizontal = box.HorizontalOffset;
         var atBottom = box.ExtentHeight <= box.ViewportHeight + 2 || offset >= box.ExtentHeight - box.ViewportHeight - 2;
         var follow = initial || !_owner.ConfigService.Config.Ux50LogSmartFollow || atBottom;
         var selectionStart = box.SelectionStart;
         var selectionLength = box.SelectionLength;
-        box.Text = projection.Text;
+        box.Text = display;
         box.FontSize = _logReadingFontSize;
         if (follow) box.ScrollToEnd();
         else
@@ -107,8 +119,11 @@ public partial class LogsPage
     {
         if (box.SelectionLength == 0) return false;
         var text = DiagnosticRedactionService.Sanitize(box.SelectedText);
-        var view = _logViewProjections.TryGetValue(box, out var existing) ? existing : LogViewTextService.Project(RawLogView(box), _logViewKeyword, _logViewLevel);
-        text = LogViewTextService.CopySelection(view, box.SelectionStart, text, _owner.ConfigService.Config.Ux50LogCopyLineNumbers);
+        if (_owner.ConfigService.Config.Ux50LogCopyLineNumbers)
+        {
+            var view = _logViewProjections.TryGetValue(box, out var existing) ? existing : LogViewTextService.Project(RawLogView(box), _logViewKeyword, _logViewLevel);
+            text = LogViewTextService.CopySelection(view, box.SelectionStart, text, true);
+        }
         CopyLogTextToClipboard(text, feedbackSource ?? box);
         return true;
     }
@@ -146,7 +161,13 @@ public partial class LogsPage
             _logViewProjections.Clear();
             if (_owner.ConfigService.Config.Ux50LogCopyLineNumbers != (number.IsChecked == true))
             { _owner.ConfigService.Config.Ux50LogCopyLineNumbers = number.IsChecked == true; _owner.ConfigService.Save(); }
-            foreach (var box in LogTextBoxes) { box.FontSize = _logReadingFontSize; SetLogViewSource(box, RawLogView(box)); }
+            foreach (var box in LogTextBoxes)
+            {
+                box.FontSize = _logReadingFontSize;
+                var raw = RawLogView(box);
+                _logViewSources.Remove(box);
+                SetLogViewSource(box, raw);
+            }
             LogFilterNotice.Text = _logViewKeyword.Length > 0 || _logViewLevel.Length > 0
                 ? XCL2.App.Services.Loc.T("Str_Legacy_b82e26fd62210c7c", "视图筛选中 · 原日志仍完整保留；在“更多 → 阅读与筛选”清除") : "";
             LogFilterNotice.Visibility = LogFilterNotice.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

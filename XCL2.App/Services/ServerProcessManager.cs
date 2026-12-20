@@ -14,9 +14,6 @@ public class ServerProcessManager
     public Func<IEnumerable<ServerInstance>>? InstanceProvider { get; set; }
     private static readonly object LaunchGate = new();
 
-    // 记录每个实例对应的 Job Object 句柄，进程退出时释放，避免句柄泄漏
-    private readonly Dictionary<string, IntPtr> _jobHandles = new();
-
     /// <summary>
     /// 一键开服：拼装 java 命令行（或直接跑 run.bat/run.sh 脚本）并启动进程。
     /// 同一个实例不允许重复启动——先检查 Processes 里是否已有该实例且仍在运行。
@@ -39,6 +36,18 @@ public class ServerProcessManager
         if (!File.Exists(launchTargetPath))
             throw new FileNotFoundException($"找不到启动文件：{launchTargetPath}\n可能核心还没有下载完成，或者文件被移动/删除了。");
         var extraJvmArguments = WindowsArgumentCodec.Split(instance.ExtraJvmArgs ?? "");
+        var selectedJava = ConfigService.Active?.ResolveJavaPath(instance.JavaId) ?? instance.JavaPath;
+        var javaPath = JavaEnvironmentPaths.ResolveExecutable(selectedJava, preferConsole: true);
+        if (javaPath == null && instance.LaunchTargetIsScript)
+            javaPath = JavaEnvironmentPaths.FindExecutables(JavaEnvironmentPaths.ReadSearchPath())
+                .Select(path => JavaEnvironmentPaths.ResolveExecutable(path, preferConsole: true)).FirstOrDefault(path => path != null);
+        if (javaPath != null) javaPath = Path.GetFullPath(javaPath);
+        var jvmArguments = new List<string>
+        {
+            $"-Xms{instance.MinMemoryMb}M", $"-Xmx{instance.MaxMemoryMb}M"
+        };
+        jvmArguments.AddRange(extraJvmArguments);
+        MemoryLaunchPreviewPolicy.ValidateJavaHeap(jvmArguments, JavaService.TryGetJavaBitness(javaPath));
 
         ProcessStartInfo psi;
         if (instance.LaunchTargetIsScript)
@@ -55,17 +64,24 @@ public class ServerProcessManager
             psi.StandardErrorEncoding = Encoding.UTF8;
             psi.StandardInputEncoding = Encoding.UTF8;
 
-            // Forge/NeoForge 新版把内存参数放在 user_jvm_args.txt 里，这里同步写入，
-            // 保证"开服向导里设置的内存上限"对脚本启动方式同样生效，而不是只对直接 java -jar 方式生效。
-            TryWriteUserJvmArgsFile(instance);
+            // 标准 Forge/NeoForge 脚本调用 PATH 中的 java。确保实际执行的 Java 与
+            // 界面选择、架构和内存检查使用的是同一安装，避免启动时换成系统的另一版本。
+            if (javaPath != null)
+            {
+                var javaBin = Path.GetDirectoryName(javaPath)!;
+                psi.Environment["PATH"] = javaBin + ";" + (psi.Environment.TryGetValue("PATH", out var pathValue) ? pathValue : "");
+                psi.Environment["JAVA_HOME"] = string.Equals(Path.GetFileName(javaBin), "bin", StringComparison.OrdinalIgnoreCase)
+                    ? Path.GetDirectoryName(javaBin)! : javaBin;
+            }
+            // 仅更新实际引用了参数文件的脚本。任意导入脚本不一定使用该文件。
+            if (File.ReadAllText(launchTargetPath).Contains("user_jvm_args.txt", StringComparison.OrdinalIgnoreCase))
+                WriteUserJvmArgsFile(instance, jvmArguments);
         }
         else
         {
             // 注意：instance.JavaId(Java 列表选择) 在"编辑服务器 Java"保存时已经同步写回了
             // instance.JavaPath(见 ServerManagerPage.SaveServerJava_Click)，这里只需要用
             // JavaPath 就是当时选中列表条目的实际路径，不需要在这里再解析一次 JavaId。
-            var selected = ConfigService.Active?.ResolveJavaPath(instance.JavaId) ?? instance.JavaPath;
-            var javaPath = JavaEnvironmentPaths.ResolveExecutable(selected, preferConsole: true);
             if (javaPath == null)
                 throw new FileNotFoundException("没有配置有效的 Java 路径，无法启动服务端。请先在创建/编辑服务器时指定 Java。");
             javaPath = Path.GetFullPath(javaPath);
@@ -84,10 +100,7 @@ public class ServerProcessManager
                 StandardInputEncoding = Encoding.UTF8
             };
 
-            psi.ArgumentList.Add($"-Xms{instance.MinMemoryMb}M");
-            psi.ArgumentList.Add($"-Xmx{instance.MaxMemoryMb}M");
-
-            foreach (var arg in extraJvmArguments) psi.ArgumentList.Add(arg);
+            foreach (var arg in jvmArguments) psi.ArgumentList.Add(arg);
 
             psi.ArgumentList.Add("-jar");
             psi.ArgumentList.Add(launchTargetPath);
@@ -105,33 +118,41 @@ public class ServerProcessManager
             LauncherLogService.AppendLine($"[服务器] 「{instance.DisplayName}」端口 {previousPort} 已占用或被其他服务器配置，改用 {assignment.GamePort}。");
 
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
-        process.Start();
+        try
+        {
+            if (!process.Start()) throw new InvalidOperationException("服务器进程未能创建。");
+        }
+        catch { process.Dispose(); throw; }
 
-        
+        // Each run owns its handle. A late exit from the previous run must never
+        // remove/release the replacement run's CPU job through an instance-ID map.
+        var jobHandle = IntPtr.Zero;
         if (instance.CpuLimitPercent is { } cpuPercent)
         {
-            var job = JobObjectCpuLimiter.TryLimitCpu(process, cpuPercent);
-            if (job != IntPtr.Zero) _jobHandles[instance.Id] = job;
-            else LauncherLogService.AppendLine(WindowsCompatibilityService.Current.SupportsCpuRateControl
+            jobHandle = JobObjectCpuLimiter.TryLimitCpu(process, cpuPercent);
+            if (jobHandle == IntPtr.Zero) LauncherLogService.AppendLine(WindowsCompatibilityService.Current.SupportsCpuRateControl
                 ? "[服务器] CPU 使用率限制未生效，服务器继续运行；请检查进程权限或系统作业限制。"
                 : "[服务器] 当前 Windows 不支持 CPU 使用率硬上限（需要 Windows 8 或更新版本）；服务器继续运行。");
         }
 
         var info = new ServerProcessInfo(process, instance.Id, instance.DisplayName, assignment.GamePort, assignment.Ports);
-        info.BeginReadOutput();
-        _ = NativeCrashDiagnosticsService.ObserveServerAsync(info, instance.Directory);
-
-        process.Exited += (_, _) =>
+        var exitReported = 0;
+        void OnExited(object? sender, EventArgs args)
         {
-            if (_jobHandles.TryGetValue(instance.Id, out var job))
-            {
-                JobObjectCpuLimiter.Release(job);
-                _jobHandles.Remove(instance.Id);
-            }
-            Application.Current?.Dispatcher.Invoke(() => Changed?.Invoke());
-        };
+            if (Interlocked.Exchange(ref exitReported, 1) != 0) return;
+            process.Exited -= OnExited;
+            var job = Interlocked.Exchange(ref jobHandle, IntPtr.Zero);
+            if (job != IntPtr.Zero) JobObjectCpuLimiter.Release(job);
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.HasShutdownStarted)
+                _ = dispatcher.BeginInvoke(new Action(() => Changed?.Invoke()));
+        }
+        process.Exited += OnExited;
 
         Processes.Add(info);
+        info.BeginReadOutput();
+        _ = NativeCrashDiagnosticsService.ObserveServerAsync(info, instance.Directory);
+        if (info.HasExited) OnExited(process, EventArgs.Empty);
         Changed?.Invoke();
         return info;
     }
@@ -185,24 +206,26 @@ public class ServerProcessManager
         File.WriteAllText(eulaPath, "eula=true\n");
     }
 
-    private static void TryWriteUserJvmArgsFile(ServerInstance instance)
+    private static void WriteUserJvmArgsFile(ServerInstance instance, IReadOnlyList<string> arguments)
     {
+        var path = Path.Combine(instance.Directory, "user_jvm_args.txt");
+        ArchiveImportSafety.CheckLinks(path);
+        var sb = new StringBuilder();
+        sb.AppendLine("# 由 XCL2 自动写入，内存和附加参数请在服务器设置中修改");
+        // Java @参数文件与 Windows 命令行的反斜杠规则不同，逐项转义以保留路径。
+        foreach (var argument in arguments)
+            sb.AppendLine("\"" + argument.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"");
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            var path = Path.Combine(instance.Directory, "user_jvm_args.txt");
-            ArchiveImportSafety.CheckLinks(path);
-            var sb = new StringBuilder();
-            sb.AppendLine("# 由 XCL2 自动写入，覆盖此文件里的内存参数会在下次「一键开服」时被重新覆盖");
-            sb.AppendLine($"-Xms{instance.MinMemoryMb}M");
-            sb.AppendLine($"-Xmx{instance.MaxMemoryMb}M");
-            if (!string.IsNullOrWhiteSpace(instance.ExtraJvmArgs))
-                sb.AppendLine(instance.ExtraJvmArgs);
-            File.WriteAllText(path, sb.ToString());
+            File.WriteAllText(temporary, sb.ToString(), new UTF8Encoding(false));
+            File.Move(temporary, path, overwrite: true);
         }
-        catch
+        finally
         {
-            // user_jvm_args.txt 不是所有 Forge/NeoForge 版本都有（旧版本机制不同），
-            // 写入失败不阻塞启动流程，脚本会用自己内部的默认内存设置继续跑。
+            try { if (File.Exists(temporary)) File.Delete(temporary); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 }

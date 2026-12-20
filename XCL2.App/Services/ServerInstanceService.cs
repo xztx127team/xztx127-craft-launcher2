@@ -6,8 +6,8 @@ namespace XCL2.App.Services;
 
 /// <summary>
 /// 服务器实例列表的持久化。风格与 ConfigService 保持一致：内存里维护一份列表，
-/// 每次增删改后立即整体写回 %APPDATA%\XCL2\servers.json，并镜像到启动器目录 json/servers.json
-/// （服务器实例数量级通常很小，几个到十几个，不需要为了性能做局部更新的复杂化处理）。
+/// 每次增删改后立即整体写回 %APPDATA%\XCL2\servers.json，并镜像到启动器目录 json/servers.json。
+/// 序列化直接使用文件流，大列表不额外创建整份 JSON 字符串。
 /// </summary>
 public class ServerInstanceService
 {
@@ -62,15 +62,14 @@ public class ServerInstanceService
         // 与 ConfigService 相同：AppData 是主副本，只有它不存在/损坏时才依次读取便携镜像和旧路径。
         var candidates = new[] { ServersJsonPath, MirrorServersJsonPath, LegacyServersJsonPath }
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(File.Exists)
+            .Where(path => File.Exists(path) || File.Exists(path + ".bak"))
             .ToArray();
 
         foreach (var candidate in candidates)
         {
             try
             {
-                var json = File.ReadAllText(candidate);
-                Instances = JsonSerializer.Deserialize<List<ServerInstance>>(json) ?? new List<ServerInstance>();
+                Instances = ReadList(candidate);
                 if (!string.Equals(candidate, ServersJsonPath, StringComparison.OrdinalIgnoreCase) && !File.Exists(ServersJsonPath))
                 {
                     try { Save(); } catch (Exception ex) { ErrorPresenter.LogFallback("恢复服务器列表后写回 AppData 主副本失败", ex); }
@@ -88,12 +87,9 @@ public class ServerInstanceService
             {
                 var backupPath = candidate + ".bak";
                 if (!File.Exists(backupPath)) continue;
-                var backupJson = File.ReadAllText(backupPath);
-                var restored = JsonSerializer.Deserialize<List<ServerInstance>>(backupJson);
-                if (restored == null) continue;
-                Instances = restored;
+                Instances = ReadList(backupPath);
                 LastLoadError = firstError;
-                try { Save(); } catch (Exception ex) { ErrorPresenter.LogFallback("从服务器列表备份恢复后写回主副本失败", ex); }
+                try { Save(backupCurrent: false); } catch (Exception ex) { ErrorPresenter.LogFallback("从服务器列表备份恢复后写回主副本失败", ex); }
                 return;
             }
             catch (Exception ex)
@@ -106,6 +102,15 @@ public class ServerInstanceService
         LastLoadError = firstError;
     }
 
+    private static List<ServerInstance> ReadList(string path)
+    {
+        using var stream = File.OpenRead(path);
+        var instances = JsonSerializer.Deserialize<List<ServerInstance>>(stream)
+            ?? throw new InvalidDataException("服务器实例列表没有有效内容。");
+        instances.RemoveAll(instance => instance is null);
+        return instances;
+    }
+
     /// <summary>
     /// 保存服务器实例列表。做两件事修复数据丢失/损坏风险：
     /// 1) 写入前先把当前磁盘上的旧文件备份成 .bak（用于 Load() 在主文件损坏时的恢复来源）；
@@ -113,24 +118,27 @@ public class ServerInstanceService
     ///    过程中被中断（进程崩溃/断电/强制结束）会让 servers.json 变成半截的非法 JSON，
     ///    下次启动 Load() 就会解析失败，这正是"检测不到以前创建的服务器"的另一个常见根因。
     /// </summary>
-    private void Save()
+    private void Save(bool backupCurrent = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(ServersJsonPath)!);
 
-        if (File.Exists(ServersJsonPath))
+        if (backupCurrent && File.Exists(ServersJsonPath))
         {
             try { File.Copy(ServersJsonPath, ServersJsonPath + ".bak", overwrite: true); }
             catch { /* 备份失败不阻塞本次保存 */ }
         }
 
-        var json = JsonSerializer.Serialize(Instances, JsonOpts);
-        WriteAtomically(ServersJsonPath, json);
+        WriteAtomically(ServersJsonPath, stream => JsonSerializer.Serialize(stream, Instances, JsonOpts));
 
         // 运行目录副本只是镜像；主副本已经成功后才写。镜像失败不回滚 AppData。
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(MirrorServersJsonPath)!);
-            WriteAtomically(MirrorServersJsonPath, json);
+            WriteAtomically(MirrorServersJsonPath, stream =>
+            {
+                using var primary = File.OpenRead(ServersJsonPath);
+                primary.CopyTo(stream);
+            });
         }
         catch (Exception ex)
         {
@@ -138,11 +146,20 @@ public class ServerInstanceService
         }
     }
 
-    private static void WriteAtomically(string path, string content)
+    private static void WriteAtomically(string path, Action<Stream> write)
     {
-        var tempPath = path + ".tmp";
-        File.WriteAllText(tempPath, content);
-        File.Move(tempPath, path, overwrite: true);
+        var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = File.Create(tempPath)) write(stream);
+            File.Move(tempPath, path, overwrite: true);
+        }
+        finally
+        {
+            try { File.Delete(tempPath); }
+            catch (IOException ex) { ErrorPresenter.LogFallback("清理服务器列表暂存文件失败", ex); }
+            catch (UnauthorizedAccessException ex) { ErrorPresenter.LogFallback("清理服务器列表暂存文件失败", ex); }
+        }
     }
 
     /// <summary>有新实例被登记时触发（后台下载任务完成后登记的实例，服务器列表页据此自动刷新）。</summary>

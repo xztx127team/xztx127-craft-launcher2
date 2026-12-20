@@ -64,7 +64,8 @@ public static class BedrockPackageRegistrationHelper
     public static string? FindAppxManifest(string extractedDir)
     {
         if (!Directory.Exists(extractedDir)) return null;
-        return Directory.GetFiles(extractedDir, "AppxManifest.xml", SearchOption.AllDirectories)
+        return Directory.EnumerateFiles(extractedDir, "AppxManifest.xml", new EnumerationOptions
+            { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
             .FirstOrDefault();
     }
 

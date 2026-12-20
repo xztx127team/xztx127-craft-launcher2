@@ -47,7 +47,7 @@ public class SkinService
     {
         Directory.CreateDirectory(SkinsDir);
         var destPath = Path.Combine(SkinsDir, $"{accountId}.png");
-        File.Copy(sourcePngPath, destPath, overwrite: true);
+        CopyImageAtomically(sourcePngPath, destPath);
         return destPath;
     }
 
@@ -62,28 +62,53 @@ public class SkinService
     /// <summary>
     /// 保存一张用户导入的头像照片，复制进 xcl2/avatars/&lt;accountId&gt;.&lt;原始扩展名&gt;。
     /// 跟 SaveCustomSkin 同理，不做格式/尺寸校验——WPF 的 BitmapImage 能直接解码常见格式，
-    /// 显示时按控件尺寸拉伸铺满即可，不需要启动器自己裁剪/缩放。换一张新照片会先删掉该
-    /// 账户名下所有旧扩展名的文件，避免用户来回换 png/jpg 时旧文件一直堆在目录里。
+    /// 显示时按控件尺寸拉伸铺满即可，不需要启动器自己裁剪/缩放。新文件完整写入后才清理
+    /// 账户名下其它扩展名的旧照片，复制失败时仍保留原有头像。
     /// </summary>
     public string SaveAvatarPhoto(string accountId, string sourceImagePath)
     {
         Directory.CreateDirectory(AvatarsDir);
-        RemoveAvatarPhoto(accountId);
         var ext = Path.GetExtension(sourceImagePath);
         if (string.IsNullOrWhiteSpace(ext)) ext = ".png";
         var destPath = Path.Combine(AvatarsDir, $"{accountId}{ext}");
-        File.Copy(sourceImagePath, destPath, overwrite: true);
+        CopyImageAtomically(sourceImagePath, destPath);
+        RemoveAvatarPhotosExcept(accountId, destPath);
         return destPath;
     }
 
+    private static void CopyImageAtomically(string sourcePath, string destinationPath)
+    {
+        sourcePath = Path.GetFullPath(sourcePath);
+        destinationPath = Path.GetFullPath(destinationPath);
+        if (string.Equals(sourcePath, destinationPath, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!File.Exists(sourcePath)) throw new FileNotFoundException("所选图片不存在。", sourcePath);
+            return;
+        }
+        var temporary = Path.Combine(Path.GetDirectoryName(destinationPath)!, "." + Guid.NewGuid().ToString("N") + ".tmp");
+        try
+        {
+            using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var destination = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                source.CopyTo(destination);
+                destination.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, destinationPath, overwrite: true);
+        }
+        finally { try { File.Delete(temporary); } catch { } }
+    }
+
     /// <summary>删除一个账户已保存的头像照片（不管之前保存的是什么扩展名都一并清掉）。</summary>
-    public void RemoveAvatarPhoto(string accountId)
+    public void RemoveAvatarPhoto(string accountId) => RemoveAvatarPhotosExcept(accountId, null);
+
+    private void RemoveAvatarPhotosExcept(string accountId, string? keepPath)
     {
         try
         {
             if (!Directory.Exists(AvatarsDir)) return;
             foreach (var file in Directory.GetFiles(AvatarsDir, $"{accountId}.*"))
-                File.Delete(file);
+                if (!string.Equals(file, keepPath, StringComparison.OrdinalIgnoreCase)) File.Delete(file);
         }
         catch { /* 删除失败不影响主流程，残留文件不会造成功能性问题 */ }
     }

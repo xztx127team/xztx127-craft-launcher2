@@ -886,6 +886,8 @@
     <system:String x:Key="Str_Plugin_ModSourceMenu">Plugin Mod sources…</system:String>
     <system:String x:Key="Str_Plugin_BackToBuiltInSources">Back to built-in sources</system:String>
     <system:String x:Key="Str_Plugin_OpenModSourcesFailed" xml:space="preserve">Cannot open plugin Mod sources: </system:String>
+<system:String x:Key="Str_Guest_RestartCountdown">The launcher will restart in {0} s with a temporary guest account.</system:String>
+<system:String x:Key="Str_Guest_RestartBusy">Finish or cancel your downloads before restarting in guest mode.</system:String>
 <system:String x:Key="Str_Lang_RestartTitle">Apply language</system:String>
 <system:String x:Key="Str_Lang_RestartMessage">You selected {0}. Restart the launcher to apply this language to every page and status area. Restart now?</system:String>
 <system:String x:Key="Str_Lang_RestartLater">Restart later</system:String>
@@ -1115,7 +1117,7 @@ Your password is handled only by the host.</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_read">Read user-selected projects, search files and read them in sections</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">Modify only plugin project drafts in host-protected directories; external projects are read-only, and launch configuration or executables cannot be overwritten</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">Save, update and restore this plugin's task steps and checkpoints</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">Change native WinUI 3 preview cards, titles, colours and density</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">Change interface preview cards, titles, colours and density</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">Read Java world settings in configured directories</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">Modify world saves after per-operation user approval and automatic backup</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">Read account names and UUIDs, excluding credentials</system:String>
@@ -1157,7 +1159,7 @@ Your password is handled only by the host.</system:String>
     <system:String x:Key="Str_Lang_BetaProbeBack">Back to languages</system:String>
 
     <!-- XCL2 BUILT-IN CATALOG: generated from the matching Strings JSON. -->
-    <system:String x:Key="__XclCatalogTotal" xml:space="preserve">7487</system:String>
+    <system:String x:Key="__XclCatalogTotal" xml:space="preserve">7489</system:String>
     <system:String x:Key="__XclCatalogSourceSha256" xml:space="preserve">FE072B20EFD3C975A1426F190FC0CEABA589875BD2D02B76D84425EEE1D46774</system:String>
     <system:String x:Key="__XclCatalogChunks" xml:space="preserve">37</system:String>
     <system:String x:Key="__XclCatalogByteLength" xml:space="preserve">632838</system:String>

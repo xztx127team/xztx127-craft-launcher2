@@ -87,12 +87,12 @@ public partial class StartupSplashWindow : Window
 
     /// <summary>更新下方的状态文案，让用户知道现在具体卡在哪一步（不是必须调用，
     /// 不调用的话就一直显示默认的"正在启动…"）。</summary>
-    public void SetStatus(string text)
+    public void SetStatus(string text, bool renderNow = true)
     {
         StatusText.Text = text;
         UpdateAnimations();
         // 启动主流程仍有少量必须在 UI 线程完成的同步初始化；这里主动让一次 Render 优先级
         // 的消息通过，使状态文字/旋转环/跳动圆点能在各真实阶段之间继续刷新，而不是一直冻住。
-        Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+        if (renderNow && IsVisible && !Dispatcher.HasShutdownStarted) Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
     }
 }

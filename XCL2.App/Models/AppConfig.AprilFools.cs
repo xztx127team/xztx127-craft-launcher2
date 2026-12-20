@@ -16,12 +16,14 @@ public partial class AppConfig
     public bool AprilFoolsFakeErrors { get; set; }
     [ExperiencePreference("趣味与彩蛋", "允许拒绝启动台词", Description = "视觉整蛊中成功触发启动时始终结束整蛊。")]
     public bool AprilFoolsLaunchRefusal { get; set; }
-    [ExperiencePreference("趣味与彩蛋", "移动间隔", Description = "强力模式最多间隔 35 毫秒；F1 随时恢复。", Minimum = 16, Maximum = 1000, Unit = "毫秒")]
+    [ExperiencePreference("趣味与彩蛋", "移动间隔", Description = "16–1000 毫秒，保存后立即生效。F1 恢复。", Minimum = 16, Maximum = 1000, Unit = "毫秒")]
     public int AprilFoolsMoveIntervalMs { get; set; } = 35;
     [ExperiencePreference("趣味与彩蛋", "鼠标避让距离", Minimum = 40, Maximum = 500, Unit = "逻辑像素")]
     public int AprilFoolsMouseAvoidanceDistance { get; set; } = 240;
-    [ExperiencePreference("趣味与彩蛋", "允许新增十五种视觉彩蛋", Description = "上浮、下坠、旋转、环绕、彩纸雨等效果；F1 随时恢复。") ]
+    [ExperiencePreference("趣味与彩蛋", "允许互动挑战", Description = "快递调包、反向密码和捣蛋熔炉。F1 随时恢复。") ]
     public bool AprilFoolsExtraEffects { get; set; } = true;
+    [ExperiencePreference("趣味与彩蛋", "整蛊强度", Description = "控制移动幅度和互动挑战难度。", Minimum = 10, Maximum = 100, Unit = "%")]
+    public int AprilFoolsIntensity { get; set; } = 65;
     // 保留旧配置字段供兼容；白旗始终直接退出，关闭总开关的挑战由专用流程处理。
     public bool AprilFoolsExitChallengeEnabled { get; set; } = true;
 }

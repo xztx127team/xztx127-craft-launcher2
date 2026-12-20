@@ -360,6 +360,7 @@ public sealed partial class PluginManager
             catch (Exception ex) when (ex is IOException or BadImageFormatException or JsonException or UnauthorizedAccessException)
             { _logSink("[PluginManager] 旧插件内容无法验证，不保留旧授权：" + ex.GetType().Name); }
         }
+        PluginState? sameInstallation = null;
         var movedOld = false;
         var movedNew = false;
         var preserveRecovery = false;
@@ -404,6 +405,9 @@ public sealed partial class PluginManager
                 try
                 {
                     var stopped = GetAuthorizationSnapshot(oldEntries[0]);
+                    if (!stopped.NeedsReview && stopped.Fingerprint == stagedReview.Fingerprint &&
+                        stopped.Fingerprint == previous.Fingerprint)
+                        sameInstallation = state[StateKey(oldEntries[0])];
                     retained = stopped.Fingerprint == previous.Fingerprint
                         ? retained.Where(permission => stopped.Review.Retained.Contains(permission, StringComparer.Ordinal)).ToList()
                         : new List<string>();
@@ -426,7 +430,7 @@ public sealed partial class PluginManager
                 throw new IOException("插件安装过程中内容发生变化，已停止替换，请重新导入。");
             // Retention is only a preselection in the next review. It grants neither execution
             // nor the old unsandboxed/administrator mode, and cannot apply to changed files.
-            state[StateKey(destination)] = new PluginState { Enabled = enableOnInstall,
+            state[StateKey(destination)] = sameInstallation ?? new PluginState { Enabled = enableOnInstall,
                 GrantedPermissions = retained,
                 RequestedPermissions = previous?.Metadata.DeclaredId == installedReview.Metadata.DeclaredId
                     ? previous.Review.Required.ToList() : new(),
@@ -488,7 +492,7 @@ public sealed partial class PluginManager
             var candidate = new PluginLoadCandidate { FilePath = file, Metadata = metadata,
                 WillRun = saved.Enabled && (StartPolicy == PluginLaunchMode.EachLaunch || !saved.StartedOnce) };
             if (error != null) candidate.Error("InvalidManifest", error);
-            if (snapshots.TryGetValue(file, out var authorization) && authorization.NeedsReview)
+            if (candidate.WillRun && snapshots.TryGetValue(file, out var authorization) && authorization.NeedsReview)
                 candidate.Error("AuthorizationRequired", "首次启用或插件内容变更，请审核权限与运行方式。");
             return candidate;
         }).ToArray();
@@ -520,6 +524,7 @@ public sealed partial class PluginManager
                     Diagnostics = candidate.Errors.ToImmutableArray() };
             info.RequiredDependencyPaths = requiredPaths;
             loaded.Add(info); Plugins = loaded.ToArray();
+            if (info.LoadError != null) _logSink($"[启动] {Path.GetFileName(candidate.FilePath)} · {info.LoadError}");
             saved.StartedOnce = info.StartedOnce;
         }
         WriteState(state);
@@ -661,11 +666,12 @@ public sealed partial class PluginManager
         NotifyChanged();
         return results;
     }
-    private void StopOne(string path)
+    private void StopOne(string path, bool shuttingDown = false)
     {
         foreach (var dependent in Plugins.Where(p => p.RequiredDependencyPaths.Contains(path, StringComparer.OrdinalIgnoreCase)).Reverse().ToArray())
         {
-            StopOne(dependent.FilePath);
+            StopOne(dependent.FilePath, shuttingDown);
+            if (shuttingDown) continue;
             // Keep dependent installations visible after revocation or failed initialization.
             Plugins = Plugins.Append(new LoadedPluginInfo { FilePath = dependent.FilePath, Metadata = dependent.Metadata,
                 IsExecutable = dependent.IsExecutable, Enabled = dependent.Enabled, StartedOnce = dependent.StartedOnce,
@@ -688,7 +694,7 @@ public sealed partial class PluginManager
     public void ShutdownAll()
     {
         foreach (var p in Plugins.Reverse().ToArray())
-            try { StopOne(p.FilePath); } catch (Exception ex) { _logSink($"[PluginManager] 停止失败：{ex.Message}"); }
+            try { StopOne(p.FilePath, shuttingDown: true); } catch (Exception ex) { _logSink($"[PluginManager] 停止失败：{ex.Message}"); }
         foreach (var path in _processRuntimes.Keys.ToArray()) ReleaseProcessRuntime(path);
         if (Plugins.Count > 0) throw new IOException("有插件进程无法停止，请结束该进程后重试。");
         _activePluginIds.Clear();

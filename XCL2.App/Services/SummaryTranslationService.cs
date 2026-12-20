@@ -33,10 +33,8 @@ internal sealed class SummaryTranslationService
     private static HttpClient CreateHttpClient()
     {
         // A redirect must not send the summary to an unexpected service. There are no credentials/cookies.
-        var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
-        {
-            Timeout = Timeout.InfiniteTimeSpan
-        };
+        var http = LauncherHttpClientFactory.Create(Timeout.InfiniteTimeSpan,
+            allowAutoRedirect: false, decompression: DecompressionMethods.GZip | DecompressionMethods.Deflate, useCookies: false);
         http.DefaultRequestHeaders.UserAgent.ParseAdd("XCL2-Launcher/2.2 public-summary-translation");
         return http;
     }
@@ -105,12 +103,18 @@ internal sealed class SummaryTranslationService
     private async Task<string> TranslateSegmentAsync(string text, CancellationToken cancellationToken)
     {
         // MyMemory documents a 500 UTF-8 byte limit, not 500 UTF-16 characters.
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!await MyMemoryAnonymousQuota.TryReserveAsync(text, ct: cancellationToken).ConfigureAwait(false))
+            throw new SummaryTranslationException(SummaryTranslationFailure.QuotaExceeded);
         var url = "https://api.mymemory.translated.net/get?langpair=en%7Czh-CN&q=" + Uri.EscapeDataString(text);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            await MyMemoryAnonymousQuota.PauseAfterQuotaResponseAsync().ConfigureAwait(false);
             throw new SummaryTranslationException(SummaryTranslationFailure.QuotaExceeded);
+        }
         if (!response.IsSuccessStatusCode)
             throw new SummaryTranslationException(SummaryTranslationFailure.Unavailable);
         if (response.Content.Headers.ContentLength > MaxResponseBytes)
@@ -130,10 +134,11 @@ internal sealed class SummaryTranslationService
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
             throw new SummaryTranslationException(SummaryTranslationFailure.InvalidResponse);
-        if (root.TryGetProperty("quotaFinished", out var quota) &&
-            (quota.ValueKind == JsonValueKind.True ||
-             (quota.ValueKind == JsonValueKind.String && string.Equals(quota.GetString(), "true", StringComparison.OrdinalIgnoreCase))))
+        if (MyMemoryAnonymousQuota.IsQuotaResponse(root))
+        {
+            await MyMemoryAnonymousQuota.PauseAfterQuotaResponseAsync().ConfigureAwait(false);
             throw new SummaryTranslationException(SummaryTranslationFailure.QuotaExceeded);
+        }
         var statusCode = 0;
         if (root.TryGetProperty("responseStatus", out var status))
         {

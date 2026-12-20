@@ -19,7 +19,7 @@ public partial class SettingsPage
             if (_suppressDirtyTracking || _uxResetInProgress || _applyingAprilFoolsClose) return;
             e.Handled = true;
             // Keep the saved value enabled while the overlay is open: auto-save and
-            // the settings poll timer must never observe an unconfirmed false value.
+            // the settings change tracker must never observe an unconfirmed false value.
             RunWithoutDirtyTracking(() => toggle.IsChecked = true);
             RequestAprilFoolsClose(promptForCode: false);
         };

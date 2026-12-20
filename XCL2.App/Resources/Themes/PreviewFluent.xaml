@@ -392,7 +392,8 @@
                 <ControlTemplate TargetType="TextBox">
                     <Grid>
                         <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource PreviewControlRadius}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                            <!-- TextBoxBase/PasswordBox already forward Padding to the content host. -->
+                                <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
                         </Border>
                         <Border x:Name="FocusUnderline" Height="2" VerticalAlignment="Bottom" CornerRadius="0,0,2,2" Margin="9,0,9,0" Background="Transparent" IsHitTestVisible="False"/>
                     </Grid>
@@ -418,6 +419,11 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="AcceptsReturn" Value="True">
+                <Setter Property="VerticalContentAlignment" Value="Top"/>
+            </Trigger>
+        </Style.Triggers>
     </Style>
     <Style TargetType="TextBox" BasedOn="{StaticResource PreviewTextBoxBase}"/>
     <Style x:Key="SearchTextBox" TargetType="TextBox" BasedOn="{StaticResource PreviewTextBoxBase}"/>
@@ -429,6 +435,10 @@
         <Setter Property="Padding" Value="10,7,34,7"/>
         <Setter Property="MinHeight" Value="36"/>
         <Setter Property="MaxDropDownHeight" Value="320"/>
+                <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+                <Setter Property="VirtualizingPanel.IsVirtualizingWhenGrouping" Value="True"/>
+                <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+                <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></Setter.Value></Setter>
         <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Template">
@@ -503,30 +513,17 @@
     </Style>
     <Style TargetType="Window"/>
     <Style TargetType="ToolTip">
-        <Setter Property="services:PageTransitionBehavior.PopupFadeOnVisible" Value="True"/>
-        <Setter Property="Background" Value="{DynamicResource PreviewSurfaceBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource PreviewPrimaryTextBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource PreviewSurfaceBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource PreviewCardBorderBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Padding" Value="10,6"/>
-        <Setter Property="FontSize" Value="12"/>
-        <Setter Property="HasDropShadow" Value="True"/>
+        <Setter Property="Padding" Value="12,8"/>
+        <Setter Property="MaxWidth" Value="360"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
         <Setter Property="OverridesDefaultStyle" Value="True"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ToolTip">
-                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}" MaxWidth="360" Effect="{DynamicResource PreviewCardShadow}">
-                        <Border.Resources>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="TextWrapping" Value="Wrap"/>
-                                <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToolTip}}"/>
-                            </Style>
-                        </Border.Resources>
-                        <ContentPresenter TextBlock.FontSize="{TemplateBinding FontSize}" TextElement.Foreground="{TemplateBinding Foreground}"/>
-                    </Border>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+        <Setter Property="HasDropShadow" Value="False"/>
+        <Setter Property="Template" Value="{DynamicResource LauncherToolTipTemplate}"/>
     </Style>
     <Style TargetType="Path" x:Key="NavIconPath">
         <Setter Property="Width" Value="20"/>
@@ -665,9 +662,13 @@
             <Setter.Value>
                 <ControlTemplate TargetType="PasswordBox">
                     <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
-                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+                        <!-- TextBoxBase/PasswordBox already forward Padding to the content host. -->
+                                <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="services:InputExperienceService.HasRevealButton" Value="True">
+                            <Setter TargetName="PART_ContentHost" Property="Margin" Value="0,0,25,0"/>
+                        </Trigger>
                         <Trigger Property="IsFocused" Value="True">
                             <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource GlowBrush}"/>
                         </Trigger>
@@ -782,8 +783,8 @@
     <Style TargetType="ListBoxItem">
         <Setter Property="Foreground" Value="{DynamicResource PreviewPrimaryTextBrush}"/>
         <Setter Property="FocusVisualStyle" Value="{StaticResource PreviewFocusVisual}"/>
-        <Setter Property="Padding" Value="8,6"/>
-        <Setter Property="Margin" Value="0,1"/>
+        <Setter Property="Padding" Value="10,8"/>
+        <Setter Property="Margin" Value="0,2"/>
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -815,8 +816,8 @@
     </Style>
     <Style TargetType="ComboBoxItem">
         <Setter Property="FocusVisualStyle" Value="{StaticResource PreviewFocusVisual}"/>
-        <Setter Property="Foreground" Value="{DynamicResource PreviewPrimaryTextBrush}"/>
-        <Setter Property="Padding" Value="8,6"/>
+        <Setter Property="Foreground" Value="{DynamicResource PopupForegroundBrush}"/>
+        <Setter Property="Padding" Value="12,8"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBoxItem">
@@ -837,11 +838,11 @@
                         <Trigger Property="IsSelected" Value="True">
                                     <Setter TargetName="selectionCheck" Property="Visibility" Value="Visible"/>
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource PreviewSelectedBrush}"/>
-                            <Setter Property="Foreground" Value="{DynamicResource PreviewSelectedTextBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}"/>
                             <Setter Property="FontWeight" Value="SemiBold"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource PreviewDisabledBrush}"/><Setter Property="Foreground" Value="{DynamicResource PreviewDisabledTextBrush}"/>
+                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource PreviewDisabledBrush}"/><Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/>
                             <Setter Property="Opacity" Value="1"/>
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
@@ -920,11 +921,12 @@
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
                     <Border x:Name="bd" Background="Transparent" BorderThickness="0,0,0,2" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <ContentPresenter x:Name="TabCaption" ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource PreviewFocusBrush}"/>
+                            <Setter TargetName="TabCaption" Property="services:PageTransitionBehavior.DetailAccent" Value="True"/>
                             <Setter Property="Foreground" Value="{DynamicResource PreviewSelectedTextBrush}"/>
                         <Setter TargetName="bd" Property="Background" Value="{DynamicResource PreviewSelectedBrush}"/></Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -1010,7 +1012,7 @@
                         <ToggleButton x:Name="HeaderToggle" Cursor="Hand" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}">
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
-                                    <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="10,7">
+                                    <Border Background="{DynamicResource SideBrush}" CornerRadius="6" Padding="12,10">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
@@ -1035,13 +1037,14 @@
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
                             </ToggleButton.Template>
-                            <ContentPresenter ContentSource="Header" TextBlock.Foreground="{DynamicResource PreviewPrimaryTextBrush}"/>
+                            <ContentPresenter x:Name="SectionCaption" ContentSource="Header" TextBlock.Foreground="{DynamicResource PreviewPrimaryTextBrush}"/>
                         </ToggleButton>
                         <ContentPresenter x:Name="ExpandSite" ContentSource="Content" Visibility="Collapsed"/>
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsExpanded" Value="True">
                             <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="SectionCaption" Property="services:PageTransitionBehavior.DetailAccent" Value="True"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -1144,6 +1147,7 @@
         </Setter>
     </Style>
     <Style xmlns:services="clr-namespace:XCL2.App.Services" TargetType="ContextMenu">
+        <Setter Property="Foreground" Value="{DynamicResource PopupForegroundBrush}"/>
         <Setter Property="Background" Value="{DynamicResource PreviewSurfaceBrush}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource PreviewCardBorderBrush}"/>
         <Setter Property="BorderThickness" Value="1"/>
@@ -1161,8 +1165,8 @@
     </Style>
     <Style xmlns:services="clr-namespace:XCL2.App.Services" TargetType="MenuItem">
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Foreground" Value="{DynamicResource PreviewPrimaryTextBrush}"/>
-        <Setter Property="Padding" Value="10,7"/>
+        <Setter Property="Foreground" Value="{DynamicResource PopupForegroundBrush}"/>
+        <Setter Property="Padding" Value="12,8"/>
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -1180,10 +1184,10 @@
                                           HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False"
                                           Data="M 1,5 L 4.5,9 L 12,1" Stretch="Uniform" Stroke="{TemplateBinding Foreground}"
                                           StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                    <ContentPresenter x:Name="iconPresenter" Grid.Column="0" ContentSource="Icon" Width="15" Height="15" Margin="0,0,8,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    <ContentPresenter x:Name="iconPresenter" Grid.Column="0" ContentSource="Icon" TextElement.Foreground="{TemplateBinding Foreground}" MinWidth="17" MinHeight="17" Margin="0,0,8,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" HorizontalAlignment="Left" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
-                                <TextBlock x:Name="gestureText" Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="22,0,0,0" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource PreviewSecondaryTextBrush}" Opacity="0.75"/>
-                                <Path x:Name="arrow" Grid.Column="3" Width="6" Height="9" Margin="12,0,0,0" VerticalAlignment="Center" Stretch="Uniform" Visibility="Collapsed" Data="M0,0 L1,0.5 L0,1" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                <TextBlock x:Name="gestureText" Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="22,0,0,0" VerticalAlignment="Center" FontSize="11" Foreground="{TemplateBinding Foreground}"/>
+                                <Path x:Name="arrow" Grid.Column="3" Width="6" Height="9" Margin="12,0,0,0" VerticalAlignment="Center" Stretch="Uniform" Visibility="Collapsed" Data="M1,1 L5,5 L1,9" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                             </Grid>
                         </Border>
                         <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" Placement="Right" PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" AllowsTransparency="True" Focusable="False" PopupAnimation="None">
@@ -1204,7 +1208,7 @@
                                     <Setter TargetName="checkedGlyph" Property="Visibility" Value="Visible"/>
                                     <Setter TargetName="iconPresenter" Property="Visibility" Value="Collapsed"/>
                                     <Setter TargetName="bd" Property="Background" Value="{DynamicResource PreviewSelectedBrush}"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource PreviewSelectedTextBrush}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource SelectionForegroundBrush}"/>
                                     <Setter Property="FontWeight" Value="SemiBold"/>
                                 </Trigger>
                                 <Trigger Property="Role" Value="TopLevelHeader">
@@ -1214,11 +1218,12 @@
                             <Setter TargetName="arrow" Property="Visibility" Value="Visible"/>
                         </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter Property="Foreground" Value="{DynamicResource PreviewPrimaryTextBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource HoverForegroundBrush}"/>
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource PreviewHoverBrush}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Foreground" Value="{DynamicResource PreviewDisabledTextBrush}"/>
+                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource PreviewDisabledBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource DisabledForegroundBrush}"/>
                             <Setter Property="Opacity" Value="1"/>
                         </Trigger>
                     </ControlTemplate.Triggers>

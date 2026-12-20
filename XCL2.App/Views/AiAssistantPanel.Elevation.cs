@@ -28,8 +28,11 @@ public partial class AiAssistantPanel
 
     private bool ConfirmAiAccessRequest(string title, string message)
     {
-        if (ConfigService.Active?.Config.NativeBackgroundApprovals != false)
+        if (NativeApprovalService.ShouldUseNative)
             return NativeApprovalService.Confirm(message, title, AiInteractionWindow);
+        if (AiInteractionWindow is { IsVisible: true } foregroundOwner && foregroundOwner is not MainWindow)
+            return OwnedMessageDialog.ConfirmCustom(foregroundOwner, message, title,
+                Loc.T("Str_Common_Cancel", "取消"), Loc.T("Str_Common_Yes", "是"));
 
         // MessageBoxDialog is hosted by OverlayDialogService in the main window, even when this
         // request came from a Beta chat window. Its notice must reveal that actual approval host.

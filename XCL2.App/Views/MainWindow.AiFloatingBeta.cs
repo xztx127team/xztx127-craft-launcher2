@@ -125,7 +125,7 @@ public partial class MainWindow
         if (settings.Enabled)
         {
             var current = _floatingAiChat?.Panel.FloatingConfig;
-            var modeMenu = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_1f1c2d5014538f47", "工作模式"), ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_e58d93390464c82b", "选择执行、规划、智能执行或纯聊天；当前会话保持不变。") };
+            var modeMenu = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_1f1c2d5014538f47", "工作模式") };
             foreach (var pair in new[] { (AiWorkMode.Build, XCL2.App.Services.Loc.T("Str_Legacy_0920d2f778aa1428", "Building · 执行")), (AiWorkMode.Plan, XCL2.App.Services.Loc.T("Str_Legacy_9fb5947de7a160bc", "Plan · 规划")),
                 (AiWorkMode.Agent, XCL2.App.Services.Loc.T("Str_Legacy_55020d8cd89d2285", "Agent · 智能执行")), (AiWorkMode.Chat, XCL2.App.Services.Loc.T("Str_Legacy_5ec41a1da13f9885", "纯聊天")) })
             {
@@ -136,8 +136,7 @@ public partial class MainWindow
                 modeMenu.Items.Add(item);
             }
             menu.Items.Add(modeMenu);
-            var modelMenu = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_a3f49f74a21412d8", "模型"), IsEnabled = _floatingAiChat?.Panel.CanChangeFloatingModel != false,
-                ToolTip = XCL2.App.Services.Loc.T("Str_Legacy_17fb380f049112a8", "展开后输入名称、ID 或供应商搜索；滚轮可上下切换模型。正在生成时不能更换模型。") };
+            var modelMenu = new MenuItem { Header = XCL2.App.Services.Loc.T("Str_Legacy_a3f49f74a21412d8", "模型"), IsEnabled = _floatingAiChat?.Panel.CanChangeFloatingModel != false };
             var route = current?.RoutingMode ?? settings.RoutingMode;
             foreach (var pair in new[] { (AiRoutingMode.Auto, XCL2.App.Services.Loc.T("Str_Legacy_9945ecf9b4dbc379", "自动路由")), (AiRoutingMode.Normal, XCL2.App.Services.Loc.T("Str_Legacy_b6fc78fc1c6a39b2", "普通默认模型")), (AiRoutingMode.Expert, XCL2.App.Services.Loc.T("Str_Legacy_a6504421b024794c", "专家默认模型")) })
             {
@@ -345,7 +344,13 @@ public partial class MainWindow
     private void ChangeFloatingMode(AiWorkMode mode)
     {
         if (_floatingAiChat != null) _floatingAiChat.Panel.SelectFloatingMode(mode);
-        else { FloatingBetaSettings.WorkMode = mode; SaveAiFloatingBeta(); }
+        else
+        {
+            var settings = FloatingBetaSettings;
+            var previous = settings.WorkMode;
+            settings.WorkMode = mode;
+            if (!SaveAiFloatingBeta()) settings.WorkMode = previous;
+        }
     }
 
     private void ChangeFloatingModel(string? key, AiRoutingMode route)
@@ -353,9 +358,11 @@ public partial class MainWindow
         if (_floatingAiChat != null) _floatingAiChat.Panel.SelectFloatingModel(key, route);
         else
         {
-            FloatingBetaSettings.RoutingMode = route;
-            if (!string.IsNullOrWhiteSpace(key)) FloatingBetaSettings.SelectedModel = key;
-            SaveAiFloatingBeta();
+            var settings = FloatingBetaSettings;
+            var previous = (settings.RoutingMode, settings.SelectedModel);
+            settings.RoutingMode = route;
+            if (!string.IsNullOrWhiteSpace(key)) settings.SelectedModel = key;
+            if (!SaveAiFloatingBeta()) (settings.RoutingMode, settings.SelectedModel) = previous;
         }
     }
 

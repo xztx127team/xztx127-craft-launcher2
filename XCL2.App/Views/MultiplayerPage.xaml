@@ -40,9 +40,12 @@
                                 <TextBlock x:Name="ServiceStatusText" Text="{DynamicResource Str_Legacy_2f4df5f644754fd3}" FontSize="12" FontWeight="SemiBold"/>
                             </Border>
                         </Grid>
+                        <CheckBox x:Name="CloseOnLeave" Content="退出房间或断开联机时关闭陶瓦联机程序" Margin="0,0,0,10"
+                            ToolTip="仅关闭由 XCL2 启动的陶瓦进程，切换页面不影响联机。" Click="CloseOnLeave_Click"/>
                         <TextBlock x:Name="ExecutableStatusText" Style="{StaticResource RoomHint}" Margin="0,0,0,12"/>
                         <WrapPanel>
                             <Button x:Name="StartServiceButton" Content="{DynamicResource Str_Legacy_32504f6eb896de9e}" Style="{StaticResource PrimaryButton}" Padding="18,9" Margin="0,0,8,8" Click="StartService_Click"/>
+                            <Button x:Name="StopSoftwareButton" Content="{DynamicResource Str_Multiplayer_StopSoftware}" Style="{StaticResource RoomAction}" Click="StopSoftware_Click" IsEnabled="False" ToolTip="{DynamicResource Str_Multiplayer_StopSoftwareHint}"/>
                             <Button x:Name="RefreshStateButton" Content="{DynamicResource Str_Legacy_769309d9a68021a9}" Style="{StaticResource RoomAction}" Click="RefreshState_Click" IsEnabled="False"/>
                             <Button x:Name="OpenProgramButton" Content="{DynamicResource Str_Legacy_c1c217c98ab5d5b1}" Style="{StaticResource RoomAction}" Click="OpenProgram_Click" ToolTip="{DynamicResource Str_Legacy_5e9a8be39a601dcd}"/>
                             <Button x:Name="CancelOperationButton" Content="{DynamicResource Str_Legacy_2e360262f3f2826f}" Style="{StaticResource RoomAction}" Click="CancelOperation_Click" Visibility="Collapsed"/>
@@ -55,6 +58,7 @@
                                 </Button.ContextMenu>
                             </Button>
                         </WrapPanel>
+                        <TextBlock x:Name="AttachedServiceHint" Text="{DynamicResource Str_Multiplayer_AttachedServiceHint}" Style="{StaticResource RoomHint}" Margin="0,0,0,8" Visibility="Collapsed"/>
                         <Border x:Name="NoticeBorder" Background="{DynamicResource PanelBrush}" CornerRadius="8" Padding="12" Margin="0,4,0,0">
                             <TextBlock x:Name="NoticeText" Text="{DynamicResource Str_Legacy_fd9705bc7cbca810}" Style="{StaticResource RoomHint}"/>
                         </Border>

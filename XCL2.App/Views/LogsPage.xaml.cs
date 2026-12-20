@@ -40,6 +40,7 @@ public partial class LogsPage : UserControl
 
     private string? _lastKnownLogSnapshot;
     private string? _lastKnownLogVersionId;
+    private GameProcessInfo? _lastKnownLogProcess;
 
     // 启动器日志 Tab：文件不会主动推送变化事件，改用轻量轮询定时器实现"自动刷新"。
     private readonly DispatcherTimer _launcherLogTimer;
@@ -53,6 +54,13 @@ public partial class LogsPage : UserControl
     // 最近一次注入扫描的可序列化快照。ListView 只是展示层，AI 分析不从控件反向拼数据，
     // 避免排序/虚拟化后丢字段，也方便把 PID、风险统计等一起带上。
     private string? _lastInjectionScanSnapshot;
+    private int _logPageGeneration;
+    private bool _gameLogActive, _launcherLogLoading, _launcherLogRefreshPending, _crashFilesLoaded;
+    private CancellationTokenSource? _crashScanCancellation;
+    private int _crashAnalysisGeneration;
+    private string? _analyzedCrashPath;
+    private readonly SemaphoreSlim _crashAnalysisGate = new(1, 1);
+    private bool _injectionScanRunning;
 
     public LogsPage(MainWindow owner)
     {
@@ -64,43 +72,72 @@ public partial class LogsPage : UserControl
         ShowLogCheck.IsChecked = _owner.ConfigService.Config.ShowLogPanel;
         ApplyVisibility();
 
-        ReloadProcessCombos();
-        RefreshLauncherLog_Click(this, new RoutedEventArgs());
-        RescanCrash_Click(this, new RoutedEventArgs());
-        LoadFullLauncherLog();
-
-        _owner.ProcessManager.Changed += OnProcessesChanged;
-
         // 启动器日志文件每 2 秒检查一次是否有更新，有变化才重新读取，避免频繁磁盘 IO。
         _launcherLogTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _launcherLogTimer.Tick += (_, _) => AutoRefreshLauncherLog();
-        _launcherLogTimer.Start();
 
         // 完整启动器日志每秒自动刷新一次。纯内存读取，没有磁盘 IO，
         // 但如果用户觉得费性能/费内存，可以用 Tab 里的"刷新"按钮手动模式代替
         // （后续计划在设置页加一个开关，允许关掉该自动定时器、隐藏刷新按钮改成纯手动）。
         _fullLauncherLogTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _fullLauncherLogTimer.Tick += (_, _) => AutoRefreshFullLauncherLog();
-        _fullLauncherLogTimer.Start();
 
         Loaded += (_, _) =>
         {
             _owner.ProcessManager.Changed -= OnProcessesChanged;
             _owner.ProcessManager.Changed += OnProcessesChanged;
-            _launcherLogTimer.Start(); _fullLauncherLogTimer.Start();
-            LoadGameLog();
+            ReloadProcessCombos();
+            UpdateLogActivity();
         };
         Unloaded += (_, _) =>
         {
             _owner.ProcessManager.Changed -= OnProcessesChanged;
+            ++_logPageGeneration;
+            ++_crashAnalysisGeneration;
+            _crashScanCancellation?.Cancel();
+            _crashScanCancellation = null;
             _launcherLogTimer.Stop();
             _fullLauncherLogTimer.Stop();
-            ++_gameLogSubscriptionGeneration;
-            if (_subscribedProcess != null && _subscribedOutputHandler != null) _subscribedProcess.OutputReceived -= _subscribedOutputHandler;
-            
-
+            SuspendGameLog();
             _launcherLogWindowService?.Dispose();
         };
+        LogTabs.SelectionChanged += (_, e) => { if (ReferenceEquals(e.OriginalSource, LogTabs)) UpdateLogActivity(); };
+        IsVisibleChanged += (_, _) => UpdateLogActivity();
+    }
+
+    private bool IsLogTabActive(int index)
+        => IsLoaded && IsVisible && ShowLogCheck.IsChecked == true && LogTabs.SelectedIndex == index;
+
+    private void SuspendGameLog()
+    {
+        _gameLogActive = false;
+        ++_gameLogSubscriptionGeneration;
+        if (_subscribedProcess != null)
+        {
+            if (_subscribedOutputHandler != null) _subscribedProcess.OutputReceived -= _subscribedOutputHandler;
+            _lastKnownLogProcess = _subscribedProcess;
+            _lastKnownLogSnapshot = _subscribedProcess.GetOutputSnapshot();
+            _lastKnownLogVersionId = _subscribedProcess.VersionId;
+        }
+        _subscribedProcess = null; _subscribedOutputHandler = null;
+        _filteredGameLogTimer?.Stop();
+        lock (_pendingGameLogLock) { _pendingGameLog.Clear(); _pendingGameLogSource = null; }
+    }
+
+    private void UpdateLogActivity()
+    {
+        _launcherLogTimer?.Stop(); _fullLauncherLogTimer?.Stop();
+        if (!IsLogTabActive(0)) SuspendGameLog();
+        else if (!_gameLogActive) { _gameLogActive = true; LoadGameLog(); }
+        if (IsLogTabActive(1)) { LoadLauncherLog(false); _launcherLogTimer?.Start(); }
+        if (IsLogTabActive(4)) { LoadFullLauncherLog(); _fullLauncherLogTimer?.Start(); }
+        if (IsLogTabActive(2) && _crashScanCancellation == null)
+        {
+            if (!_crashFilesLoaded) _ = RescanCrashAsync();
+            else if (CrashFileCombo.SelectedIndex is var index && index >= 0 && index < _crashFiles.Count &&
+                !string.Equals(_analyzedCrashPath, _crashFiles[index].path, StringComparison.OrdinalIgnoreCase))
+                CrashFileCombo_SelectionChanged(CrashFileCombo, null!);
+        }
     }
 
     private void OnProcessesChanged()
@@ -169,6 +206,7 @@ public partial class LogsPage : UserControl
         var show = ShowLogCheck.IsChecked == true;
         LogTabs.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         HiddenHint.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        UpdateLogActivity();
     }
 
     private void ShowLogCheck_Changed(object sender, RoutedEventArgs e)
@@ -200,10 +238,14 @@ public partial class LogsPage : UserControl
 
     private void LoadGameLog()
     {
+        if (!IsLogTabActive(0)) return;
+        _gameLogActive = true;
+        if (_lastKnownLogProcess != null) _lastKnownLogSnapshot = _lastKnownLogProcess.GetOutputSnapshot();
         var generation = ++_gameLogSubscriptionGeneration;
         if (_subscribedProcess != null)
         {
             if (_subscribedOutputHandler != null) _subscribedProcess.OutputReceived -= _subscribedOutputHandler;
+            _lastKnownLogProcess = _subscribedProcess;
             _lastKnownLogSnapshot = _subscribedProcess.GetOutputSnapshot();
             _lastKnownLogVersionId = _subscribedProcess.VersionId;
             _subscribedProcess = null;
@@ -221,6 +263,7 @@ public partial class LogsPage : UserControl
 
             // 记下这份快照：万一该进程接下来崩溃/退出、从"运行中列表"里消失，
             // 下次 LoadGameLog 找不到匹配进程时还能回退展示这份内容，而不是清空。
+            _lastKnownLogProcess = info;
             _lastKnownLogSnapshot = snapshot;
             _lastKnownLogVersionId = info.VersionId;
         }
@@ -281,6 +324,7 @@ public partial class LogsPage : UserControl
     {
         lock (_pendingGameLogLock) _pendingGameLog.Clear();
         SetLogViewSource(GameLogBox, Loc.T("Str_Cs_No_Output_Yet", "(暂无输出)"));
+        _lastKnownLogProcess = null;
         _lastKnownLogSnapshot = null;
         _lastKnownLogVersionId = null;
     }
@@ -589,27 +633,73 @@ public partial class LogsPage : UserControl
     /// <summary>由定时器每 2 秒调用一次：只有文件的最后修改时间变化了才重新读取，避免无意义的磁盘 IO。</summary>
     private void AutoRefreshLauncherLog() => LoadLauncherLog(force: false);
 
-    private void LoadLauncherLog(bool force)
+    private void LoadLauncherLog(bool force) => _ = LoadLauncherLogAsync(force);
+
+    private async Task LoadLauncherLogAsync(bool force)
     {
+        if (!IsLogTabActive(1)) return;
+        if (_launcherLogLoading) { _launcherLogRefreshPending |= force; return; }
+        _launcherLogLoading = true;
+        var generation = _logPageGeneration;
+        var previousWrite = _launcherLogLastWrite;
         try
         {
-            var crashLog = Path.Combine(App.DataDir, "logs", "crash.log");
-            if (!File.Exists(crashLog))
+            var snapshot = await Task.Run(() =>
             {
-                if (force) SetLogViewSource(LauncherLogBox, Loc.T("Str_Cs_No_Launcher_Log_Yet_Which_Means_The_Laun", "(暂无启动器日志，说明启动器运行正常，没有记录到异常。)"));
-                return;
+                var path = Path.Combine(App.DataDir, "logs", "crash.log");
+                if (!File.Exists(path)) return (Write: DateTime.MinValue, Text: (string?)null, Exists: false);
+                var write = File.GetLastWriteTimeUtc(path);
+                return (Write: write, Text: !force && write == previousWrite ? null : ReadLauncherLogPreview(path), Exists: true);
+            });
+            if (generation != _logPageGeneration || !IsLogTabActive(1)) return;
+            if (!snapshot.Exists)
+            {
+                _launcherLogLastWrite = DateTime.MinValue;
+                SetLogViewSource(LauncherLogBox, Loc.T("Str_Cs_No_Launcher_Log_Yet_Which_Means_The_Laun", "(暂无启动器日志，说明启动器运行正常，没有记录到异常。)"));
             }
-
-            var lastWrite = File.GetLastWriteTimeUtc(crashLog);
-            if (!force && lastWrite == _launcherLogLastWrite) return; // 文件没变化，跳过这次刷新
-
-            _launcherLogLastWrite = lastWrite;
-            SetLogViewSource(LauncherLogBox, LogTextEncoding.ReadAllText(crashLog));
+            else if (snapshot.Text != null)
+            {
+                SetLogViewSource(LauncherLogBox, snapshot.Text);
+                _launcherLogLastWrite = snapshot.Write;
+            }
         }
         catch (Exception ex)
         {
-            if (force) SetLogViewSource(LauncherLogBox, Loc.T("Str_Cs_Couldn_T_Read_The_Launcher_Log", "读取启动器日志失败: ") + ex.Message);
+            if (force && generation == _logPageGeneration && IsLogTabActive(1))
+                SetLogViewSource(LauncherLogBox, Loc.T("Str_Cs_Couldn_T_Read_The_Launcher_Log", "读取启动器日志失败: ") + ex.Message);
         }
+        finally
+        {
+            _launcherLogLoading = false;
+            if (_launcherLogRefreshPending) { _launcherLogRefreshPending = false; LoadLauncherLog(true); }
+        }
+    }
+
+    private static string ReadLauncherLogPreview(string path)
+    {
+        const int limit = 512 * 1024;
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var encoding = LogTextEncoding.Detect(file);
+        var length = file.Length;
+        var offset = Math.Max(0, length - limit);
+        var alignment = encoding.CodePage is 12000 or 12001 ? 4 : encoding.CodePage is 1200 or 1201 ? 2 : 1;
+        offset += (alignment - offset % alignment) % alignment;
+        file.Position = offset;
+        var bytes = new byte[(int)(length - offset)];
+        var read = 0;
+        while (read < bytes.Length)
+        {
+            var count = file.Read(bytes, read, bytes.Length - read);
+            if (count == 0) break;
+            read += count;
+        }
+        using var memory = new MemoryStream(bytes, 0, read, writable: false);
+        using var reader = new StreamReader(memory, encoding, detectEncodingFromByteOrderMarks: offset == 0);
+        var text = reader.ReadToEnd();
+        if (offset == 0) return text;
+        var newline = text.IndexOf('\n');
+        return "[日志较大，面板显示末尾 512 KiB；完整内容仍在原文件中，可通过导出全部启动器日志保存。]\n" +
+            (newline >= 0 ? text[(newline + 1)..] : "[超长单行日志已省略]");
     }
 
     private static string BuildAllLauncherLogsText()
@@ -665,87 +755,106 @@ public partial class LogsPage : UserControl
     }
 
     // --- 崩溃报告分析 Tab ---
-    private void RescanCrash_Click(object sender, RoutedEventArgs e)
+    private async void RescanCrash_Click(object sender, RoutedEventArgs e) => await RescanCrashAsync();
+
+    private async Task RescanCrashAsync()
     {
-        _crashFiles.Clear();
-        foreach (var folder in _owner.ConfigService.Config.Folders)
+        _crashScanCancellation?.Cancel();
+        ++_crashAnalysisGeneration;
+        _analyzedCrashPath = null;
+        var cancellation = new CancellationTokenSource();
+        _crashScanCancellation = cancellation;
+        var token = cancellation.Token;
+        var generation = _logPageGeneration;
+        var roots = _owner.ConfigService.Config.Folders.Select(folder => folder.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var selectedPath = CrashFileCombo.SelectedIndex is var index && index >= 0 && index < _crashFiles.Count ? _crashFiles[index].path : null;
+        CrashFindingsText.Text = "正在查找崩溃报告…";
+        try
         {
-            // .minecraft 根目录（版本隔离关闭时崩溃报告在这里）
-            try { _crashFiles.AddRange(_crashAnalyzer.ListCrashFiles(folder.Path)); }
-            catch { /* 忽略单个目录扫描失败 */ }
-
-            // ===== 关键补充：逐个版本目录也要扫 =====
-            // 版本隔离是**默认开启**的，开启时游戏的工作目录是 versions/<版本名>/，
-            // crash-reports 和 logs 都写在那里面，而不是 .minecraft 根目录。
-            // 之前只扫根目录，等于对绝大多数用户的崩溃记录完全失明——
-            // 表现就是"游戏明明崩了，崩溃分析却说没有发现崩溃报告"。
-            try
+            var files = await Task.Run(() =>
             {
-                var versionsDir = Path.Combine(folder.Path, "versions");
-                if (Directory.Exists(versionsDir))
+                var found = new List<(string path, DateTime modifiedAt)>();
+                void Add(string directory)
                 {
-                    foreach (var versionDir in Directory.GetDirectories(versionsDir))
-                    {
-                        try { _crashFiles.AddRange(_crashAnalyzer.ListCrashFiles(versionDir)); }
-                        catch { /* 单个版本目录扫描失败不影响其它 */ }
-                    }
+                    token.ThrowIfCancellationRequested();
+                    try { found.AddRange(_crashAnalyzer.ListCrashFiles(directory)); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
                 }
+                foreach (var root in roots)
+                {
+                    Add(root);
+                    try
+                    {
+                        var versions = Path.Combine(root, "versions");
+                        if (Directory.Exists(versions))
+                            foreach (var version in Directory.EnumerateDirectories(versions)) Add(version);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+                }
+                token.ThrowIfCancellationRequested();
+                return found.GroupBy(file => Path.GetFullPath(file.path), StringComparer.OrdinalIgnoreCase)
+                    .Select(group => group.First()).OrderByDescending(file => file.modifiedAt).ToList();
+            }, token);
+            if (!IsLoaded || generation != _logPageGeneration || token.IsCancellationRequested) return;
+            _crashFiles = files;
+            _crashFilesLoaded = true;
+            ++_crashAnalysisGeneration;
+            CrashFileCombo.ItemsSource = files.Select(file =>
+            {
+                var owner = TryDescribeOwningInstance(file.path);
+                return owner == null ? $"{Path.GetFileName(file.path)}  ({file.modifiedAt:yyyy-MM-dd HH:mm})"
+                    : $"[{owner}] {Path.GetFileName(file.path)}  ({file.modifiedAt:yyyy-MM-dd HH:mm})";
+            }).ToArray();
+            if (files.Count == 0)
+            {
+                CrashFindingsText.Text = Loc.T("Str_Cs_No_Crash_Reports_Found_So_No_Game_Crashe", "没有发现崩溃报告文件，说明目前没有检测到游戏崩溃记录。");
+                SetLogViewSource(CrashRawBox, "");
             }
-            catch { /* 忽略 */ }
+            else CrashFileCombo.SelectedIndex = Math.Max(0, files.FindIndex(file => string.Equals(file.path, selectedPath, StringComparison.OrdinalIgnoreCase)));
         }
-
-        // 同一个文件可能被根目录和版本目录两条路径扫到（隔离关闭时），按全路径去重。
-        _crashFiles = _crashFiles
-            .GroupBy(f => Path.GetFullPath(f.path), StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
-            .OrderByDescending(f => f.modifiedAt)
-            .ToList();
-
-        // 现在会扫到多个版本目录下的同名文件（每个实例都有自己的 latest.log），
-        // 只显示文件名的话完全分不清是哪个版本的，所以把上一级目录名一起带上。
-        CrashFileCombo.ItemsSource = _crashFiles.Select(f =>
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
         {
-            var owner = TryDescribeOwningInstance(f.path);
-            return owner == null
-                ? $"{Path.GetFileName(f.path)}  ({f.modifiedAt:yyyy-MM-dd HH:mm})"
-                : $"[{owner}] {Path.GetFileName(f.path)}  ({f.modifiedAt:yyyy-MM-dd HH:mm})";
-        }).ToList();
-        if (_crashFiles.Count == 0)
-        {
-            CrashFindingsText.Text = Loc.T("Str_Cs_No_Crash_Reports_Found_So_No_Game_Crashe", "没有发现崩溃报告文件，说明目前没有检测到游戏崩溃记录。");
-            SetLogViewSource(CrashRawBox, "");
+            if (IsLoaded && generation == _logPageGeneration && !token.IsCancellationRequested)
+                CrashFindingsText.Text = "扫描崩溃报告失败：" + ex.Message;
         }
-        else
+        finally
         {
-            CrashFileCombo.SelectedIndex = 0;
+            if (ReferenceEquals(_crashScanCancellation, cancellation)) _crashScanCancellation = null;
+            cancellation.Dispose();
         }
     }
 
-    private void CrashFileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void CrashFileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        var idx = CrashFileCombo.SelectedIndex;
-        if (idx < 0 || idx >= _crashFiles.Count) return;
-
-        var result = _crashAnalyzer.Analyze(_crashFiles[idx].path);
-
-        // 带上置信度标记：让用户一眼分清"日志里明说的原因"和"启发式猜测"。
-        // 不加区分的话，一条泛泛的"可能是内存不足"跟一条确定的"缺少前置 mod X"
-        // 看起来分量一样，用户会去试错误的方向。
-        CrashFindingsText.Text = result.RankedFindings.Count > 0
-            ? string.Join("\n\n", result.RankedFindings.Select((f, i) =>
-            {
-                var tag = f.Confidence switch
+        var generation = ++_crashAnalysisGeneration;
+        var index = CrashFileCombo.SelectedIndex;
+        if (index < 0 || index >= _crashFiles.Count || !IsLoaded) return;
+        var file = _crashFiles[index];
+        _analyzedCrashPath = null;
+        CrashFindingsText.Text = "正在分析崩溃报告…";
+        await _crashAnalysisGate.WaitAsync();
+        try
+        {
+            if (!IsLoaded || generation != _crashAnalysisGeneration) return;
+            var result = await Task.Run(() => _crashAnalyzer.Analyze(file.path));
+            if (!IsLoaded || generation != _crashAnalysisGeneration) return;
+            CrashFindingsText.Text = result.RankedFindings.Count > 0
+                ? string.Join("\n\n", result.RankedFindings.Select((finding, i) =>
                 {
-                    CrashConfidence.Certain => "【基本确定】",
-                    CrashConfidence.Likely => "【很可能】",
-                    _ => "【推测】",
-                };
-                return $"{i + 1}. {tag} {f.Text}";
-            }))
-            : string.Join("\n\n", result.Findings.Select((f, i) => $"{i + 1}. {f}"));
-
-        SetLogViewSource(CrashRawBox, result.RawText, initial: true);
-        CrashFileCombo.ToolTip = PresentationPreferencesService.FormatFullDateTime(new DateTimeOffset(_crashFiles[idx].modifiedAt));
+                    var tag = finding.Confidence switch { CrashConfidence.Certain => "【基本确定】", CrashConfidence.Likely => "【很可能】", _ => "【推测】" };
+                    return $"{i + 1}. {tag} {finding.Text}";
+                }))
+                : string.Join("\n\n", result.Findings.Select((finding, i) => $"{i + 1}. {finding}"));
+            SetLogViewSource(CrashRawBox, result.RawText, initial: true);
+            CrashFileCombo.ToolTip = PresentationPreferencesService.FormatFullDateTime(new DateTimeOffset(file.modifiedAt));
+            _analyzedCrashPath = file.path;
+        }
+        catch (Exception ex)
+        {
+            if (IsLoaded && generation == _crashAnalysisGeneration) CrashFindingsText.Text = "分析崩溃报告失败：" + ex.Message;
+        }
+        finally { _crashAnalysisGate.Release(); }
     }
 
     /// <summary>从崩溃文件路径反推它属于哪个游戏实例（versions/&lt;名字&gt;/... → 名字）。
@@ -769,8 +878,9 @@ public partial class LogsPage : UserControl
     }
 
     // --- 注入检测 Tab ---
-    private void ScanNow_Click(object sender, RoutedEventArgs e)
+    private async void ScanNow_Click(object sender, RoutedEventArgs e)
     {
+        if (_injectionScanRunning) return;
         if (ScanProcessCombo.SelectedItem is not GameProcessInfo info)
         {
             MessageBoxDialog.ShowInfo(Loc.T("Str_Cs_Please_Select_A_Running_Game_Process_Fir", "请先选择一个正在运行的游戏进程。"), Loc.T("Str_Status_Tip", "提示"));
@@ -782,7 +892,14 @@ public partial class LogsPage : UserControl
             MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_b6867eb1a68846a9", "内嵌 JVM 与启动器共享进程，不能把启动器的 DLL 当作游戏注入检测结果。请在独立进程模式下进行注入扫描。"), XCL2.App.Services.Loc.T("Str_Legacy_6e07b9352adcbc01", "内嵌 JVM"));
             return;
         }
-        var result = _injectionScan.Scan(info.Process);
+        _injectionScanRunning = true;
+        var generation = _logPageGeneration;
+        var button = sender as Button;
+        if (button != null) button.IsEnabled = false;
+        try
+        {
+        var result = await Task.Run(() => _injectionScan.Scan(info.Process));
+        if (!IsLoaded || generation != _logPageGeneration || !ReferenceEquals(ScanProcessCombo.SelectedItem, info)) return;
         _lastInjectionScanSnapshot = BuildInjectionScanSnapshot(info, result);
         ModuleListView.ItemsSource = result.Modules
             .OrderByDescending(m => m.Risk)
@@ -803,6 +920,12 @@ public partial class LogsPage : UserControl
 
         if (result.HasSuspiciousModule)
             MessageBoxDialog.ShowWarning(Loc.T("Str_Cs_Suspicious_Modules_Were_Found_Check_The_", "扫描发现可疑模块，请在列表中查看标记为「⚠ 可疑」的条目，建议立即处理。"), Loc.T("Str_Cs_Injection_Scan", "注入检测"));
+        }
+        catch (Exception ex)
+        {
+            if (IsLoaded && generation == _logPageGeneration) MessageBoxDialog.ShowWarning("注入扫描失败：" + ex.Message, "注入检测");
+        }
+        finally { _injectionScanRunning = false; if (button != null) button.IsEnabled = true; }
     }
 
     private static string BuildInjectionScanSnapshot(GameProcessInfo info, InjectionScanResult result)

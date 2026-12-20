@@ -1093,7 +1093,7 @@ La password è gestita esclusivamente dal programma ospitante.</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_read">Legge i progetti selezionati dall'utente, cerca file e ne legge sezioni</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Modifica solo bozze di progetti del plugin in cartelle protette dal programma ospitante; i progetti esterni sono di sola lettura e configurazioni di avvio o eseguibili non possono essere sovrascritti</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">Salva, aggiorna e ripristina i passaggi delle attività e i punti di ripresa di questo plugin</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">Modifica schede, titoli, colori e densità delle anteprime native WinUI 3</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">Modifica schede, titoli, colori e densità delle anteprime native WPF</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">Legge le impostazioni dei mondi Java nelle cartelle configurate</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Modifica i salvataggi dei mondi dopo l'approvazione dell'utente per ogni operazione e un backup automatico</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Legge nomi degli account e UUID, escluse le credenziali</system:String>

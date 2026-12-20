@@ -61,11 +61,10 @@ public partial class MainWindow
         if (AllowsTransparency)
         {
             Background = Brushes.Transparent;
-            // Only the caption exposes other windows. Content remains opaque, including space between cards.
-            TitleBarContentBase.Background = new SolidColorBrush(side);
-            TitleBarContentBase.Visibility = Visibility.Visible;
         }
-        else TitleBarContentBase.Visibility = Visibility.Collapsed;
+        // Paint the client gutters behind wallpaper and cards, including when DWM uses a transparent HWND.
+        TitleBarContentBase.Background = new SolidColorBrush(side);
+        TitleBarContentBase.Visibility = Visibility.Visible;
         Grid.SetRow(CustomBackgroundSurface, desktop ? 1 : 0);
         Grid.SetRowSpan(CustomBackgroundSurface, desktop ? 1 : 2);
         if (mode == TitleBarBackgroundMode.Theme)

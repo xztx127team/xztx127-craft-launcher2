@@ -89,8 +89,7 @@ public sealed partial class PluginManager
             if (snapshot.NeedsReview) throw new InvalidOperationException("插件内容或权限已改变，请先审核权限与运行方式。");
             if (_host == null) throw new InvalidOperationException("插件宿主尚未就绪。");
             var parent = Path.GetDirectoryName(path)!;
-            if (parent.Equals(_installedDir, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("此旧插件仍在共享目录，请重新导入为独立插件包后运行。");
+            var looseEntry = parent.Equals(_installedDir, StringComparison.OrdinalIgnoreCase) ? path : null;
             reservedIdentity = SafeFileName(metadata.InstanceId);
             if (!_activePluginIds.Add(reservedIdentity))
             { reservedIdentity = null; throw new InvalidOperationException("已有相同运行身份的插件，请停止旧实例。"); }
@@ -104,7 +103,7 @@ public sealed partial class PluginManager
             var trusted = executablePlugin ? null : TrustedLauncherExecutable();
             var deviceMode = mode == PluginExecutionMode.DeviceUserProcess;
             runtime.Workspace = PluginSandboxWorkspace.Prepare(Path.Combine(_pluginsRoot, "sandbox"), metadata.InstanceId,
-                parent, trusted == null ? null : Path.GetDirectoryName(trusted), deviceMode);
+                parent, trusted == null ? null : Path.GetDirectoryName(trusted), deviceMode, looseEntry);
             payload = Path.Combine(runtime.Workspace.PayloadDirectory, Path.GetFileName(path));
             program = executablePlugin ? payload : Path.Combine(runtime.Workspace.HostDirectory!, Path.GetFileName(trusted!));
             data = runtime.Workspace.DataDirectory;
@@ -139,6 +138,7 @@ public sealed partial class PluginManager
             runtime.Sandbox = PluginSandboxNative.Start(runtime.Workspace!, program, arguments, environment, deviceMode);
             runtime.Process = runtime.Sandbox.Process;
             session.SetProcess(runtime.Process.Id);
+            _logSink($"[启动] {metadata.InstanceId} · {mode} · PID {runtime.Process.Id}");
             return new LoadedPluginInfo { FilePath = path, Metadata = metadata, Enabled = saved.Enabled,
                 IsExecutable = executablePlugin, RunningProcess = runtime.Process, Context = context,
                 ExecutionMode = mode, RuntimeStatus = "正在初始化", StartedOnce = false,

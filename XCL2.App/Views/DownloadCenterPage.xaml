@@ -298,6 +298,13 @@
             <StackPanel x:Name="DownloadCategories">
                 <TextBlock x:Name="DownloadCategoryHeading" Text="{DynamicResource Str_Common_Download}" FontSize="18" FontWeight="Bold" Margin="8,4,0,16" Foreground="{DynamicResource AccentBrush}"/>
 
+                <StackPanel Margin="3,0,3,12" ToolTip="选择 1 使用单线程。显示当前文件传输连接数，单个大文件最多 8 个分片。调低上限时，已连接的任务会先完成。">
+                    <DockPanel>
+                        <TextBlock Text="下载线程" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <ComboBox x:Name="WorkerLimit" Width="66" MaxDropDownHeight="260" AutomationProperties.Name="下载线程上限"/>
+                    </DockPanel>
+                    <TextBlock x:Name="WorkerUsage" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </StackPanel>
                 <Button Style="{StaticResource PrimaryButton}" Padding="6,10"
                         Margin="0,0,0,8" HorizontalAlignment="Stretch" Click="QuickStartWizard_Click"
                         ToolTip="{DynamicResource Str_Ui_A_Beginner_S_Wizard_That_Takes_You_From_}">
@@ -411,10 +418,10 @@
             <!-- Keep the list controls alive while details are open. The host is
                  Hidden so that keyboard navigation cannot enter controls behind
                  the detail page; filters, pages and scroll positions are retained. -->
-            <DockPanel x:Name="ListPanelsHost">
+            <Grid x:Name="ListPanelsHost">
 
                 <!-- ===== 游戏版本下载面板 ===== -->
-                <Grid x:Name="VersionPanel" services:PageTransitionBehavior.AnimateOnVisible="True" DockPanel.Dock="Top" Visibility="Visible">
+                <Grid x:Name="VersionPanel" services:PageTransitionBehavior.AnimateOnVisible="True" Visibility="Visible">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -529,7 +536,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <CheckBox x:Name="VersionContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,6"
+                        <CheckBox x:Name="VersionContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,8"
                                   Content="{DynamicResource Str_Legacy_72690000abcc7dc8}" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
                                   ToolTip="{DynamicResource Str_Legacy_e6769d87eaa1a4e8}"/>
                         <StackPanel Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Center" Orientation="Horizontal">
@@ -556,7 +563,7 @@
                      内容区跟外层窗口背景（可能带模糊/半透明特效）混在一起，文字看不清楚。
                      这里直接给 ResourcePanel 一层纯白不透明底色（PanelBrush），列表本身的
                      Transparent 保留（用来透出这层纯白底色，而不是透到窗口背景）。 -->
-                <Grid x:Name="ResourcePanel" services:PageTransitionBehavior.AnimateOnVisible="True" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource PanelBrush}">
+                <Grid x:Name="ResourcePanel" services:PageTransitionBehavior.AnimateOnVisible="True" Visibility="Collapsed" Background="{DynamicResource PanelBrush}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -687,7 +694,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <CheckBox x:Name="ResourceContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,6"
+                        <CheckBox x:Name="ResourceContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,8"
                                   Content="{DynamicResource Str_Legacy_72690000abcc7dc8}" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
                                   ToolTip="{DynamicResource Str_Legacy_e6769d87eaa1a4e8}"/>
                         <StackPanel Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Center" Orientation="Horizontal">
@@ -710,7 +717,7 @@
                 </Grid>
 
                 <!-- ===== 我的收藏：游戏版本 + Mod + 材质包/数据包/光影包 + 地图，按类型分组展示 ===== -->
-                <Grid x:Name="FavoritesPanel" services:PageTransitionBehavior.AnimateOnVisible="True" DockPanel.Dock="Top" Visibility="Collapsed">
+                <Grid x:Name="FavoritesPanel" services:PageTransitionBehavior.AnimateOnVisible="True" Visibility="Collapsed">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -897,7 +904,7 @@
                                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
                 </Grid>
 
-                <Border x:Name="JavaPanel" DockPanel.Dock="Top" Style="{StaticResource DownloadSurface}" Visibility="Collapsed"
+                <Border x:Name="JavaPanel" Style="{StaticResource DownloadSurface}" Visibility="Collapsed"
                         services:PageTransitionBehavior.AnimateOnVisible="True">
                     <Grid>
                         <Grid.RowDefinitions>
@@ -987,7 +994,7 @@
                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
 
                 <!-- ===== 地图分类：接入 CurseForge（Modrinth 没有对应分类） ===== -->
-                <Grid x:Name="MapPanel" services:PageTransitionBehavior.AnimateOnVisible="True" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource PanelBrush}">
+                <Grid x:Name="MapPanel" services:PageTransitionBehavior.AnimateOnVisible="True" Visibility="Collapsed" Background="{DynamicResource PanelBrush}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -1027,7 +1034,7 @@
                     </Border>
 
                     
-                    <WrapPanel x:Name="MapVersionChipPanel" Grid.Row="2" Margin="0,0,0,10">
+                    <WrapPanel x:Name="MapVersionChipPanel" Grid.Row="2" Margin="0,0,0,12">
                         <Button Content="{DynamicResource Str_Ui_All}" Style="{StaticResource VersionChipButton}" Tag="" Click="MapVersionChip_Click"/>
                         <Button Content="1.21" Style="{StaticResource VersionChipButton}" Tag="1.21" Click="MapVersionChip_Click"/>
                         <Button Content="1.20" Style="{StaticResource VersionChipButton}" Tag="1.20" Click="MapVersionChip_Click"/>
@@ -1085,7 +1092,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <CheckBox x:Name="MapContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,6"
+                        <CheckBox x:Name="MapContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,8"
                                   Content="{DynamicResource Str_Legacy_72690000abcc7dc8}" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
                                   ToolTip="{DynamicResource Str_Legacy_e6769d87eaa1a4e8}"/>
                         <StackPanel Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Center" Orientation="Horizontal">
@@ -1108,7 +1115,7 @@
                 </Grid>
 
                 <!-- ===== 地图分类但未配置 CurseForge Key：引导去设置页粘贴 ===== -->
-                <StackPanel x:Name="MapKeyMissingPanel" services:PageTransitionBehavior.AnimateOnVisible="True" DockPanel.Dock="Top" Visibility="Collapsed"
+                <StackPanel x:Name="MapKeyMissingPanel" services:PageTransitionBehavior.AnimateOnVisible="True" Visibility="Collapsed"
                             HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,80,0,0">
                     <TextBlock Text="{DynamicResource Str_Ui_Map_Downloads_Need_A_Curseforge_Api_Key_}" FontSize="16" FontWeight="Bold"
                                Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center"/>
@@ -1120,7 +1127,7 @@
                 </StackPanel>
 
                 <!-- ===== Mod 分类：综合搜索 Modrinth + CurseForge，来源可切换；右侧附 MC百科中文名搜索辅助 ===== -->
-                <Grid x:Name="ModPanel" services:PageTransitionBehavior.AnimateOnVisible="True" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource PanelBrush}">
+                <Grid x:Name="ModPanel" services:PageTransitionBehavior.AnimateOnVisible="True" Visibility="Collapsed" Background="{DynamicResource PanelBrush}">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
 
                     <Grid Grid.Column="0">
@@ -1167,6 +1174,7 @@
                                         <ComboBoxItem Content="{DynamicResource Str_Ui_Combined_Modrinth_Curseforge}" IsSelected="True" Tag="combined"/>
                                         <ComboBoxItem Content="{DynamicResource Str_Ui_Modrinth_Only}" Tag="modrinth"/>
                                         <ComboBoxItem Content="{DynamicResource Str_Ui_Curseforge_Only}" Tag="curseforge"/>
+                                        <ComboBoxItem Content="MC 百科" Tag="mcmod"/>
                                         <ComboBoxItem Content="{DynamicResource Str_Plugin_ModSourceMenu}" Tag="plugin-mod"/>
                                     </ComboBox>
                                 </StackPanel>
@@ -1257,14 +1265,28 @@
 
                         <!-- 分页条：仿 PCL，固定每页数量 + 上一页/页码/下一页，修复结果多时列表被裁切
                              显示不全的问题（之前是把整批搜索结果一次性全塞进 ListBox）。 -->
-                        <Grid Grid.Row="4" Margin="0,8,0,0">
+                        <DockPanel x:Name="WikiResults" Grid.Row="3" Grid.RowSpan="2" Visibility="Collapsed" Background="{DynamicResource PanelBrush}" Panel.ZIndex="5">
+                            <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                                <Button x:Name="WikiWeb" Click="WikiWeb_Click" Content="打开站内搜索" Margin="0,0,10,4" Padding="10,5"/>
+                                <TextBlock x:Name="WikiStatus" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </WrapPanel>
+                            <ListBox x:Name="WikiRows" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemTemplate><DataTemplate>
+                                  <Button Click="McModOpen_Click" Tag="{Binding}" Padding="12,8" Margin="0,2" HorizontalContentAlignment="Left" ToolTip="{Binding PageUrl}">
+                                    <StackPanel><TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                      <TextBlock Text="{Binding PageUrl}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/></StackPanel>
+                                  </Button>
+                                </DataTemplate></ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                        <Grid x:Name="ModPageFooter" Grid.Row="4" Margin="0,8,0,0">
                         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
-                        <CheckBox x:Name="ModContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,6"
+                        <CheckBox x:Name="ModContinuousCheck" Grid.Row="0" Grid.ColumnSpan="3" Margin="0,0,0,8"
                                   Content="{DynamicResource Str_Legacy_72690000abcc7dc8}" Checked="ContinuousLoading_Changed" Unchecked="ContinuousLoading_Changed"
                                   ToolTip="{DynamicResource Str_Legacy_e6769d87eaa1a4e8}"/>
                         <StackPanel Grid.Row="1" Grid.ColumnSpan="3" HorizontalAlignment="Center" Orientation="Horizontal">
@@ -1310,7 +1332,7 @@
                     </Popup>
                 </Grid>
 
-            </DockPanel>
+            </Grid>
 
             <!-- 整页详情覆盖层：默认收起(Collapsed)。点击 Mod/资源包/地图任一条目时，
                  ModListItem_Click 等方法构造一个 ModDetailPage 塞进这里并把 Visibility 切成 Visible，

@@ -1099,7 +1099,7 @@ Parola este gestionată numai de aplicația gazdă.</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_read">Citește proiectele selectate de utilizator, caută fișiere și le citește pe secțiuni</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Modifică numai ciornele proiectelor extensiei din directoarele protejate de aplicația gazdă; proiectele externe sunt doar pentru citire, iar configurația de pornire și executabilele nu pot fi suprascrise</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">Salvează, actualizează și restaurează pașii sarcinilor și punctele de reluare ale acestei extensii</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">Modifică fișele, titlurile, culorile și densitatea previzualizărilor native WinUI 3</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">Modifică fișele, titlurile, culorile și densitatea previzualizărilor native WPF</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">Citește setările lumilor Java din directoarele configurate</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Modifică salvările lumilor după aprobarea utilizatorului pentru fiecare operație și crearea unei copii de siguranță automate</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Citește numele conturilor și UUID-urile, fără credențiale</system:String>

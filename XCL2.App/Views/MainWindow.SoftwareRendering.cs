@@ -44,11 +44,7 @@ public partial class MainWindow
         }
         finally
         {
-            HideLaunchStatus();
-            _launchCts = null;
-            _isCancelLaunchState = false;
-            _lastLaunchStateSwitchAtUtc = DateTime.UtcNow;
-            SetLaunchButtonContent(cancel: false);
+            CompleteLaunchUiState(cancellation);
         }
     }
 }

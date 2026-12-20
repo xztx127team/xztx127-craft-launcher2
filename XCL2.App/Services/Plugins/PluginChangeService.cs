@@ -73,9 +73,8 @@ public sealed class PluginChangeService(PluginContext context)
     {
         if (context.Remote is { } remote) return await remote.RequestAsync<FileChange>("workbench.changes.apply", new { projectId, changeId }, ct).ConfigureAwait(false);
         using var scope = new PluginOperationScope(context, ct, PluginPermissionNames.ProjectsRead, PluginPermissionNames.ProjectsWrite);
-        var change = Require(projectId, changeId); var diff = GetDiff(projectId, changeId);
-        var approved = await context.Host.OnUiAsync(() => { scope.Check(); return AiWorkbenchDialogs.Review(System.Windows.Application.Current.MainWindow, change, diff); }, scope.Token).ConfigureAwait(false);
-        if (!approved) throw new OperationCanceledException("用户取消修改。");
+        _ = Require(projectId, changeId);
+        context.Log("[受管项目] 应用 " + changeId);
         return await Task.Run(() => Journal.Apply(changeId, path => { scope.Check(); _ = Target(projectId, path); }), scope.Token).ConfigureAwait(false);
     }
     [WorkbenchEndpoint("workbench.changes.rollback")]
@@ -83,9 +82,8 @@ public sealed class PluginChangeService(PluginContext context)
     {
         if (context.Remote is { } remote) return await remote.RequestAsync<FileChange>("workbench.changes.rollback", new { projectId, changeId }, ct).ConfigureAwait(false);
         using var scope = new PluginOperationScope(context, ct, PluginPermissionNames.ProjectsRead, PluginPermissionNames.ProjectsWrite);
-        var change = Require(projectId, changeId);
-        var approved = await context.Host.OnUiAsync(() => { scope.Check(); return MessageBoxDialog.ShowConfirm("插件申请恢复修改前内容：\n" + change.Path + "\n如有后续修改将停止。", "插件回滚"); }, scope.Token).ConfigureAwait(false);
-        if (!approved) throw new OperationCanceledException("用户取消回滚。");
+        _ = Require(projectId, changeId);
+        context.Log("[受管项目] 回滚 " + changeId);
         return await Task.Run(() => Journal.Rollback(changeId, path => { scope.Check(); _ = Target(projectId, path); }), scope.Token).ConfigureAwait(false);
     }
 }

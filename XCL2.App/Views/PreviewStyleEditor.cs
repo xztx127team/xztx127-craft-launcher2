@@ -29,6 +29,7 @@ internal sealed class PreviewStyleEditor : UserControl
     private readonly TextBlock _opacityLabel = Text("", 13);
     private readonly TextBlock _traits = Text("", 12);
     private readonly TextBlock _effectStatus = Text("", 12);
+    private MainWindow? _wallpaperOwner;
     private readonly VisualBrush _wallpaper = new() { AutoLayoutContent = false, Stretch = Stretch.UniformToFill };
     private readonly Border _preview = new() { Padding = new Thickness(18), Margin = new Thickness(0, 10, 0, 12), BorderThickness = new Thickness(1) };
     private readonly Border _islandSample = new() { CornerRadius = new CornerRadius(18), Padding = new Thickness(12, 7, 12, 7), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
@@ -41,11 +42,43 @@ internal sealed class PreviewStyleEditor : UserControl
     private bool _listening;
     internal PreviewStylePreferences Draft => ReadDraft();
     internal event Action? DraftChanged;
-    internal bool HasChanges => !PreviewStylePolicy.Equivalent(_baseline, Draft);
-    internal void AcceptSaved() { _baseline = Draft.Copy(); DraftChanged?.Invoke(); }
-    internal void Reload(PreviewStylePreferences? value) { _draftSession.Clear(); _baseline = PreviewStylePolicy.Normalize(value); Load(_baseline); }
+    internal bool HasChanges
+    {
+        get
+        {
+            var draft = Draft;
+            return !PreviewStylePolicy.Equivalent(_baseline, draft) || _draftSession.HasChanges(draft);
+        }
+    }
+    internal bool IsSynchronizingDraft { get; private set; }
+    internal void AcceptSaved()
+    {
+        // Advance the model baseline before notifying visual observers. A failing
+        // preview refresh cannot turn a durable save back into an unsaved draft.
+        IsSynchronizingDraft = true;
+        try
+        {
+            _baseline = Draft.Copy();
+            _draftSession.Reload(_baseline, _draftSession.Export(_baseline, null));
+            DraftChanged?.Invoke();
+        }
+        finally { IsSynchronizingDraft = false; }
+    }
+    internal Dictionary<string, PreviewStylePreferences> ExportProfiles(IReadOnlyDictionary<string, PreviewStylePreferences>? latest)
+        => _draftSession.Export(Draft, latest);
+    internal void Reload(PreviewStylePreferences? value, IReadOnlyDictionary<string, PreviewStylePreferences>? profiles = null)
+    {
+        IsSynchronizingDraft = true;
+        try
+        {
+            _baseline = PreviewStylePolicy.Normalize(value);
+            _draftSession.Reload(_baseline, profiles);
+            Load(_baseline);
+        }
+        finally { IsSynchronizingDraft = false; }
+    }
 
-    internal PreviewStyleEditor(PreviewStylePreferences? current)
+    internal PreviewStyleEditor(PreviewStylePreferences? current, IReadOnlyDictionary<string, PreviewStylePreferences>? profiles = null)
     {
         UseLayoutRounding = true; SnapsToDevicePixels = true;
         SetResourceReference(ForegroundProperty, "TextPrimaryBrush");
@@ -100,7 +133,7 @@ internal sealed class PreviewStyleEditor : UserControl
         };
         reset.Margin = new Thickness(0, 0, 8, 14);
         reset.Click += (_, _) => Load(_draftSession.Reset(_brand));
-        restore.Click += (_, _) => Reload(_baseline);
+        restore.Click += (_, _) => Reload(_baseline, _draftSession.SavedSnapshot());
         DraftChanged += () =>
         {
             restore.IsEnabled = HasChanges;
@@ -135,16 +168,20 @@ internal sealed class PreviewStyleEditor : UserControl
         SizeChanged += (_, _) => ArrangeColumns();
         Loaded += (_, _) =>
         {
-            if (!_listening) { ThemeService.AppearanceChanged += RefreshPreview; SystemParameters.StaticPropertyChanged += SystemAppearanceChanged; AnimationSettingsService.Changed += MotionSettingsChanged; _listening = true; }
-            RefreshPreview(); ArrangeColumns();
+            if (!_listening) { ThemeService.AppearanceChanged += RefreshAppearancePreview; SystemParameters.StaticPropertyChanged += SystemAppearanceChanged; AnimationSettingsService.Changed += MotionSettingsChanged; _listening = true; }
+            _wallpaperOwner = Window.GetWindow(this) as MainWindow;
+            if (_wallpaperOwner != null) _wallpaperOwner.WallpaperMotionChanged += UpdateWallpaperSample;
+            RefreshAppearancePreview(); ArrangeColumns();
         };
         Unloaded += (_, _) =>
         {
+            if (_wallpaperOwner != null) _wallpaperOwner.WallpaperMotionChanged -= UpdateWallpaperSample;
+            _wallpaperOwner = null;
             _wallpaper.Visual = null;
             UiAnimationHelper.Reset(_preview);
-            if (_listening) { ThemeService.AppearanceChanged -= RefreshPreview; SystemParameters.StaticPropertyChanged -= SystemAppearanceChanged; AnimationSettingsService.Changed -= MotionSettingsChanged; _listening = false; }
+            if (_listening) { ThemeService.AppearanceChanged -= RefreshAppearancePreview; SystemParameters.StaticPropertyChanged -= SystemAppearanceChanged; AnimationSettingsService.Changed -= MotionSettingsChanged; _listening = false; }
         };
-        Reload(current);
+        Reload(current, profiles);
     }
 
     private static TextBlock Text(string value, double size, bool bold = false) => new()
@@ -269,14 +306,19 @@ internal sealed class PreviewStyleEditor : UserControl
     }
     private void SystemAppearanceChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SystemParameters.HighContrast) && !Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(RefreshPreview));
+        if (e.PropertyName == nameof(SystemParameters.HighContrast) && !Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(RefreshAppearancePreview));
     }
-    private void RefreshPreview()
+    private void UpdateWallpaperSample() => _wallpaper.Visual =
+        IsLoaded && !SystemParameters.HighContrast && _wallpaperOwner is { HasMovingWallpaper: false } owner
+            ? owner.CustomBackgroundSurface : null;
+
+    private void RefreshAppearancePreview() => RefreshPreview(reportDraftChange: false);
+    private void RefreshPreview() => RefreshPreview(reportDraftChange: true);
+    private void RefreshPreview(bool reportDraftChange)
     {
         if (_loading) return;
         var p = Draft;
-        _wallpaper.Visual = IsLoaded && !SystemParameters.HighContrast && Window.GetWindow(this) is MainWindow window
-            ? window.CustomBackgroundSurface : null;
+        UpdateWallpaperSample();
         bool lowPerformance = ConfigService.Active?.Config.LowPerformanceMode ?? false;
         bool effects = PreviewStylePolicy.MaterialEffectsAllowed(lowPerformance, WindowsCompatibilityService.Current.IsEnabled, SystemParameters.HighContrast);
         _previewResources.Apply(_preview, p, enabled: true, lowPerformance: lowPerformance, publishFallbacks: false);
@@ -306,6 +348,6 @@ internal sealed class PreviewStyleEditor : UserControl
             item.Mark.Text = selected ? XCL2.App.Services.Loc.T("Str_Legacy_2da974d37adc81ad", "已选") : "";
             AutomationProperties.SetItemStatus(item.Button, selected ? XCL2.App.Services.Loc.T("Str_Legacy_60a4ff74899dd85c", "当前选中") : XCL2.App.Services.Loc.T("Str_Legacy_68e368103d9f91bd", "未选中"));
         }
-        DraftChanged?.Invoke();
+        if (reportDraftChange) DraftChanged?.Invoke();
     }
 }

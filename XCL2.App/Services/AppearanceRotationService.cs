@@ -24,20 +24,15 @@ public static class AppearanceRotationService
         var original = cfg.CustomBackgroundImageCandidates ?? new List<string>();
         var cleaned = new List<string>();
 
-        // 旧配置迁移：当前这一张永远排在最前面，保持老用户打开新版本时"背景没变"。
-        if (!string.IsNullOrWhiteSpace(cfg.CustomBackgroundImagePath))
-            cleaned.Add(cfg.CustomBackgroundImagePath!);
-
+        // Preserve pool order when advancing the current selection. A legacy single
+        // wallpaper is inserted only if it did not already have a slot.
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in original)
-        {
-            if (string.IsNullOrWhiteSpace(path)) continue;
-            if (cleaned.Any(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase))) continue;
-            cleaned.Add(path);
-        }
-
-        // 文件可能被用户手动删掉/清理软件清掉了。留着不存在的路径会让轮换轮到它的那天
-        // 直接没有背景，用户完全看不懂为什么，所以在这里就剔除。
-        cleaned = cleaned.Where(File.Exists).ToList();
+            if (!string.IsNullOrWhiteSpace(path) && seen.Add(path) && File.Exists(path))
+                cleaned.Add(path);
+        var current = cfg.CustomBackgroundImagePath;
+        if (!string.IsNullOrWhiteSpace(current) && seen.Add(current) && File.Exists(current))
+            cleaned.Insert(0, current);
 
         var changed = !SameSequence(original, cleaned);
         cfg.CustomBackgroundImageCandidates = cleaned;
@@ -56,10 +51,12 @@ public static class AppearanceRotationService
         return changed;
     }
 
-    public static bool ResolveBackground(AppConfig cfg, out string? path)
+    public static bool ResolveBackground(AppConfig cfg, out string? path) => ResolveBackground(cfg, out path, true);
+
+    internal static bool ResolveBackground(AppConfig cfg, out string? path, bool normalize)
     {
-        var changed = NormalizeBackgroundCandidates(cfg);
-        var candidates = cfg.CustomBackgroundImageCandidates;
+        var changed = (normalize || cfg.CustomBackgroundImageCandidates == null) && NormalizeBackgroundCandidates(cfg);
+        var candidates = cfg.CustomBackgroundImageCandidates!;
 
         if (candidates.Count == 0)
         {
@@ -262,16 +259,23 @@ public static class AppearanceRotationService
     {
         var original = cfg.UiSkinCandidates ?? new List<string>();
         var cleaned = new List<string>();
-
-        foreach (var skin in original)
+        bool legacyDark = cfg.UiSkin == ThemeService.SkinDark;
+        if (legacyDark)
         {
+            cfg.UiSkin = ThemeService.SkinWhite;
+            cfg.IsDarkMode = true;
+        }
+
+        foreach (var candidate in original)
+        {
+            var skin = candidate == ThemeService.SkinDark ? ThemeService.SkinWhite : candidate;
             if (string.IsNullOrWhiteSpace(skin)) continue;
             if (!ThemeService.AllSkins.Contains(skin, StringComparer.Ordinal)) continue;
             if (cleaned.Contains(skin, StringComparer.Ordinal)) continue;
             cleaned.Add(skin);
         }
 
-        var changed = !SameSequence(original, cleaned);
+        var changed = legacyDark || !SameSequence(original, cleaned);
         cfg.UiSkinCandidates = cleaned;
 
         if (cleaned.Count == 0)
@@ -292,10 +296,12 @@ public static class AppearanceRotationService
     /// 注意只轮换色相，不碰 IsDarkMode——明暗有自己的自动循环/跟随系统两套机制，
     /// 掺进来会互相覆盖。
     /// </summary>
-    public static bool ResolveSkin(AppConfig cfg, out string skin)
+    public static bool ResolveSkin(AppConfig cfg, out string skin) => ResolveSkin(cfg, out skin, true);
+
+    internal static bool ResolveSkin(AppConfig cfg, out string skin, bool normalize)
     {
-        var changed = NormalizeSkinCandidates(cfg);
-        var candidates = cfg.UiSkinCandidates;
+        var changed = (normalize || cfg.UiSkinCandidates == null) && NormalizeSkinCandidates(cfg);
+        var candidates = cfg.UiSkinCandidates!;
 
         // 候选池少于两个：没有可轮换的对象，保持用户当前选中的色系不动。
         if (candidates.Count < 2 || cfg.UiSkinRotationMode != AppearanceRotationMode.Daily)

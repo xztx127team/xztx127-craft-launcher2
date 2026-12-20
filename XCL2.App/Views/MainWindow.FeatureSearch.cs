@@ -39,13 +39,13 @@ public partial class MainWindow
 
     public void OpenFeatureSearch(string? query = null, string? pageKey = null)
     {
-        if (OverlayRoot.Visibility == Visibility.Visible || _isWindowClosed || LauncherFeatureSearch.IsEditingLayout) return;
+        if (ConfigService.Config.RestrictedMode || OverlayRoot.Visibility == Visibility.Visible || _isWindowClosed || LauncherFeatureSearch.IsEditingLayout) return;
         LauncherFeatureSearch.Open(query, pageKey);
     }
 
     internal void ApplyFeatureSearchVisibility(bool? visible = null)
     {
-        bool show = visible ?? _featureSearchPreviewVisible ?? ConfigService.Config.ShowFeatureSearch;
+        bool show = !ConfigService.Config.RestrictedMode && (visible ?? _featureSearchPreviewVisible ?? ConfigService.Config.ShowFeatureSearch);
         if (!show) LauncherFeatureSearch.Close();
         // Keep the popup host alive so Ctrl+K can still search when its entry is hidden.
         LauncherFeatureSearch.SetEntryVisible(show);
@@ -59,6 +59,9 @@ public partial class MainWindow
         LauncherFeatureSearch.HorizontalAlignment = HorizontalAlignment.Left;
         var host = LauncherFeatureSearch.Parent as FrameworkElement;
         var placement = FeatureSearchLayoutPolicy.Resolve(layout, floating, host?.ActualWidth ?? 0, host?.ActualHeight ?? 0);
+        if (host is System.Windows.Controls.Grid grid && grid.RowDefinitions.Count > 0)
+            grid.RowDefinitions[0].MinHeight = show && floating && placement.Y <= 8
+                ? Math.Max(0, placement.Y + placement.Height) + 8 : 0;
         LauncherFeatureSearch.Width = placement.Width;
         LauncherFeatureSearch.ApplyEntryHeight(placement.Height);
         LauncherFeatureSearch.Margin = show ? new Thickness(placement.X, placement.Y, 0, floating ? 0 : 10) : new Thickness(0);

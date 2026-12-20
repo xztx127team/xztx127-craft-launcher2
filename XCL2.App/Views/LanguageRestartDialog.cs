@@ -11,6 +11,8 @@ internal sealed class LanguageRestartDialog : OverlayDialogControl
     public LanguageRestartDialog(string languageName)
     {
         Width = 480;
+        if (Application.Current.MainWindow is Window owner)
+            OverlayViewportSizing.Observe(this, owner, size => { Width = Math.Min(480, size.Width); MaxHeight = size.Height; });
         var panel = new StackPanel { Margin = new Thickness(24) };
         panel.Children.Add(new TextBlock
         {
@@ -23,7 +25,7 @@ internal sealed class LanguageRestartDialog : OverlayDialogControl
                 LocalizationService.GetString("Str_Lang_RestartMessage"), languageName),
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 16, 0, 20)
         });
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         var later = new Button
         {
             Content = LocalizationService.GetString("Str_Lang_RestartLater"),
@@ -41,6 +43,7 @@ internal sealed class LanguageRestartDialog : OverlayDialogControl
         actions.Children.Add(later);
         actions.Children.Add(restart);
         panel.Children.Add(actions);
-        Content = panel;
+        Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     }
 }

@@ -4,11 +4,11 @@
              xmlns:local="clr-namespace:XCL2.App.Views"
              UseLayoutRounding="True"
              KeyboardNavigation.TabNavigation="Continue"
-             Background="{DynamicResource SideBrush}">
+             Background="{DynamicResource PreviewSurfaceBrush}">
     <UserControl.Resources>
         <Style x:Key="WorkspaceCard" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource PreviewCardBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PreviewCardBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="{DynamicResource PreviewCardRadius}"/>
             <Setter Property="Effect" Value="{DynamicResource PreviewCardShadow}"/>
@@ -61,7 +61,7 @@
                     <Border x:Name="BrandAccent" Background="{DynamicResource AccentBrush}" CornerRadius="2"/>
                     <StackPanel Grid.Column="1" Margin="14,0,0,0">
                         <TextBlock Background="{DynamicResource PreviewLabelBackdropBrush}" HorizontalAlignment="Left" Text="{DynamicResource Str_Preview_LiveSummary}" Style="{StaticResource WorkspaceDetail}"/>
-                        <TextBlock Background="{DynamicResource PreviewLabelBackdropBrush}" HorizontalAlignment="Left" x:Name="CurrentInstance" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        <TextBlock Background="{DynamicResource PreviewLabelBackdropBrush}" HorizontalAlignment="Left" x:Name="CurrentInstance" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"/>
                         <WrapPanel Margin="0,5,0,0">
                             <TextBlock Background="{DynamicResource PreviewLabelBackdropBrush}" HorizontalAlignment="Left" x:Name="CurrentAccount" Style="{StaticResource WorkspaceDetail}" Margin="0,0,14,0"/>
                             <TextBlock Background="{DynamicResource PreviewLabelBackdropBrush}" HorizontalAlignment="Left" x:Name="CurrentStatus" Style="{StaticResource WorkspaceDetail}"/>
@@ -71,14 +71,15 @@
                 </ScrollViewer>
             </Border>
                 <Border x:Name="LibraryCard" Style="{StaticResource WorkspaceCard}">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PreviewMouseWheel="CardWheel" PanningMode="VerticalOnly">
+                    <ScrollViewer x:Name="LibraryScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PreviewMouseWheel="CardWheel" PanningMode="VerticalOnly">
                     <StackPanel>
                         <TextBlock Background="{DynamicResource PreviewLabelBackdropBrush}" HorizontalAlignment="Left" x:Name="Count" Style="{StaticResource WorkspaceHeading}"
                                    AutomationProperties.LiveSetting="Polite"/>
                         <Label Target="{Binding ElementName=Search}" Padding="0" Margin="0,12,0,4"
-                               Content="{DynamicResource Str_Preview_SearchInstances}"/>
+                               Content="{DynamicResource Str_Common_Search}"/>
                         <TextBox x:Name="Search" MaxLength="500" MinHeight="35" Padding="8,5"
-                                 TextChanged="Search_Changed" AutomationProperties.Name="{DynamicResource Str_Preview_SearchInstances}"/>
+                                 TextChanged="Search_Changed" AutomationProperties.Name="{DynamicResource Str_Preview_SearchInstances}"
+                                 ToolTip="{DynamicResource Str_Preview_SearchInstances}"/>
                         <WrapPanel Margin="0,9,0,2">
                             <ComboBox x:Name="Loader" MinWidth="100" MaxWidth="220" Margin="0,0,7,6" MinHeight="32"
                                       SelectionChanged="Filter_Changed" AutomationProperties.Name="{DynamicResource Str_Preview_FilterLoader}"
@@ -97,6 +98,12 @@
                         </WrapPanel>
                         <TextBlock Background="{DynamicResource PreviewLabelBackdropBrush}" HorizontalAlignment="Left" x:Name="LibraryMessage" Style="{StaticResource WorkspaceDetail}" Margin="0,4,0,8"
                                    Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+                        <WrapPanel x:Name="LibraryPager" Margin="0,0,0,8" Visibility="Collapsed">
+                            <Button x:Name="PreviousPage" Content="{DynamicResource Str_Ui_Previous}" Click="ChangeLibraryPage_Click" Padding="8,4"/>
+                            <TextBlock x:Name="PageNumber" Margin="8,4" VerticalAlignment="Center"
+                                       AutomationProperties.LiveSetting="Polite" Style="{StaticResource WorkspaceDetail}"/>
+                            <Button x:Name="NextPage" Content="{DynamicResource Str_Ui_Next}" Click="ChangeLibraryPage_Click" Padding="8,4"/>
+                        </WrapPanel>
                         <ItemsControl x:Name="Rows">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -105,22 +112,28 @@
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                             <Button x:Name="RowAction" Padding="9,5" MinHeight="32"
-                                                    AutomationProperties.HelpText="{Binding Name}" IsEnabled="{Binding ActionEnabled}" VerticalAlignment="Center" Click="Instance_Click">
+                                                    AutomationProperties.HelpText="{Binding Name}" VerticalAlignment="Center" Click="Instance_Click">
                                                 <Button.Style>
                                                     <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
                                                         <Setter Property="Grid.Column" Value="1"/>
                                                         <Setter Property="Margin" Value="10,0,0,0"/>
+                                                        <Setter Property="IsEnabled" Value="{Binding ActionEnabled}"/>
                                                         <Setter Property="Content" Value="{DynamicResource Str_Preview_ContinueInstall}"/>
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding Installed}" Value="True">
                                                                 <Setter Property="Content" Value="{DynamicResource Str_Preview_Play}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding HealthUnknown}" Value="True">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Setter Property="IsEnabled" Value="False"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
                                                 </Button.Style>
                                             </Button>
                                             <StackPanel x:Name="RowDetails">
-                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold"
+                                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                                                 <WrapPanel Margin="0,3,0,0">
                                                     <TextBlock Text="{Binding Version}" Style="{StaticResource WorkspaceDetail}" Margin="0,0,10,0"/>
                                                     <TextBlock Text="{Binding Loader}" Style="{StaticResource WorkspaceDetail}" Margin="0,0,10,0"/>
@@ -138,10 +151,26 @@
                                                 </WrapPanel>
                                                 <TextBlock Text="{Binding Root}" Style="{StaticResource WorkspaceDetail}" ToolTip="{Binding Root}"
                                                            FlowDirection="LeftToRight" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding HealthSummary}" ToolTip="{Binding HealthSummary}"
+                                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,4,0,0">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource WorkspaceDetail}">
+                                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HealthSummary}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                                <DataTrigger Binding="{Binding HealthSummary}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
                                             </StackPanel>
                                         </Grid>
                                     </Border>
                                     <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding HealthUnknown}" Value="True">
+                                            <Setter TargetName="RowDetails" Property="Grid.ColumnSpan" Value="2"/>
+                                        </DataTrigger>
                                         <DataTrigger Binding="{Binding StackedRows, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
                                             <Setter TargetName="RowDetails" Property="Grid.ColumnSpan" Value="2"/>
                                             <Setter TargetName="RowAction" Property="Grid.Row" Value="1"/>
@@ -154,15 +183,19 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Button x:Name="ShowMore" HorizontalAlignment="Center" Margin="0,8,0,0" Click="More_Click" Visibility="Collapsed"/>
                     </StackPanel>
                     </ScrollViewer>
                 </Border>
                 <Border x:Name="QuickTools" Style="{StaticResource WorkspaceCard}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PreviewMouseWheel="CardWheel" PanningMode="VerticalOnly">
                     <StackPanel>
-                        <TextBlock Background="{DynamicResource PreviewLabelBackdropBrush}" HorizontalAlignment="Left" Text="{DynamicResource Str_Nav_Toolbox}" Style="{StaticResource WorkspaceHeading}" Margin="0,0,0,10"/>
-                        <WrapPanel x:Name="ToolLinks"/>
+                        <Expander IsExpanded="False" HorizontalContentAlignment="Stretch"
+                                  AutomationProperties.Name="{DynamicResource Str_Nav_Toolbox}">
+                            <Expander.Header>
+                                <TextBlock Text="{DynamicResource Str_Nav_Toolbox}" Style="{StaticResource WorkspaceHeading}"/>
+                            </Expander.Header>
+                            <WrapPanel x:Name="ToolLinks" Margin="0,10,0,0"/>
+                        </Expander>
                         <Expander x:Name="PluginSection" Margin="0,6,0,0" Visibility="Collapsed">
                             <StackPanel x:Name="PluginLinks" Margin="0,8,0,0"/>
                         </Expander>

@@ -31,36 +31,33 @@ public class GuestModeService
     /// </summary>
     public void CleanupSessionArtifacts()
     {
-        CleanupNewLogFiles();
-        CleanupTempDownloads();
+        CleanNewFiles(Path.Combine(App.DataDir, "logs"));
+        CleanNewFiles(Path.Combine(App.DataDir, "downloads-temp"));
     }
 
-    private void CleanupNewLogFiles()
+    private void CleanNewFiles(string directory)
     {
-        var logsDir = Path.Combine(App.DataDir, "logs");
-        if (!Directory.Exists(logsDir)) return;
-
-        foreach (var file in Directory.EnumerateFiles(logsDir, "*", SearchOption.AllDirectories))
+        if (!Directory.Exists(directory)) return;
+        try
         {
-            try
+            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return;
+            var options = new EnumerationOptions
             {
-                // 只清理本次会话开始之后才被创建或修改过的文件，不动会话开始前就已经存在的
-                // 历史日志（那些不是"这次"产生的痕迹，用户可能还需要留着排查之前的问题）。
-                var lastWrite = File.GetLastWriteTimeUtc(file);
-                var created = File.GetCreationTimeUtc(file);
-                if (lastWrite >= _sessionStartUtc || created >= _sessionStartUtc)
-                    File.Delete(file);
+                RecurseSubdirectories = true, IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.ReparsePoint
+            };
+            foreach (var file in Directory.EnumerateFiles(directory, "*", options))
+            {
+                try
+                {
+                    // Keep older files, including logs appended to during the guest session.
+                    if (File.GetCreationTimeUtc(file) >= _sessionStartUtc) File.Delete(file);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
-            catch { /* 单个文件清理失败(可能仍被占用)不影响其余文件，也不阻止应用退出 */ }
         }
-    }
-
-    private void CleanupTempDownloads()
-    {
-        var tempDir = Path.Combine(App.DataDir, "downloads-temp");
-        if (!Directory.Exists(tempDir)) return;
-
-        try { Directory.Delete(tempDir, recursive: true); }
-        catch { /* 清理失败不阻止应用退出，残留的临时文件下次启动时会被覆盖/复用 */ }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 }

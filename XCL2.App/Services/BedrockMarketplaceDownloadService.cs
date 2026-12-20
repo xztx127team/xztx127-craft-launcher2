@@ -23,13 +23,8 @@ public sealed class BedrockMarketplaceDownloadService : IDisposable
     private readonly HttpClient _http;
     private readonly TimeSpan _idleTimeout;
 
-    public BedrockMarketplaceDownloadService() : this(new HttpClientHandler
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        UseDefaultCredentials = false,
-        AutomaticDecompression = DecompressionMethods.None
-    }) { }
+    public BedrockMarketplaceDownloadService() : this(LauncherHttpClientFactory.CreateHandler(
+        allowAutoRedirect: false, decompression: DecompressionMethods.None, useCookies: false)) { }
 
     // 注入传输层仅用于独立回归测试；不接收携带 API key 的 HttpClient。
     internal BedrockMarketplaceDownloadService(HttpMessageHandler handler, TimeSpan? idleTimeout = null)
@@ -65,6 +60,7 @@ public sealed class BedrockMarketplaceDownloadService : IDisposable
         try
         {
             progress?.Report(new ProgressInfo("连接基岩版资源服务器", 0, 1, file.Name));
+            using var worker = await DownloadWorkers.AcquireAsync(transferToken).ConfigureAwait(false);
             using var response = await GetResponseAsync(source, transferToken).ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new HttpRequestException($"资源服务器返回 HTTP {(int)response.StatusCode}，未保存文件。");
@@ -135,6 +131,7 @@ public sealed class BedrockMarketplaceDownloadService : IDisposable
             if (downloaded == 0 || (contentLength.HasValue && downloaded != contentLength.Value)
                 || (file.Size > 0 && downloaded != file.Size))
                 throw new InvalidDataException("资源文件未下载完整。");
+            worker.Dispose();
             using var verifying = DownloadTransferPolicy.BeginPhase("校验");
             CheckHash(file.Sha256, sha256.GetHashAndReset(), "SHA-256");
             CheckHash(file.Sha1, sha1.GetHashAndReset(), "SHA-1");

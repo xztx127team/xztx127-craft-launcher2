@@ -13,11 +13,15 @@ public static class LauncherHttpClientFactory
 {
     public static HttpClient Create(TimeSpan? timeout = null, bool allowAutoRedirect = true,
         DecompressionMethods decompression = DecompressionMethods.None, bool useCookies = true)
-        => new(new CompatibilityHandler(() => WindowsCompatibilityService.Current,
-            tls12 => CreateTransport(tls12, allowAutoRedirect, decompression, useCookies)))
+        => new(CreateHandler(allowAutoRedirect, decompression, useCookies))
         {
             Timeout = timeout ?? TimeSpan.FromSeconds(100)
         };
+
+    internal static HttpMessageHandler CreateHandler(bool allowAutoRedirect = true,
+        DecompressionMethods decompression = DecompressionMethods.None, bool useCookies = true) =>
+        new CompatibilityHandler(() => WindowsCompatibilityService.Current,
+            tls12 => CreateTransport(tls12, allowAutoRedirect, decompression, useCookies));
 
     internal static HttpClientHandler CreateTransport(bool tls12, bool allowAutoRedirect,
         DecompressionMethods decompression, bool useCookies) => new()
@@ -25,6 +29,8 @@ public static class LauncherHttpClientFactory
         AllowAutoRedirect = allowAutoRedirect,
         AutomaticDecompression = decompression,
         UseCookies = useCookies,
+        Proxy = new LauncherNetworkProxy(),
+        UseProxy = true,
         // Windows 7 commonly leaves TLS 1.2 disabled by default. Select it explicitly in
         // the handler that .NET 8 actually uses; ServicePointManager does not configure it.
         // Modern systems retain OS negotiation, including TLS 1.3 where supported.
@@ -49,6 +55,9 @@ public static class LauncherHttpClientFactory
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
+            // IWebProxy exceptions are swallowed by the runtime. Validate here so a
+            // malformed custom proxy cannot silently turn into a direct connection.
+            LauncherNetworkProxy.ValidateCurrentSettings();
             var profile = _profile();
             if (profile.IsEnabled)
             {

@@ -26,6 +26,7 @@ public partial class InstanceSettingsDialog : OverlayDialogControl
         _folderPath = folderPath;
         _version = version;
         InitializeComponent();
+        JvmHelp.Attach(InstanceCustomJvmArgsBoxDlg);
         OverlayViewportSizing.Observe(this,owner,available=>
         {
             Width=Math.Min(560,available.Width);Height=Math.Min(760,available.Height);
@@ -188,7 +189,7 @@ public partial class InstanceSettingsDialog : OverlayDialogControl
             List<string> tokens = new();
             string? warning = null;
             try { if (jvm != null) tokens = LauncherService.SplitArgsRespectingQuotes(jvm); }
-            catch (FormatException) { warning = XCL2.App.Services.Loc.T("Str_Legacy_b88ee457af0bb6b2", "JVM 参数引号未闭合，启动器会忽略整段自定义参数。"); }
+            catch (FormatException) { warning = "JVM 参数引号未闭合，启动前需要修正。"; }
             var preview = MemoryLaunchPreviewPolicy.Apply(allocation, tokens);
             if (preview.Error != null) throw new InvalidOperationException(preview.Error);
 
@@ -199,8 +200,8 @@ public partial class InstanceSettingsDialog : OverlayDialogControl
             var memoryInfo = physical == null ? "" : XCL2.App.Services.Loc.F("Str_Legacy_a9da08f37c1dd835", "系统总内存 {0} MB，当前可用 {1} MB。", (physical.TotalMb), (physical.AvailableMb));
             InstanceMemoryPreviewDetailDlg.Text = source + "。\n" + memoryInfo + _previewJavaNote;
             warning = string.Join(" ", new[] { warning, preview.Uncertainty }.Where(s => !string.IsNullOrEmpty(s)));
-            if (_previewJavaBitness == 32 && preview.MaximumBytes > 1536L * 1024 * 1024)
-                warning += XCL2.App.Services.Loc.T("Str_Legacy_77d28a784f17dc8f", " 当前使用 32 位 Java，超过 1536 MB 的手动堆配置可能无法启动。");
+            if (_previewJavaBitness == 32 && preview.MaximumBytes > MemoryAllocationPolicy.Maximum32BitHeapMb * 1024L * 1024)
+                warning += $" 当前使用 32 位 Java，堆内存不得超过 {MemoryAllocationPolicy.Maximum32BitHeapMb}MB，请降低手动值及自定义堆参数。";
             if (!string.IsNullOrWhiteSpace(warning))
             {
                 InstanceMemoryPreviewWarningDlg.Text = warning;

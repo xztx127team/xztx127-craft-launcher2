@@ -1094,7 +1094,7 @@
 <system:String x:Key="Str_Plugin_Permission_projects_read">Читати вибрані користувачем проєкти, шукати файли й читати їх частинами</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">Змінювати лише чернетки проєктів плагіна в каталогах, захищених основним застосунком; зовнішні проєкти доступні лише для читання, конфігурацію запуску й виконувані файли не можна перезаписувати</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">Зберігати, оновлювати й відновлювати кроки завдань і контрольні точки цього плагіна</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">Змінювати власні картки попереднього перегляду WinUI 3, заголовки, кольори та щільність</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">Змінювати власні картки попереднього перегляду WPF, заголовки, кольори та щільність</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">Читати налаштування світів Java в заданих каталогах</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">Змінювати збереження світів після підтвердження користувачем кожної операції та автоматичного резервного копіювання</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">Читати імена облікових записів та UUID без даних для входу</system:String>

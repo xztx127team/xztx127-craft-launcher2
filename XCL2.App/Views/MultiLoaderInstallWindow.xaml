@@ -47,7 +47,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="TokenBox" Grid.Column="0" Style="{StaticResource SearchTextBox}"
-                                 Height="34" ToolTip="{DynamicResource Str_Ui_Paste_Or_Type_The_Token_Not_Case_Sensiti}"/>
+                                 MinHeight="34" ToolTip="{DynamicResource Str_Ui_Paste_Or_Type_The_Token_Not_Case_Sensiti}"/>
                         <Button Grid.Column="2" Content="{DynamicResource Str_Ui_Unlock}" Style="{StaticResource PrimaryButton}"
                                 Click="UnlockToken_Click"/>
                     </Grid>
@@ -63,7 +63,7 @@
                     <TextBlock Text="{DynamicResource Str_Ui_Choose_A_Minecraft_Version}" FontWeight="Bold" Margin="0,0,0,6"/>
                     <TextBlock Text="{DynamicResource Str_Ui_Type_A_Version_Number_E_G_1_20_1_It_Will}"
                                Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,8" TextWrapping="Wrap"/>
-                    <TextBox x:Name="McVersionBox" Style="{StaticResource SearchTextBox}" Height="34" Margin="0,0,0,16"
+                    <TextBox x:Name="McVersionBox" Style="{StaticResource SearchTextBox}" MinHeight="34" Margin="0,0,0,16"
                              ToolTip="{DynamicResource Str_Ui_E_G_1_20_1}"/>
 
                     <TextBlock Text="{DynamicResource Str_Ui_How_Many_Loaders_Do_You_Want}" FontWeight="Bold" Margin="0,0,0,6"/>
@@ -84,7 +84,7 @@
                             <ColumnDefinition Width="10"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBox x:Name="JavaPathBox" Grid.Column="0" Style="{StaticResource SearchTextBox}" Height="34"/>
+                        <TextBox x:Name="JavaPathBox" Grid.Column="0" Style="{StaticResource SearchTextBox}" MinHeight="34"/>
                         <Button Grid.Column="2" Content="{DynamicResource Str_Ui_Auto_Detect}" Click="AutoDetectJava_Click"/>
                     </Grid>
 

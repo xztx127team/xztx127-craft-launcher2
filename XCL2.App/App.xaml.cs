@@ -12,6 +12,7 @@ namespace XCL2.App;
 
 public partial class App : Application
 {
+    private bool _startupExitRequested;
     /// <summary>
     /// XCL2 的便携数据目录：启动器运行目录下的 "xcl2" 文件夹。
     /// 主要存放日志、下载的 Java、缓存和便携资源；2.2.9 起全局 config/账户主副本改存 AppData，
@@ -233,18 +234,34 @@ public partial class App : Application
 
         if (cliArgs.GuestModeRelaunchRequested && !cliArgs.EnterGuestMode)
         {
-            var exe = Environment.ProcessPath;
-            if (!string.IsNullOrWhiteSpace(exe))
+            // The main window is not created yet. Host the same countdown inside the
+            // launcher's lightweight startup shell instead of creating a full normal session.
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var shell = new Views.StartupSplashWindow();
+            var countdown = new Views.GuestRestartDialog();
+            var card = new Border { Child = countdown, CornerRadius = new CornerRadius(16) };
+            card.SetResourceReference(Border.BackgroundProperty, "PopupPanelBrush");
+            ((Border)shell.Content).Child = card;
+            countdown.RequestClose += (_, result) => shell.DialogResult = result;
+            if (shell.ShowDialog() != true) { Shutdown(); return; }
+            try
             {
+                var exe = Environment.ProcessPath ?? throw new FileNotFoundException(
+                    Loc.T("Str_Legacy_e2ccb3af2a59a34a", "无法确定启动器程序路径，因此暂时不能重启进入访客模式。"));
                 var psi = LauncherRestartCommand.Create(exe,
                     System.Reflection.Assembly.GetEntryAssembly()?.Location, AppContext.BaseDirectory,
                     guestSession: true, Environment.ProcessId);
-                // 原样传递本次会话参数（包含带空格的值），使 -l --debug 等组合不丢失。
-                // 接力标记必须位于 -- 游戏参数分隔符之前，避免被当作游戏参数后再次重启。
+                // Keep the hand-off flags before the game-argument separator.
                 foreach (var argument in e.Args) psi.ArgumentList.Add(argument);
                 using var restarted = Process.Start(psi) ?? throw new InvalidOperationException(Loc.T("Str_Launch_GuestProcessFailed", "无法创建访客模式启动器进程。"));
+                Shutdown();
             }
-            Shutdown();
+            catch (Exception ex)
+            {
+                MessageBox.Show(Loc.F("Str_Legacy_f88f1f3da525cc9b", "访客模式需要重启启动器，但重启失败：{0}", ex.Message),
+                    Loc.T("Str_Home_Toggle_GuestMode", "访客模式"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                Shutdown(1);
+            }
             return;
         }
 
@@ -260,6 +277,8 @@ public partial class App : Application
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+        // The IPC listener can receive CLOSE while the splash is still pumping the dispatcher.
+        SingleInstanceService.PerformFullExit = () => { _startupExitRequested = true; Shutdown(); };
         if (!SingleInstanceService.HandleStartup(() =>
         {
             var dialog = new Views.InstanceConflictDialog();
@@ -303,7 +322,7 @@ public partial class App : Application
             splash.UpdateLayout();
             Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
 
-            RunStartupSequence(splash);
+            if (!_startupExitRequested && !Dispatcher.HasShutdownStarted) RunStartupSequence(splash);
         }
         catch (Exception ex)
         {
@@ -318,6 +337,30 @@ public partial class App : Application
         }
     }
 
+    // 先确定轮换结果，再一次性写入全局资源，避免构建完主窗口后重新刷新整棵控件树。
+    internal static void ApplyStartupAppearance(ConfigService config)
+    {
+        var cfg = config.Config;
+        var changed = AppearanceRotationService.ResolveSkin(cfg, out _);
+        changed |= AppearanceRotationService.ResolveBackground(cfg, out _);
+        if (changed) config.Save();
+        ThemeService.ApplyForCurrentState(StartupArgs.EnterGuestMode, cfg.UiSkin, cfg.IsDarkMode, cfg.CustomAccentColor);
+        LocalizationService.ApplyForCurrentState(cfg.LauncherLanguage);
+
+        ThemeService.ApplyWindowTransparency(cfg.EnableWindowTransparency, cfg.WindowOpacityPercent);
+        ThemeService.ApplyGlobalWindowTransparency(cfg.EnableGlobalWindowTransparency, cfg.GlobalWindowOpacityPercent);
+        ThemeService.ApplyTextOpacity(cfg.TextOpacityPercent);
+        SurfaceAppearance.Load(cfg);
+        ThemeService.SetPopupAppearanceConfig(cfg.PopupUseCustomAppearance, cfg.PopupOpacityPercent, cfg.PopupFrostPercent, cfg.PopupTextOpacityPercent);
+        ThemeService.SetDrawerAppearanceConfig(cfg.DrawerUseCustomAppearance, cfg.DrawerOpacityPercent, cfg.DrawerFrostPercent, cfg.DrawerTextOpacityPercent);
+        ScrollWheelBehavior.SetSensitivityPercent(cfg.MouseWheelSensitivityPercent);
+        var earlyMaterial = Enum.TryParse<Win11EffectsService.BackdropMaterial>(cfg.Win11BackdropMaterial, out var earlyM)
+            ? earlyM : Win11EffectsService.BackdropMaterial.Mica;
+        Win11EffectsService.SetEnabled(cfg.EnableWin11VisualEffects, earlyMaterial);
+
+        ThemeService.ApplyFontFamily(cfg.AppFontFamily);
+    }
+
     /// <summary>
     /// OnStartup 的主体逻辑抽成独立方法，纯粹是为了让上面那层 try/catch 能完整覆盖
     /// "从读配置到窗口创建完成"的全过程，而不需要把 try/catch 的缩进套进整个方法体里
@@ -329,35 +372,18 @@ public partial class App : Application
     {
         // 修复"切换页面后才会变黑/侧边栏和底部账户区一直是浅色"：必须在 MainWindow 构造
         // 之前完成"读配置 + 应用主题/语言"，让 MainWindow.xaml 第一次 InitializeComponent()
-        // 时资源字典里就已经是正确的皮肤颜色和语言，不需要任何事后刷新。这里单独 new 一个
-        // ConfigService 只是为了在窗口存在之前读一次持久化配置，跟 MainWindow 自己持有的
-        // ConfigService 实例互不冲突。
+        // 时资源字典里就已经是正确的皮肤颜色和语言，不需要任何事后刷新。主窗口复用这里已加载的配置。
         splash.SetStatus("正在读取启动器配置…");
         var earlyConfig = new ConfigService();
         earlyConfig.Load();
         WindowsCompatibilityService.Configure(earlyConfig.Config.WindowsCompatibilityMode, earlyConfig.Config.WindowsCompatibilityTarget);
         LegacyWindowsUiCompatibility.Initialize();
+        TextEditContextMenuService.Initialize();
         var startupCompatibility = WindowsCompatibilityService.Current;
         if (startupCompatibility.IsAutomatic && startupCompatibility.IsEnabled)
             splash.SetStatus("正在打开兼容模式…");
         splash.SetStatus("正在应用主题与语言…");
-        ThemeService.ApplyForCurrentState(earlyConfig.Config.GuestModeEnabled, earlyConfig.Config.UiSkin, earlyConfig.Config.IsDarkMode, earlyConfig.Config.CustomAccentColor);
-        LocalizationService.ApplyForCurrentState(earlyConfig.Config.LauncherLanguage);
-
-        ThemeService.ApplyWindowTransparency(earlyConfig.Config.EnableWindowTransparency, earlyConfig.Config.WindowOpacityPercent);
-        ThemeService.ApplyGlobalWindowTransparency(earlyConfig.Config.EnableGlobalWindowTransparency, earlyConfig.Config.GlobalWindowOpacityPercent);
-        ThemeService.ApplyTextOpacity(earlyConfig.Config.TextOpacityPercent);
-        SurfaceAppearance.Load(earlyConfig.Config);
-        ThemeService.SetPopupAppearanceConfig(earlyConfig.Config.PopupUseCustomAppearance, earlyConfig.Config.PopupOpacityPercent, earlyConfig.Config.PopupFrostPercent, earlyConfig.Config.PopupTextOpacityPercent);
-        ThemeService.SetDrawerAppearanceConfig(earlyConfig.Config.DrawerUseCustomAppearance, earlyConfig.Config.DrawerOpacityPercent, earlyConfig.Config.DrawerFrostPercent, earlyConfig.Config.DrawerTextOpacityPercent);
-        ScrollWheelBehavior.SetSensitivityPercent(earlyConfig.Config.MouseWheelSensitivityPercent);
-        var earlyMaterial = Enum.TryParse<Win11EffectsService.BackdropMaterial>(earlyConfig.Config.Win11BackdropMaterial, out var earlyM)
-            ? earlyM : Win11EffectsService.BackdropMaterial.Mica;
-        Win11EffectsService.SetEnabled(earlyConfig.Config.EnableWin11VisualEffects, earlyMaterial);
-        
-
-        Win11EffectsService.SetWinUi3Enabled(earlyConfig.Config.EnableWinUi3Design);
-        ThemeService.ApplyFontFamily(earlyConfig.Config.AppFontFamily, earlyConfig.Config.EnableWinUi3Design);
+        ApplyStartupAppearance(earlyConfig);
 
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
             new RoutedEventHandler((sender, _) =>
@@ -372,6 +398,13 @@ public partial class App : Application
         Directory.CreateDirectory(Path.Combine(DataDir, "scripts")); 
 
         LauncherLogService.BeginSession(earlyConfig);
+        // Migrate existing translation settings even for users who only use offline languages.
+        // Read() is local and shares the same lock as opening or saving the settings dialog.
+        _ = Task.Run(() =>
+        {
+            try { OnlineTranslationProviderSettings.Read(); }
+            catch (Exception error) { ErrorPresenter.LogFallback("迁移界面翻译设置", error); }
+        });
         // A second launch that only activates the running instance must not rotate keys.
         // This is reached only after the single-instance guard accepted this process.
         try { TokenGateService.InitializeSession(); }
@@ -450,7 +483,18 @@ public partial class App : Application
         // 是必须的，否则应用会启动后立刻因为"没有任何窗口、也没有设置
         // ShutdownMode=OnExplicitShutdown"而退出。
         splash.SetStatus("正在构建主界面…");
-        var mainWindow = new Views.MainWindow();
+        if (_startupExitRequested || Dispatcher.HasShutdownStarted) return;
+        // Do not pump another dispatcher frame between construction and the first Show.
+        var mainWindow = new Views.MainWindow(earlyConfig);
+        bool Cancelled()
+        {
+            if (!_startupExitRequested && !mainWindow.StartupCancelled) return false;
+            LauncherLogService.AppendLine("[启动] 主窗口在首次显示前已关闭，取消后续启动。");
+            if (splash.IsVisible) splash.Close();
+            if (!Dispatcher.HasShutdownStarted) Shutdown();
+            return true;
+        }
+        if (Cancelled()) return;
         // WPF 会把最先创建的启动提示窗记作 MainWindow；关闭它不会自动改为启动器。
         // 在任何 Loaded/ContentRendered 回调前切换宿主，避免页面的主窗口检查静默返回。
         MainWindow = mainWindow;
@@ -474,9 +518,16 @@ public partial class App : Application
                 ToastService.Show(SystemThemeDetectionPolicy.UnsupportedMessage, ToastService.ToastKind.Warning, 10);
         };
         mainWindow.FirstFrameRendered += closeSplashAfterFirstFrame;
-        splash.SetStatus("正在渲染主界面…");
+        splash.SetStatus("正在渲染主界面…", renderNow: false);
         UpdateCheckService.RegisterStartupProbe(mainWindow);
-        mainWindow.Show();
+        if (Cancelled()) return;
+        try { mainWindow.Show(); }
+        catch (InvalidOperationException) when (_startupExitRequested || mainWindow.StartupCancelled)
+        {
+            Cancelled();
+            return;
+        }
+        if (Cancelled()) return;
 
         // 接线 SingleInstanceService 的两个钩子：
         // - TryActivateMainWindow：新实例静默探测"能不能把我拉到前台"时调用，具体判断

@@ -30,6 +30,7 @@ internal sealed class LaunchButtonDodge
     private void Apply()
     {
         if (!_owner.Dispatcher.CheckAccess()) { _owner.Dispatcher.BeginInvoke(new Action(Apply)); return; }
+        _timer.Interval = TimeSpan.FromMilliseconds(AprilFoolsUi.Interval);
         if (AprilFoolsService.Has(AprilFoolsService.Effect.DodgeLaunchButton)) _timer.Start();
         else { _timer.Stop(); Restore(); }
     }
@@ -43,7 +44,7 @@ internal sealed class LaunchButtonDodge
         var bounds = _proxy == null
             ? new AprilFoolsMotionPolicy.Box(origin.X, origin.Y, _original.ActualWidth, _original.ActualHeight)
             : new AprilFoolsMotionPolicy.Box(Canvas.GetLeft(_proxy), Canvas.GetTop(_proxy), _proxy.Width, _proxy.Height);
-        double gap = Math.Clamp(ConfigService.Active?.Config.AprilFoolsMouseAvoidanceDistance ?? 240, 240, 500);
+        double gap = AprilFoolsUi.Gap;
         if (AprilFoolsMotionPolicy.Distance(new(mouse.X, mouse.Y), bounds) > gap) return;
         if (_proxy == null)
         {
@@ -60,7 +61,10 @@ internal sealed class LaunchButtonDodge
         var area = new AprilFoolsMotionPolicy.Box(6, 38, Math.Max(0, _host.ActualWidth - 12), Math.Max(0, _host.ActualHeight - 44));
         var target = AprilFoolsMotionPolicy.Evade(new(bounds.X, bounds.Y, _proxy.Width, _proxy.Height), area, new(mouse.X, mouse.Y), gap, Random.Shared);
         _proxy.Width = target.Width; _proxy.Height = target.Height;
-        Canvas.SetLeft(_proxy, target.X); Canvas.SetTop(_proxy, target.Y);
+        var strength = AprilFoolsUi.Intensity;
+        var next = AprilFoolsMotionPolicy.Fit(new(bounds.X + (target.X - bounds.X) * strength,
+            bounds.Y + (target.Y - bounds.Y) * strength, target.Width, target.Height), area);
+        Canvas.SetLeft(_proxy, next.X); Canvas.SetTop(_proxy, next.Y);
     }
     private void Restore()
     {

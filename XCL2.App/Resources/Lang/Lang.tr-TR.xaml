@@ -1123,7 +1123,7 @@ Parolanız yalnızca ana uygulama tarafından işlenir.</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_read">Kullanıcının seçtiği projeleri okuma, dosyalarda arama yapma ve dosyaları bölümler hâlinde okuma</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">Yalnızca ana uygulamanın koruduğu dizinlerdeki eklenti proje taslaklarını değiştirme; dış projeler salt okunurdur, başlatma yapılandırmaları veya yürütülebilir dosyaların üzerine yazılamaz</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">Bu eklentinin görev adımlarını ve kontrol noktalarını kaydetme, güncelleme ve geri yükleme</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">Yerel WinUI 3 önizleme kartlarını, başlıklarını, renklerini ve yoğunluğunu değiştirme</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">Yerel WPF önizleme kartlarını, başlıklarını, renklerini ve yoğunluğunu değiştirme</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">Yapılandırılmış dizinlerdeki Java dünya ayarlarını okuma</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">Her işlem için kullanıcı onayı ve otomatik yedekleme sonrasında dünya kayıtlarını değiştirme</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">Kimlik bilgileri hariç hesap adlarını ve UUID'leri okuma</system:String>

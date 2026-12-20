@@ -4,7 +4,7 @@ using XCL2.App.Services;
 
 namespace XCL2.App.Views;
 
-/// <summary>A cancellable three-second translation probe; no settings change until it succeeds.</summary>
+/// <summary>A cancellable translation probe; no settings change until it succeeds.</summary>
 internal sealed class OnlineBetaLanguageProbeDialog : OverlayDialogControl, IOverlayDialogDismissGuard
 {
     private readonly CancellationTokenSource _lifetime = new();
@@ -13,17 +13,20 @@ internal sealed class OnlineBetaLanguageProbeDialog : OverlayDialogControl, IOve
     private readonly Button _cancel;
     private bool _started;
     private bool _finished;
+    private readonly int _providerRevision = OnlineTranslationProviderSettings.Revision;
 
     internal OnlineBetaLanguageProbeDialog(LocalizationService.LanguageOption language)
     {
         Width = 500;
+        if (Application.Current.MainWindow is Window owner)
+            OverlayViewportSizing.Observe(this, owner, size => { Width = Math.Min(500, size.Width); MaxHeight = size.Height; });
         var content = new StackPanel { Margin = new Thickness(24) };
         content.Children.Add(new TextBlock
         {
             Text = LocalizationService.GetString("Str_Lang_BetaProbeTitle"),
             FontSize = 20, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap
         });
-        _status.Text = string.Format(LocalizationService.GetString("Str_Lang_BetaProbeWaiting"), language.NativeName);
+        _status.Text = Loc.F("Str_Lang_AnonymousProbeWaiting", "正在为 {0} 测试实际文本翻译…", language.NativeName);
         content.Children.Add(_progress);
         content.Children.Add(_status);
         _cancel = new Button
@@ -35,7 +38,8 @@ internal sealed class OnlineBetaLanguageProbeDialog : OverlayDialogControl, IOve
         };
         _cancel.Click += (_, _) => RequestDismiss();
         content.Children.Add(_cancel);
-        Content = content;
+        Content = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Loaded += async (_, _) =>
         {
             if (_started || _finished) return;
@@ -54,25 +58,18 @@ internal sealed class OnlineBetaLanguageProbeDialog : OverlayDialogControl, IOve
     {
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(3));
-            var minimumDisplay = Task.Delay(TimeSpan.FromSeconds(3), _lifetime.Token);
-            bool success = false;
-            try
+            if (!OnlineTranslationProviderSettings.Read().Any(provider => provider.Enabled))
             {
-                success = await Task.Run(() => OnlineBetaUiTranslation.ProbeAsync(target, timeout.Token), timeout.Token)
-                    .WaitAsync(timeout.Token);
+                ShowFailure();
+                return;
             }
-            catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested) { }
-            await minimumDisplay;
+            var success = await OnlineBetaUiTranslation.ProbeAsync(target, _lifetime.Token);
             _lifetime.Token.ThrowIfCancellationRequested();
             if (!OverlayDialogService.IsOpen(this)) return;
             if (success) CloseWith(true);
             else
             {
-                _progress.Visibility = Visibility.Collapsed;
-                _status.Text = LocalizationService.GetString("Str_Lang_BetaProbeFailed");
-                _cancel.Content = LocalizationService.GetString("Str_Lang_BetaProbeBack");
+                ShowFailure();
             }
         }
         catch (OperationCanceledException) { }
@@ -81,12 +78,21 @@ internal sealed class OnlineBetaLanguageProbeDialog : OverlayDialogControl, IOve
             ErrorPresenter.LogFallback("Test experimental interface language", ex);
             if (OverlayDialogService.IsOpen(this))
             {
-                _progress.Visibility = Visibility.Collapsed;
-                _status.Text = LocalizationService.GetString("Str_Lang_BetaProbeFailed");
-                _cancel.Content = LocalizationService.GetString("Str_Lang_BetaProbeBack");
+                ShowFailure();
             }
         }
         finally { _finished = true; _lifetime.Dispose(); }
+    }
+
+    private void ShowFailure()
+    {
+        _progress.Visibility = Visibility.Collapsed;
+        _status.Text = !OnlineTranslationProviderSettings.Read().Any(provider => provider.Enabled)
+            ? Loc.T("Str_Lang_AnonymousNoServices", "当前未启用在线翻译服务。请点击“翻译服务”，查看适用范围和限额后启用所需服务。当前语言会保留。")
+            : _providerRevision != OnlineTranslationProviderSettings.Revision
+                ? Loc.T("Str_Lang_AnonymousSettingsChanged", "翻译服务设置已更改，请返回后重新选择语言。当前语言会保留。")
+                : Loc.T("Str_Lang_AnonymousProbeFailed", "未取得有效译文，可能是网络不可用、服务额度用尽或不支持此语言。当前语言会保留；请返回“翻译服务”查看状态、适用范围和限额，再调整已启用的服务。");
+        _cancel.Content = LocalizationService.GetString("Str_Lang_BetaProbeBack");
     }
 
     public void RequestDismiss()

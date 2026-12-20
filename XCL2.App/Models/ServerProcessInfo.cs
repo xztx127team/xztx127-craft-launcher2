@@ -60,9 +60,16 @@ public class ServerProcessInfo
         {
             OutputBuffer.AppendLine(line);
             if (OutputBuffer.Length > 500_000)
-                OutputBuffer.Remove(0, OutputBuffer.Length - 400_000);
+            {
+                var remove = OutputBuffer.Length - 400_000;
+                while (remove < OutputBuffer.Length && OutputBuffer[remove - 1] != '\n') remove++;
+                OutputBuffer.Remove(0, remove);
+            }
         }
-        OutputReceived?.Invoke(line);
+        if (OutputReceived is { } listeners)
+            foreach (Action<string> listener in listeners.GetInvocationList())
+                try { listener(line); }
+                catch (Exception ex) { Services.ErrorPresenter.LogFallback("服务器日志订阅失败", ex); }
     }
 
     public void BeginReadOutput()
@@ -115,7 +122,9 @@ public class ServerProcessInfo
 
         var waitTask = Process.WaitForExitAsync();
         var completed = await Task.WhenAny(waitTask, Task.Delay(timeout ?? TimeSpan.FromSeconds(60)));
-        return completed == waitTask;
+        if (completed != waitTask) return HasExited;
+        try { await waitTask; return HasExited; }
+        catch (InvalidOperationException) { return HasExited; }
     }
 
     /// <summary>强制结束进程树（用于"服务端没有响应 stop 命令"的兜底场景）。</summary>

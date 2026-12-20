@@ -182,7 +182,7 @@ internal sealed class NbtEditorWindow : Window
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         if (_saving) { e.Cancel = true; return; }
-        if (_file.IsDirty) e.Cancel = MessageBox.Show(this, Loc.T("Str_Nbt_Discard", "放弃此文件中尚未保存的修改？"),
+        if (_file.IsDirty) e.Cancel = OwnedMessageDialog.Show(this, Loc.T("Str_Nbt_Discard", "放弃此文件中尚未保存的修改？"),
             Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes;
     }
 }

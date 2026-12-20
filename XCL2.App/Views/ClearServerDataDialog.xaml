@@ -14,7 +14,7 @@
 
         <TextBlock Text="{DynamicResource Str_Ui_Type_The_Server_Name_To_Confirm}"
                    FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-        <TextBox x:Name="ConfirmNameBox" Height="30" VerticalContentAlignment="Center"
+        <TextBox x:Name="ConfirmNameBox" MinHeight="30" VerticalContentAlignment="Center"
                  TextChanged="ConfirmNameBox_TextChanged"/>
         <TextBlock x:Name="ErrorText" Foreground="{DynamicResource DangerBrush}" FontSize="12"
                    Margin="0,6,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>

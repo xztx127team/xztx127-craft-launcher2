@@ -19,12 +19,14 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
     private VersionManifestRoot? _versionManifest;
 
     private ServerCoreType _selectedLoaderType = ServerCoreType.Vanilla;
-    private readonly ObservableCollection<string> _mcVersions = new();
-    private readonly ObservableCollection<ServerCoreBuild> _buildVersions = new();
+    private List<string> _mcVersions = new();
+    private List<ServerCoreBuild> _buildVersions = new();
 
     /// <summary>是否已经跑完构造函数里的 InitializeComponent()，跟 CreateServerWindow 同样的
     /// 时序问题：默认选中的 RadioButton 会在 InitializeComponent() 阶段同步触发 Checked 事件，
     /// 此时自动生成的字段还没赋值，直接读会 NullReferenceException。</summary>
+    private int _mcVersionRequest;
+    private int _buildVersionRequest;
     private bool _initialized;
     private bool _isInstalling;
     private bool _overlayClosed;
@@ -59,6 +61,8 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
         OverlayClosed += (_, _) =>
         {
             _overlayClosed = true;
+            ++_mcVersionRequest;
+            ++_buildVersionRequest;
             if (!_isInstalling) DisposeInstallServices();
         };
 
@@ -148,15 +152,20 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
 
     private async Task LoadMcVersionsAsync()
     {
-        _mcVersions.Clear();
-        _buildVersions.Clear();
+        var request = ++_mcVersionRequest;
+        ++_buildVersionRequest;
+        var selectedType = _selectedLoaderType;
+        _mcVersions = new();
+        McVersionCombo.ItemsSource = _mcVersions;
+        _buildVersions = new();
+        BuildVersionCombo.ItemsSource = _buildVersions;
         McVersionCombo.IsEnabled = false;
         InstallBtn.IsEnabled = false;
 
         try
         {
             List<string> versions;
-            if (_selectedLoaderType == ServerCoreType.Vanilla)
+            if (selectedType == ServerCoreType.Vanilla)
             {
                 // 原版：直接用官方/BMCL 的 version manifest，只列正式版（同向导/下载中心其它
                 // 地方"默认只看正式版"的口径保持一致），把清单缓存下来供 Install_Click 里
@@ -172,7 +181,7 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
             }
             else
             {
-                versions = _selectedLoaderType switch
+                versions = selectedType switch
                 {
                     ServerCoreType.Fabric => await _loaderService.GetFabricMcVersionsAsync(),
                     ServerCoreType.LegacyFabric => await _loaderService.GetLegacyFabricMcVersionsAsync(),
@@ -189,7 +198,9 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
                     _ => new List<string>()
                 };
             }
-            foreach (var v in versions) _mcVersions.Add(v);
+            if (_overlayClosed || request != _mcVersionRequest || selectedType != _selectedLoaderType) return;
+            _mcVersions = versions.Distinct(StringComparer.Ordinal).ToList();
+            McVersionCombo.ItemsSource = _mcVersions;
             // 有预选 MC 版本时优先选它（下载中心场景：用户已经在版本列表里点了具体版本的
             // "下载安装"），选不中（比如该加载器根本没适配该版本）才退回选第一项。
             if (_preselectedMcVersion != null && _mcVersions.Contains(_preselectedMcVersion))
@@ -198,18 +209,25 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
+            if (_overlayClosed || request != _mcVersionRequest) return;
             ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Version_List_This_Is_", "获取版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_31bc3bf2c0773f8d", "[获取版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Versions", "获取版本列表失败"));
         }
         finally
         {
-            McVersionCombo.IsEnabled = true;
-            InstallBtn.IsEnabled = true;
+            if (!_overlayClosed && request == _mcVersionRequest)
+            {
+                McVersionCombo.IsEnabled = true;
+                InstallBtn.IsEnabled = _mcVersions.Count > 0;
+            }
         }
     }
 
     private async void McVersionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        _buildVersions.Clear();
+        var request = ++_buildVersionRequest;
+        var selectedType = _selectedLoaderType;
+        _buildVersions = new();
+        BuildVersionCombo.ItemsSource = _buildVersions;
         BuildVersionHintText.Visibility = Visibility.Collapsed;
         UpdateJavaRequirementHint();
         UpdateDefaultInstanceName();
@@ -218,7 +236,7 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
 
         try
         {
-            List<ServerCoreBuild> builds = _selectedLoaderType switch
+            List<ServerCoreBuild> builds = selectedType switch
             {
 
                 ServerCoreType.Fabric => await _loaderService.GetFabricLoaderVersionsAsync(mcVersion),
@@ -228,7 +246,10 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
                 ServerCoreType.OptiFine => await _loaderService.GetOptiFineVersionsAsync(mcVersion),
                 _ => new List<ServerCoreBuild>()
             };
-            foreach (var b in builds) _buildVersions.Add(b);
+            if (_overlayClosed || request != _buildVersionRequest || selectedType != _selectedLoaderType ||
+                !string.Equals(McVersionCombo.SelectedItem as string, mcVersion, StringComparison.Ordinal)) return;
+            _buildVersions = builds;
+            BuildVersionCombo.ItemsSource = _buildVersions;
             BuildVersionCombo.SelectedItem = builds.FirstOrDefault(b => b.IsRecommended) ?? builds.FirstOrDefault();
             UpdateDefaultInstanceName();
             if (builds.Count == 0 && _selectedLoaderType == ServerCoreType.OptiFine)
@@ -240,6 +261,7 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
         }
         catch (InvalidOperationException ex)
         {
+            if (_overlayClosed || request != _buildVersionRequest) return;
             // 这一类是我们自己在 ClientLoaderInstallService 里抛出的"人话"异常
             // （比如"Fabric 还没有为 MC xxx 发布 Loader"），直接把原文给用户，
             // 不要再套一层笼统的"可能是网络连接问题"，那会把真正的原因盖掉。
@@ -247,6 +269,7 @@ public partial class InstallClientLoaderWindow : OverlayDialogControl
         }
         catch (Exception ex)
         {
+            if (_overlayClosed || request != _buildVersionRequest) return;
             ErrorPresenter.ShowFriendlyError(Loc.T("Str_Cs_Couldn_T_Fetch_The_Build_List_This_Is_Us", "获取构建版本列表失败，可能是网络连接问题或下载源暂时不可用，请检查网络后重试。"), XCL2.App.Services.Loc.F("Str_Legacy_4ddf6bfa23548f0d", "[获取构建版本列表失败] {0}", (ex)), XCL2.App.Services.Loc.T("Str_Cs_Couldn_T_Fetch_Builds", "获取构建版本列表失败"));
         }
     }

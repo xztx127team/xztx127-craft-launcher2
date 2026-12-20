@@ -320,8 +320,8 @@ public static class JvmArgumentDiagnostics
             {
                 issues.Add(new JvmArgIssue("lint-unclosed-quote",
                     "自定义 JVM 参数里有未闭合的双引号。",
-                    "启动器会因此整段忽略你的自定义参数（不会崩溃，但你写的参数都不会生效）。把引号补全，或去掉多余的引号。",
-                    JvmIssueSeverity.Warning));
+                    "请把引号补全，或去掉多余引号；参数无法解析时会停止启动，避免静默丢失自定义配置。",
+                    JvmIssueSeverity.Fatal));
             }
         }
 
@@ -477,11 +477,15 @@ public static class JvmArgumentDiagnostics
                 JvmIssueSeverity.Fatal));
 
         // 最终生效的 Xms / Xmx：自定义参数写在后面，会覆盖启动器根据设置生成的值。
-        var effectiveXms = customXms ?? launcherMinMb * Mb;
-        var effectiveXmx = customXmx ?? launcherMaxMb * Mb;
+        var heap = MemoryLaunchPreviewPolicy.Read(tokens, launcherMinMb * Mb, launcherMaxMb * Mb);
+        var effectiveXms = heap.InitialBytes!.Value;
+        var effectiveXmx = heap.MaximumBytes!.Value;
+        if (heap.Error != null && effectiveXms <= effectiveXmx && !issues.Any(issue => issue.Code is "lint-size-format" or "lint-heap-no-unit"))
+            issues.Add(new JvmArgIssue("lint-heap-value", heap.Error,
+                "请检查内存设置以及 -Xms/-Xmx、-XX:InitialHeapSize/MaxHeapSize 的最终生效值。", JvmIssueSeverity.Fatal));
         if (effectiveXms > effectiveXmx)
         {
-            var fromCustom = customXms != null || customXmx != null;
+            var fromCustom = heap.HasOverride;
             issues.Add(new JvmArgIssue("lint-xms-gt-xmx",
                 $"初始内存 -Xms（{effectiveXms / Mb} MB）比最大内存 -Xmx（{effectiveXmx / Mb} MB）还大。",
                 fromCustom
@@ -497,11 +501,11 @@ public static class JvmArgumentDiagnostics
                 JvmIssueSeverity.Warning));
 
         // 32 位 Java 的地址空间不是整台机器的内存；显式自定义 -Xmx 不能被动态设置悄悄覆盖。
-        if (javaBitness == 32 && effectiveXmx > 1536L * Mb)
+        if (javaBitness == 32 && effectiveXmx > MemoryAllocationPolicy.Maximum32BitHeapMb * Mb)
             issues.Add(new JvmArgIssue("lint-x86-heap",
-                $"当前选择的是 32 位 Java，最大堆内存为 {effectiveXmx / Mb} MB，可能无法保留连续的堆空间。",
-                "建议改用同一主版本的 64 位 Java；如果必须使用 32 位 Java，请将最大内存调低至 1536 MB 或以下。自定义 -Xmx 也需要一并修改。",
-                JvmIssueSeverity.Warning));
+                $"当前选择的是 32 位 Java，最大堆内存为 {effectiveXmx / Mb} MB，超过 {MemoryAllocationPolicy.Maximum32BitHeapMb} MB 上限。",
+                $"建议改用同一主版本的 64 位 Java；如果必须使用 32 位 Java，请将最大内存调低至 {MemoryAllocationPolicy.Maximum32BitHeapMb} MB 或以下。自定义堆内存参数也需要一并修改。",
+                JvmIssueSeverity.Fatal));
 
         // 致命的排前面
         return issues.OrderByDescending(i => i.Severity).ToList();

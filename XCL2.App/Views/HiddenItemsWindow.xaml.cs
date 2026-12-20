@@ -40,17 +40,45 @@ public partial class HiddenItemsWindow : OverlayDialogControl
             .Select(g => new HideGroupViewModel(
                 g.GroupLabel,
                 groupKey: g.Key,
-                g.Items.Select(i => new HideItemViewModel(i.Label, i.Key, settingSet.Contains(i.Key))),
+                g.Items.Select(i => new HideItemViewModel(i.Label, i.Key, settingSet.Contains(g.Key) || settingSet.Contains(i.Key))),
                 OnAnyChanged,
                 groupSelfChecked: settingSet.Contains(g.Key)))
             .ToList();
 
-        FeatureGroupList.ItemsSource = _featureGroups;
-        SettingGroupList.ItemsSource = _settingGroups;
+        if (Application.Current?.MainWindow is Window owner)
+            OverlayViewportSizing.Observe(this, owner, size => { Width = Math.Min(860, size.Width); Height = Math.Min(640, size.Height); });
+        FilterInput.TextChanged += (_,_) => FilterChoices();
+        OnlyChosen.Click += (_,_) => FilterChoices();
+        ClearSearch.Click += (_,_) => { OnlyChosen.IsChecked = false; FilterInput.Clear(); FilterChoices(); FilterInput.Focus(); };
+        FilterChoices();
         RefreshSummary();
     }
 
-    private void OnAnyChanged() => RefreshSummary();
+    private void FilterChoices()
+    {
+        var query = FilterInput.Text.Trim();
+        IEnumerable<HideGroupViewModel> Filter(IEnumerable<HideGroupViewModel> groups)
+        {
+            foreach (var group in groups)
+            {
+                var matchAll = group.GroupLabel.Contains(query, StringComparison.OrdinalIgnoreCase);
+                group.VisibleItems = group.Items.Where(i => (OnlyChosen.IsChecked != true || i.IsChecked) &&
+                    (matchAll || i.Label.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    i.Key.Contains(query, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (group.VisibleItems.Count != 0) yield return group;
+            }
+        }
+        FeatureGroupList.ItemsSource = Filter(_featureGroups).ToList();
+        SettingGroupList.ItemsSource = Filter(_settingGroups).ToList();
+    }
+    private bool _pendingFilter;
+    private void OnAnyChanged()
+    {
+        RefreshSummary();
+        if (OnlyChosen.IsChecked != true || _pendingFilter) return;
+        _pendingFilter = true;
+        Dispatcher.InvokeAsync(() => { _pendingFilter = false; FilterChoices(); });
+    }
 
     private void RefreshSummary()
     {
@@ -105,6 +133,7 @@ public sealed class HideGroupViewModel : INotifyPropertyChanged
     public string? GroupKey { get; }
 
     public List<HideItemViewModel> Items { get; }
+    public List<HideItemViewModel> VisibleItems { get; internal set; } = new();
 
     /// <summary>大类自己是否被勾上（只有 GroupKey 非 null 时才有意义 = 整类隐藏）。</summary>
     public bool GroupSelfChecked { get; private set; }

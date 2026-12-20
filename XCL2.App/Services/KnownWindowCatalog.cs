@@ -28,7 +28,7 @@ public static class KnownWindowCatalog
 
     public static IReadOnlyList<KnownWindowInfo> Read() => Read(includeUntitledApps: false);
 
-    internal static IReadOnlyList<KnownWindowInfo> Read(bool includeUntitledApps)
+    internal static IReadOnlyList<KnownWindowInfo> Read(bool includeUntitledApps, bool allApplicationWindows = false)
     {
         var result = new List<KnownWindowInfo>();
         var foreground = GetForegroundWindow();
@@ -54,7 +54,7 @@ public static class KnownWindowCatalog
             else GetWindowText(hwnd, title, title.Capacity);
             string caption = title.ToString();
             bool untitled = string.IsNullOrWhiteSpace(caption);
-            if (untitled && (!includeUntitledApps || !CanListUntitled(hwnd, pid, className, mainWindows))) return true;
+            if (untitled && (!includeUntitledApps || (!allApplicationWindows && !CanListUntitled(hwnd, pid, className, mainWindows)))) return true;
             if (!processes.TryGetValue(pid, out var name))
             {
                 try { using var process = Process.GetProcessById(pid); name = process.ProcessName; }

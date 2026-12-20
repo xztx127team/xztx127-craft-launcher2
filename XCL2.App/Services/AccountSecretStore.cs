@@ -4,7 +4,7 @@ using XCL2.App.Models;
 
 namespace XCL2.App.Services;
 
-/// <summary>账户文件仅保存个人资料；令牌不写盘，也不恢复旧的凭据缓存。</summary>
+/// <summary>账户文件仅保存个人资料；令牌不写入资料文件。微软新会话缓存独立维护。</summary>
 internal static class AccountSecretStore
 {
     internal static List<Account> Load(string accountsPath, JsonSerializerOptions options)

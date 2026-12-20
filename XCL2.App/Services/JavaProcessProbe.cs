@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -7,16 +8,44 @@ namespace XCL2.App.Services;
 /// <summary>Bounded Java probe. Drain both pipes concurrently and stop a hung executable.</summary>
 internal static class JavaProcessProbe
 {
-    internal static async Task<string?> ReadVersionAsync(string javaPath, CancellationToken ct, TimeSpan? timeout = null)
+    // 只短暂复用成功运行 java -version 得到的版本。手动刷新仍执行实际探测。
+    private sealed record ProbeResult(long Size, DateTime Modified, DateTime ReleaseModified, long Checked, string Version);
+    private static readonly ConcurrentDictionary<string, ProbeResult> Versions = new(StringComparer.OrdinalIgnoreCase);
+
+    internal static async Task<string?> ReadVersionAsync(string javaPath, CancellationToken ct, TimeSpan? timeout = null,
+        bool reuseRecent = false)
     {
         ct.ThrowIfCancellationRequested();
         var probe = JavaEnvironmentPaths.ResolveExecutable(javaPath, preferConsole: true);
         if (probe == null) return null;
         try
         {
+            var executable = new FileInfo(probe);
+            var cacheable = timeout == null && executable.Exists && (executable.Attributes & FileAttributes.ReparsePoint) == 0;
+            var releaseModified = default(DateTime);
+            try
+            {
+                if (cacheable && executable.Directory?.Parent is { } home)
+                    releaseModified = File.GetLastWriteTimeUtc(Path.Combine(home.FullName, "release"));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { cacheable = false; }
+            if (cacheable && reuseRecent && Versions.TryGetValue(probe, out var cached)
+                && cached.Size == executable.Length && cached.Modified == executable.LastWriteTimeUtc
+                && cached.ReleaseModified == releaseModified && Stopwatch.GetElapsedTime(cached.Checked) < TimeSpan.FromMinutes(2))
+                return cached.Version;
+
+            Versions.TryRemove(probe, out _);
             var output = await ReadVersionOutputAsync(probe, timeout ?? TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
             var version = JavaVersionOutputPolicy.ParseVersion(output);
-            if (JavaVersionOutputPolicy.ParseMajorValue(version) is > 0) return version;
+            if (JavaVersionOutputPolicy.ParseMajorValue(version) is > 0)
+            {
+                if (cacheable)
+                {
+                    if (Versions.Count >= 128) Versions.Clear();
+                    Versions[probe] = new(executable.Length, executable.LastWriteTimeUtc, releaseModified, Stopwatch.GetTimestamp(), version!);
+                }
+                return version;
+            }
             // javaw-only distributions may produce no console output, and a cold JVM
             // may hit the deadline. Use the release file only beside an actual PE runtime.
             if (string.IsNullOrWhiteSpace(output) && JavaExecutableArchitecture.TryReadBitness(probe) != null)

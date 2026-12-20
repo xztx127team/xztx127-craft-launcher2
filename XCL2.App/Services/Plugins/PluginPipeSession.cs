@@ -160,6 +160,9 @@ internal sealed class PluginPipeSession : IDisposable
             var arguments = message.TryGetProperty("params", out var supplied) ? supplied : JsonSerializer.SerializeToElement(new { });
             var result = await DispatchAsync(method, arguments, scope.Token).ConfigureAwait(false);
             scope.Check();
+            if (method is not ("log" or "permissions.snapshot") && method.Length < 96 &&
+                method.All(c => char.IsAsciiLetterOrDigit(c) || c == '.'))
+                _context.Log("[API] " + method);
             await WriteReplyAsync(id, result, scope.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -275,6 +278,7 @@ internal sealed class PluginPipeSession : IDisposable
                 return new { registrationId = subscriptionId };
             }
             case "ui.showMessage": return await _context.Ui.ShowMessageAsync(String(args, "title"), String(args, "message")).ConfigureAwait(false);
+            case "ui.openUrl": return await _context.Ui.OpenUrlAsync(String(args, "url")).ConfigureAwait(false);
             case "ui.confirm": return await _context.Ui.ConfirmAsync(String(args, "title"), String(args, "message")).ConfigureAwait(false);
             case "ui.dialogTarget": return _context.Ui.GetDialogTarget(String(args, "id"));
             case "ui.showDialog": return await _context.Ui.ShowDialogAsync(String(args, "id"),

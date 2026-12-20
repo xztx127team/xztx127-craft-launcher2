@@ -102,12 +102,7 @@ internal static class PluginSandboxNative
         ArgumentNullException.ThrowIfNull(arguments);
         RequireSupported();
         workspace.EnsureActive();
-        if (deviceMode)
-        {
-            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
-            if (new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
-                throw new InvalidOperationException("请以非管理员身份运行启动器后再使用设备运行模式。");
-        }
+        if (deviceMode) DemandCurrentUserProcess();
         executable = Path.GetFullPath(executable);
         workspace.RequireReadOnlyExecutable(executable);
         if (!File.Exists(executable) || !executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
@@ -158,7 +153,8 @@ internal static class PluginSandboxNative
                 environmentBlock, Path.GetDirectoryName(executable)!, ref startup, out native))
                 ThrowLast("创建隔离插件进程");
             if (!AssignProcessToJobObject(job, native.Process)) ThrowLast("将插件绑定到受控 Job");
-            if (!deviceMode) VerifyAppContainer(native.Process, packageSid);
+            if (deviceMode) VerifyNonElevatedProcess(native.Process);
+            else VerifyAppContainer(native.Process, packageSid);
             process = Process.GetProcessById(checked((int)native.ProcessId));
             // Acquire the managed process handle while the original process is still suspended.
             // This also makes an early process exit unable to accidentally attach to a reused PID.
@@ -217,6 +213,7 @@ internal static class PluginSandboxNative
             ["TEMP"] = tempDirectory, ["TMP"] = tempDirectory, ["APPDATA"] = configDirectory,
             ["LOCALAPPDATA"] = dataDirectory, ["USERPROFILE"] = dataDirectory,
             ["DOTNET_EnableDiagnostics"] = "0", ["COMPlus_EnableDiagnostics"] = "0",
+            ["DOTNET_BUNDLE_EXTRACT_BASE_DIR"] = Path.Combine(tempDirectory, ".net"),
             ["DOTNET_MULTILEVEL_LOOKUP"] = "0", ["XCL2_PLUGIN_DATA_DIR"] = dataDirectory,
             ["XCL2_PLUGIN_CONFIG_DIR"] = configDirectory
         };
@@ -235,6 +232,27 @@ internal static class PluginSandboxNative
         var block = string.Join('\0', environment.Select(entry => entry.Key + "=" + entry.Value)) + "\0\0";
         if (block.Length > 32767) throw new InvalidDataException("插件环境变量超过大小限制。");
         return block;
+    }
+
+    internal static void DemandCurrentUserProcess() => VerifyNonElevatedProcess(GetCurrentProcess());
+
+    private static void VerifyNonElevatedProcess(nint process)
+    {
+        // Check the actual process token, not the account's Administrators membership
+        // or a thread impersonation token. A filtered standard-user token is valid.
+        if (!OpenProcessToken(process, 0x0008, out var token)) ThrowLast("读取插件进程权限");
+        try
+        {
+            var elevation = Marshal.AllocHGlobal(sizeof(int));
+            try
+            {
+                if (!GetTokenInformation(token, 20, elevation, sizeof(int), out _)) ThrowLast("确认插件进程权限");
+                if (Marshal.ReadInt32(elevation) != 0)
+                    throw new InvalidOperationException("请以非管理员身份运行启动器后再使用设备运行模式。");
+            }
+            finally { Marshal.FreeHGlobal(elevation); }
+        }
+        finally { CloseHandle(token); }
     }
 
     internal static void DemandCurrentSandbox()

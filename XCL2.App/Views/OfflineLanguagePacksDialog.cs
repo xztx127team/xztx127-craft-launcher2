@@ -17,6 +17,11 @@ internal sealed class OfflineLanguagePacksDialog : OverlayDialogControl
     private readonly Button _import = new() { Margin = new Thickness(0, 0, 6, 4), Padding = new Thickness(10, 6, 10, 6) };
     private readonly Button _close = new() { Margin = new Thickness(0, 0, 0, 4), Padding = new Thickness(12, 6, 12, 6) };
     private CancellationTokenSource? _request;
+    private CancellationTokenSource? _catalogRequest;
+    private readonly HashSet<string> _localReady = new(StringComparer.Ordinal);
+    private Dictionary<string, DownloadedLanguagePacks.AvailableLanguagePack>? _available;
+    private bool _closed;
+    private bool _started;
 
     internal OfflineLanguagePacksDialog(ConfigService config, string? preselected = null)
     {
@@ -73,6 +78,9 @@ internal sealed class OfflineLanguagePacksDialog : OverlayDialogControl
             if (_request != null) _request.Cancel();
             else Close();
         };
+        var refresh = new Button { Content = Trusted("刷新 GitHub 目录", "重新整理 GitHub 目錄", "Refresh GitHub list"), Margin = new Thickness(0, 0, 6, 4), Padding = new Thickness(10, 6, 10, 6) };
+        refresh.Click += async (_, _) => { if (_request == null) await RefreshCatalogAsync(true); };
+        actions.Children.Add(refresh);
         actions.Children.Add(_download);
         actions.Children.Add(_import);
         actions.Children.Add(folder);
@@ -94,8 +102,61 @@ internal sealed class OfflineLanguagePacksDialog : OverlayDialogControl
         content.Children.Add(choices);
         shell.Content = content;
         Content = shell;
-        OverlayClosed += (_, _) => _request?.Cancel();
+        OverlayClosed += (_, _) => { _closed = true; _request?.Cancel(); _catalogRequest?.Cancel(); };
+        Loaded += async (_, _) => { if (!_started) { _started = true; await RefreshCatalogAsync(false); } };
         RefreshActions();
+    }
+
+    private static string Trusted(string simplified, string traditional, string english)
+        => ManualLanguagePackConsentDialog.TrustedLabel(simplified, traditional, english);
+
+    private async Task RefreshCatalogAsync(bool refresh)
+    {
+        _catalogRequest?.Cancel();
+        using var request = new CancellationTokenSource();
+        _catalogRequest = request;
+        _status.Text = Trusted("正在读取 GitHub 的实际语言目录…", "正在讀取 GitHub 的實際語言目錄…", "Reading the available languages from GitHub…");
+        RefreshActions();
+        try
+        {
+            var localTask = Task.Run(() => _options.Keys.Where(code =>
+            {
+                request.Token.ThrowIfCancellationRequested();
+                return DownloadedLanguagePacks.HasUsablePack(code);
+            }).ToArray(), request.Token);
+            var remoteTask = DownloadedLanguagePacks.DiscoverAsync(request.Token, refresh);
+            try { await Task.WhenAll(localTask, remoteTask); }
+            finally
+            {
+                if (!_closed && ReferenceEquals(_catalogRequest, request) && localTask.Status == TaskStatus.RanToCompletion)
+                {
+                    _localReady.Clear();
+                    _localReady.UnionWith(await localTask);
+                }
+            }
+            var catalog = await remoteTask;
+            if (_closed || !ReferenceEquals(_catalogRequest, request)) return;
+            _available = catalog.Languages.ToDictionary(language => language.Code, StringComparer.Ordinal);
+            _status.Text = Trusted($"GitHub 当前提供 {catalog.Languages.Count} 种语言；只下载勾选的语言文件。",
+                $"GitHub 目前提供 {catalog.Languages.Count} 種語言；只下載勾選的語言檔案。",
+                $"GitHub currently provides {catalog.Languages.Count} languages. Only selected language files are downloaded.");
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (_closed || !ReferenceEquals(_catalogRequest, request)) return;
+            ErrorPresenter.LogFallback("Discover GitHub language packs", error);
+            _status.Text = Trusted("GitHub 目录暂不可用，下载时将自动尝试 HTTPS 镜像。", "讀取 GitHub 目錄失敗；已安裝語言仍可離線使用。", "GitHub list unavailable. Downloads will automatically try the HTTPS mirror.")
+                + Environment.NewLine + error.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(_catalogRequest, request))
+            {
+                _catalogRequest = null;
+                if (!_closed) { foreach (var code in _options.Keys) SetCaption(code); RefreshActions(); }
+            }
+        }
     }
 
     private static string Text(string key) => LocalizationService.GetString("Str_Lang_" + key);
@@ -106,7 +167,13 @@ internal sealed class OfflineLanguagePacksDialog : OverlayDialogControl
     {
         var choice = _options[code];
         var caption = $"{choice.Tag} · {code}";
-        if (DownloadedLanguagePacks.Exists(code)) caption += " · " + Text("PackReady");
+        if (_localReady.Contains(code) || _installed.Contains(code)) caption += " · " + Text("PackReady");
+        if (_available != null)
+        {
+            if (_available.TryGetValue(code, out var pack))
+                choice.ToolTip = $"GitHub · {pack.Path} · {pack.Bytes / 1024.0:F1} KiB";
+            else caption += " · " + Trusted("可尝试镜像", "GitHub 暫未提供", "Not currently provided on GitHub");
+        }
         choice.Content = new TextBlock { Text = caption, TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetName(choice, caption);
     }
@@ -114,7 +181,8 @@ internal sealed class OfflineLanguagePacksDialog : OverlayDialogControl
     private void RefreshActions()
     {
         var count = _options.Values.Count(box => box.IsChecked == true);
-        _download.IsEnabled = _import.IsEnabled = _request == null && count > 0;
+        _import.IsEnabled = _request == null && count > 0;
+        _download.IsEnabled = _import.IsEnabled;
         _download.Content = string.Format(Text("BatchChoice"), count);
         _close.Content = LocalizationService.GetString(_request == null ? "Str_Common_Close" : "Str_Common_Cancel");
     }
@@ -124,6 +192,7 @@ internal sealed class OfflineLanguagePacksDialog : OverlayDialogControl
         if (_request != null) return;
         var selection = _options.Where(item => item.Value.IsChecked == true).Select(item => item.Key).ToArray();
         if (selection.Length == 0) return;
+        _catalogRequest?.Cancel();
         using var request = new CancellationTokenSource();
         _request = request;
         _list.IsEnabled = false;
@@ -139,7 +208,7 @@ internal sealed class OfflineLanguagePacksDialog : OverlayDialogControl
         }
         var progress = new Progress<(string Code, bool Ready)>(item =>
         {
-            if (_request != request) return;
+            if (_closed || _request != request) return;
             current = item.Code;
             if (item.Ready)
             {
@@ -186,7 +255,7 @@ internal sealed class OfflineLanguagePacksDialog : OverlayDialogControl
         catch (Exception error)
         {
             ErrorPresenter.LogFallback("Install selected offline languages", error);
-            _status.Text = string.Format(Text(manual ? "ManualFailure" : "BatchFailure"), _options[current].Tag);
+            _status.Text = string.Format(Text(manual ? "ManualFailure" : "BatchFailure"), _options[current].Tag) + Environment.NewLine + error.Message;
         }
         finally
         {
@@ -200,7 +269,7 @@ internal sealed class OfflineLanguagePacksDialog : OverlayDialogControl
             var active = LocalizationService.CurrentLanguageCode;
             if (completed.Contains(active))
             {
-                try { LocalizationService.ApplyForCurrentState(active); }
+                try { await LocalizationService.ApplyForCurrentStateAsync(active); }
                 catch (Exception error) { ErrorPresenter.LogFallback("Refresh current offline language", error); }
             }
             RefreshActions();

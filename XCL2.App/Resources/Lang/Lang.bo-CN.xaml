@@ -1119,7 +1119,7 @@
 <system:String x:Key="Str_Plugin_Permission_projects_read">སྤྱོད་མཁན་གྱིས་བདམས་པའི་རྣམ་གྲངས་ཀློག ཡིག་ཆ་འཚོལ་ཞིང་ཆ་ཤས་བགོས་ནས་ཀློག</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">གཙོ་ཆས་ཀྱི་སྲུང་སྐྱོབ་དཀར་ཆག་ནང་གི་ཁ་སྣོན་རྣམ་གྲངས་ཟིན་བྲིས་ཁོ་ན་བསྒྱུར་ཆོག ཕྱིའི་རྣམ་གྲངས་ཀློག་པ་ཁོ་ན་དང་། འགོ་སློང་སྒྲིག་འགོད་དང་ལག་བསྟར་ཡིག་ཆ་ཁེབས་འབྲི་བྱེད་མི་ཆོག</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">ཁ་སྣོན་འདིའི་ལས་འགན་གོ་རིམ་དང་བསྐྱར་མཐུད་གནས་ཉར་བ་དང་གསར་སྒྱུར། སླར་གསོ་བྱེད།</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">གཞི་མའི་WinUI 3 སྔོན་ལྟ་བྱང་བུ་དང་ཁ་བྱང་། ཚོན་མདོག སྟུག་ཚད་བཅས་བསྒྱུར།</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">གཞི་མའི་WPF སྔོན་ལྟ་བྱང་བུ་དང་ཁ་བྱང་། ཚོན་མདོག སྟུག་ཚད་བཅས་བསྒྱུར།</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">སྒྲིག་འགོད་བྱས་པའི་དཀར་ཆག་ནང་གི་Java འཛམ་གླིང་སྒྲིག་འགོད་ཀློག</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">སྤྱོད་མཁན་གྱིས་བྱ་བ་རེ་རེར་ངོས་འཛིན་དང་རང་འགུལ་གྲབས་ཉར་བྱས་རྗེས་འཛམ་གླིང་ཉར་ཚགས་བསྒྱུར།</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">ཐོ་ཁོངས་མིང་དང་UUID ཀློག དཔང་ཡིག་མི་འདུས།</system:String>

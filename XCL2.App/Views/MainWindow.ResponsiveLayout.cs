@@ -59,7 +59,8 @@ public partial class MainWindow
             ApplySidebarCollapsedState(compact || _wideSidebarCollapsed);
         }
         ApplyResponsiveSidebarMetrics();
-        ContentAreaBorder.Margin = new Thickness(compact || _shortWindowLayout ? 8 : IsNativePreviewOpen ? 20 : 16);
+        double inset = compact || _shortWindowLayout ? 8 : IsNativePreviewOpen ? width < 1050 ? 14 : width > 1440 ? 24 : 18 : 16;
+        ContentAreaBorder.Margin = IsNativePreviewOpen ? new Thickness(inset, Math.Min(inset, 12), inset, inset) : new Thickness(inset);
         PreviewCategoryBar.Padding = new Thickness(compact ? 8 : 16, compact ? 6 : 10, compact ? 8 : 16, compact ? 6 : 10);
         UpdatePreviewHeaderLayout(width);
         ApplyPreviewShellMetrics();

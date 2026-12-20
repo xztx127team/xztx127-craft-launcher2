@@ -1099,7 +1099,7 @@ Uw wachtwoord wordt uitsluitend door het hostprogramma verwerkt.</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_read">Door de gebruiker geselecteerde projecten lezen, bestanden doorzoeken en deze in gedeelten lezen</system:String>
     <system:String x:Key="Str_Plugin_Permission_projects_write">Alleen concepten van plug-inprojecten in door het hostprogramma beschermde mappen wijzigen; externe projecten zijn alleen-lezen en de startconfiguratie of uitvoerbare bestanden kunnen niet worden overschreven</system:String>
     <system:String x:Key="Str_Plugin_Permission_tasks_manage">Taakstappen en controlepunten van deze plug-in opslaan, bijwerken en herstellen</system:String>
-    <system:String x:Key="Str_Plugin_Permission_ui_preview">Kaarten, titels, kleuren en dichtheid van het systeemeigen WinUI 3-voorbeeld wijzigen</system:String>
+    <system:String x:Key="Str_Plugin_Permission_ui_preview">Kaarten, titels, kleuren en dichtheid van het systeemeigen WPF-voorbeeld wijzigen</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_read">Instellingen van Java-werelden in de geconfigureerde mappen lezen</system:String>
     <system:String x:Key="Str_Plugin_Permission_worlds_write">Opgeslagen werelden wijzigen nadat de gebruiker elke bewerking heeft goedgekeurd en er automatisch een back-up is gemaakt</system:String>
     <system:String x:Key="Str_Plugin_Permission_accounts_read">Accountnamen en UUID's lezen, zonder aanmeldgegevens</system:String>

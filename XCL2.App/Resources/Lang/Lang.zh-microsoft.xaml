@@ -1114,7 +1114,7 @@
 <system:String x:Key="Str_Plugin_Permission_projects_read">读取用户选择的项目，搜索与分段读取文件</system:String>
 <system:String x:Key="Str_Plugin_Permission_projects_write">仅修改宿主受保护目录中的插件项目草稿；外部项目只读，不能覆盖启动配置或可执行文件</system:String>
 <system:String x:Key="Str_Plugin_Permission_tasks_manage">保存、更新及恢复本插件的任务步骤和断点</system:String>
-<system:String x:Key="Str_Plugin_Permission_ui_preview">修改原生 WinUI 3 预览卡片、标题、颜色和密度</system:String>
+<system:String x:Key="Str_Plugin_Permission_ui_preview">修改新界面预览卡片、标题、颜色和密度</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_read">读取已配置目录中的 Java 存档设置</system:String>
 <system:String x:Key="Str_Plugin_Permission_worlds_write">用户逐次确认并自动备份后修改存档</system:String>
 <system:String x:Key="Str_Plugin_Permission_accounts_read">读取账户名称与 UUID，不含凭据</system:String>

@@ -67,9 +67,9 @@ public static class LaunchSummaryService
         rows.Add(new("版本隔离", layout.IsMixed ? "按目录分别隔离；其他运行文件保存在实例目录" : isolate ? "独立实例目录" : "共享游戏根目录"));
         rows.Add(new("数据目录", string.Join("\n", layout.Scopes.Select(scope => $"{scope.Name}：{(scope.IsShared ? "共享" : "独立")} · {scope.PhysicalPath}"))));
 
-        var requiredMajor = LauncherService.GetRequiredJavaMajorVersion(folder.Path, id, isolate, layout.DirectoryFor("mods"));
         int? preferredMajor = config.VersionJavaOverrides.TryGetValue(id, out var major) && major > 0 ? major
-            : requiredMajor ?? (config.AdvancedMode ? config.PreferredJavaMajorVersion : (int?)null);
+            : LauncherService.GetRequiredJavaMajorVersion(folder.Path, id, isolate, layout.DirectoryFor("mods"), ct)
+              ?? (config.AdvancedMode ? config.PreferredJavaMajorVersion : (int?)null);
         var exactId = config.VersionJavaIdOverrides.TryGetValue(id, out var javaId) ? javaId : config.SelectedJavaId;
         var java = config.InstalledJavas?.FirstOrDefault(j => j.Id == exactId && JavaEnvironmentPaths.ResolveExecutable(j.JavawPath) != null);
         java ??= config.InstalledJavas?.OrderBy(j => j.Priority).FirstOrDefault(j => JavaEnvironmentPaths.ResolveExecutable(j.JavawPath) != null &&

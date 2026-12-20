@@ -78,7 +78,7 @@ public class BedrockModService
 
     private static HttpClient CreateHttp()
     {
-        var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+        var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(2));
         http.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) XCL2-Launcher/1.0");
         return http;
@@ -202,7 +202,7 @@ public class BedrockModService
             {
                 progress?.Report(new ProgressInfo($"正在下载模组 {name}", 0, 1, url));
 
-                using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+                using var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(30));
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) XCL2-Launcher/1.0");
                 using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
                 resp.EnsureSuccessStatusCode();

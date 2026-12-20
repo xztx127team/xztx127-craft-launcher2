@@ -27,13 +27,7 @@ public partial class MainWindow
         }
         finally
         {
-            HideLaunchStatus();
-            _isCancelLaunchState = false;
-            _launchCts = null;
-            SetLaunchButtonContent(cancel: false);
-            _lastLaunchStateSwitchAtUtc = DateTime.UtcNow;
-            LaunchGameBtn.IsEnabled = true;
-            LaunchGameBtnCollapsed.IsEnabled = true;
+            CompleteLaunchUiState(linked);
         }
     }
 

@@ -36,7 +36,7 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
     private bool _completed;
     private PreviewStyleEditor? _previewStyleEditor;
 
-    public FirstRunWizardWindow(MainWindow owner)
+    public FirstRunWizardWindow(MainWindow owner, bool includeNews = false)
     {
         _owner = owner;
 
@@ -74,12 +74,13 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
         // 默认游戏文件夹：沿用已有配置里的默认文件夹（如果用户是"重新打开向导"），
         // 否则给一个新装机场景下最自然的默认位置——启动器所在目录下的 .minecraft。
         var cfg = _owner.ConfigService.Config;
+        if (includeNews) AddWelcomeNews(cfg);
         var existingDefault = cfg.Folders.FirstOrDefault(f => f.IsDefault) ?? cfg.Folders.FirstOrDefault();
         FolderPathBox.Text = existingDefault?.Path
             ?? Path.Combine(AppContext.BaseDirectory, ".minecraft");
 
         SelectComboByTag(LanguageCombo, cfg.GameLanguage);
-        _previewStyleEditor = new PreviewStyleEditor(cfg.PreviewStyle);
+        _previewStyleEditor = new PreviewStyleEditor(cfg.PreviewStyle, cfg.PreviewStyleProfiles);
         PreviewStyleHost.Content = _previewStyleEditor;
 
         // 模式选择：回填现有配置（重新打开向导时应该看到上次选的状态，而不是每次都强制回到
@@ -92,6 +93,40 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
 
         UpdateAccountStatusText();
         _ = DetectJavaAsync();
+    }
+
+    private void AddWelcomeNews(AppConfig config)
+    {
+        var news = AnnouncementService.GetPending(config);
+        if (news.Count == 0) return;
+        NewsHost.Visibility = Visibility.Visible;
+        var list = new StackPanel();
+        foreach (var item in news)
+        {
+            var content = new StackPanel { Margin = new Thickness(16, 5, 8, 10) };
+            content.Children.Add(new TextBlock { Text = item.Content, TextWrapping = TextWrapping.Wrap, LineHeight = 21 });
+            if (item.ActionKey == AnnouncementService.ActionEnableSimplifiedMode)
+            {
+                var action = new Button { Content = item.ActionLabel, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0,8,0,0) };
+                action.Click += (_, _) => {
+                    config.SimplifiedModeEnabled = true;
+                    _owner.ConfigService.Save();
+                    _owner.ApplySimplifiedModeChanged();
+                    action.Content = "已开启简洁模式";
+                    action.IsEnabled = false;
+                };
+                content.Children.Add(action);
+            }
+            list.Children.Add(new Expander { Header = new TextBlock { Text = item.Title, TextWrapping = TextWrapping.Wrap }, Content = content });
+        }
+        var read = new Button { Content = "全部标为已读", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0,6,0,0) };
+        read.Click += (_, _) => {
+            AnnouncementService.MarkSeen(config, news);
+            _owner.ConfigService.Save();
+            NewsHost.Visibility = Visibility.Collapsed;
+        };
+        list.Children.Add(read);
+        NewsHost.Children.Add(new Expander { Header = $"使用提示与公告  ·  {news.Count} 条未读", Content = list, IsExpanded = true });
     }
 
     private void ApplyResponsiveSize(Size available)
@@ -480,8 +515,12 @@ public partial class FirstRunWizardWindow : OverlayDialogControl
 
     private void ApplyFolderAndLanguage()
     {
-        if (_previewStyleEditor != null) _owner.ConfigService.Config.PreviewStyle = _previewStyleEditor.Draft;
         var cfg = _owner.ConfigService.Config;
+        if (_previewStyleEditor != null)
+        {
+            cfg.PreviewStyle = _previewStyleEditor.Draft;
+            cfg.PreviewStyleProfiles = _previewStyleEditor.ExportProfiles(cfg.PreviewStyleProfiles);
+        }
         var path = string.IsNullOrWhiteSpace(FolderPathBox.Text)
             ? Path.Combine(AppContext.BaseDirectory, ".minecraft")
             : FolderPathBox.Text.Trim();

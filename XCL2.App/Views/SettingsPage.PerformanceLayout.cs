@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using XCL2.App.Models;
 using XCL2.App.Services;
 
@@ -11,6 +12,10 @@ public partial class SettingsPage
     private bool _performanceLayoutEventsReady;
     private AppConfig? _performanceLayoutDraft;
     private CheckBox? _performanceClickThroughCheck;
+    private bool _performanceSampleSubscribed;
+    private DispatcherOperation? _performancePreviewOperation;
+    private bool _performancePreviewEditPending;
+    private PerformanceSnapshot? _latestPerformancePreviewSample;
 
     private void InitializePerformanceLayoutControls()
     {
@@ -26,6 +31,7 @@ public partial class SettingsPage
         if (PerformanceOverlayTopmostCheck.Parent is Panel options) options.Children.Insert(0, _performanceClickThroughCheck);
         PerformanceTemplateFieldCombo.ItemsSource = PerformanceOverlayTemplateFormatter.Fields;
         PerformanceTemplateFieldCombo.SelectedIndex = 0;
+        PerformanceTemplatePreviewFrame.IsVisibleChanged += (_, _) => RefreshPerformanceSampleSubscription();
         // Only the performance section previews these edits. Normal page tracking still owns save/auto-save/undo.
         PerformanceOverlaySettingsGroup.AddHandler(ToggleButton.CheckedEvent,
             new RoutedEventHandler((_, _) => PreviewPerformanceLayout()), true);
@@ -68,26 +74,61 @@ public partial class SettingsPage
     private void PreviewPerformanceLayout()
     {
         if (!_performanceControlsReady || _suppressDirtyTracking) return;
+        _performancePreviewEditPending = true;
+        QueuePerformancePreview();
+    }
+
+    private void QueuePerformancePreview()
+    {
+        if (_performancePreviewOperation != null || !IsLoaded || !IsVisible) return;
+        _performancePreviewOperation = Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _performancePreviewOperation = null;
+            if (!IsLoaded || !IsVisible || !_performanceControlsReady || _suppressDirtyTracking) return;
+            var edited = _performancePreviewEditPending;
+            _performancePreviewEditPending = false;
+            if (edited) ApplyPerformanceLayoutPreview();
+            if (PerformanceTemplatePreviewFrame.IsVisible)
+                UpdatePerformanceTemplatePreview(_latestPerformancePreviewSample);
+            _latestPerformancePreviewSample = null;
+        }), DispatcherPriority.Background);
+    }
+
+    private void ApplyPerformanceLayoutPreview()
+    {
         UpdateHardwarePerformanceUi();
         _performanceLayoutDraft = CapturePerformanceLayoutDraft();
         // Editing should never be disabled merely because the standard layout is selected.
         // A genuine user edit or insertion activates the custom layout, while loading config does not.
         PerformanceTemplateEditorPanel.IsEnabled = true;
         PerformanceOverlayAutoWrapCheck.IsEnabled = PerformanceOverlayTemplateFormatter.LineBreakMode(_performanceLayoutDraft) != "SingleLine";
-        UpdatePerformanceTemplatePreview();
         PerformanceOverlayService.PreviewHardwareSettings(_performanceLayoutDraft);
+    }
+
+    private void RefreshPerformanceSampleSubscription()
+    {
+        var visible = IsLoaded && PerformanceTemplatePreviewFrame.IsVisible;
+        if (_performanceSampleSubscribed == visible) return;
+        _performanceSampleSubscribed = visible;
+        if (visible)
+        {
+            PerformanceOverlayService.SnapshotUpdated += PerformanceLayoutSampleUpdated;
+            QueuePerformancePreview();
+        }
+        else PerformanceOverlayService.SnapshotUpdated -= PerformanceLayoutSampleUpdated;
     }
 
     private void PerformanceLayoutSampleUpdated(PerformanceSnapshot sample)
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(() => PerformanceLayoutSampleUpdated(sample))); return; }
-        if (!IsLoaded || !_performanceControlsReady || _suppressDirtyTracking) return;
-        UpdatePerformanceTemplatePreview(sample);
+        if (!IsLoaded || !PerformanceTemplatePreviewFrame.IsVisible || !_performanceControlsReady || _suppressDirtyTracking) return;
+        _latestPerformancePreviewSample = sample;
+        QueuePerformancePreview();
     }
 
     private void UpdatePerformanceTemplatePreview(PerformanceSnapshot? sample = null)
     {
-        var draft = _performanceLayoutDraft ?? CapturePerformanceLayoutDraft();
+        var draft = _performanceLayoutDraft ??= CapturePerformanceLayoutDraft();
         sample ??= PerformanceOverlayService.LatestSnapshot;
         var maxAge = TimeSpan.FromMilliseconds(PerformanceOverlaySettings.RefreshMilliseconds(draft) * 2 + 1000);
         if (!PerformanceOverlayService.IsPolling || sample == null || DateTimeOffset.UtcNow - sample.SampledAt > maxAge) sample = null;
@@ -180,6 +221,21 @@ public partial class SettingsPage
             if (!help.Text.StartsWith("字段自带名称", StringComparison.Ordinal)) continue;
             help.Text = XCL2.App.Services.Loc.T("Str_Legacy_2cc68ff602861309", "可以直接输入自己的文字；输入或插入字段会启用自定义模板。普通字段带名称与单位，带 _value 的字段只显示数值和单位，可自行写名称。未勾选的项目留空；未知字段按原文保留并提示。用 {{ 和 }} 显示花括号，不执行表达式。");
         }
+        var section = new Expander
+        {
+            Header = XCL2.App.Services.Loc.T("Str_Legacy_dc705db603617888", "字段帮助 · 搜索并点击插入"),
+            Margin = new Thickness(0, 0, 0, 12)
+        };
+        PerformanceTemplateEditorPanel.Children.Add(section);
+        section.Expanded += (_, e) =>
+        {
+            if (!ReferenceEquals(e.OriginalSource, section) || section.Content != null) return;
+            BuildPerformanceTemplateHelp(section);
+        };
+    }
+
+    private void BuildPerformanceTemplateHelp(Expander section)
+    {
         var content = new StackPanel();
         var example = new TextBlock
         {
@@ -215,9 +271,6 @@ public partial class SettingsPage
         }
         search.TextChanged += (_, e) => { RefreshHelp(); e.Handled = true; };
         RefreshHelp();
-        PerformanceTemplateEditorPanel.Children.Add(new Expander
-        {
-            Header = XCL2.App.Services.Loc.T("Str_Legacy_dc705db603617888", "字段帮助 · 搜索并点击插入"), Content = content, Margin = new Thickness(0, 0, 0, 12)
-        });
+        section.Content = content;
     }
 }

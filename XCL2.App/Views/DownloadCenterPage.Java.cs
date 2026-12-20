@@ -8,6 +8,7 @@ public partial class DownloadCenterPage
 {
     private CancellationTokenSource? _javaCatalogCancellation;
     private bool _updatingJavaFilters;
+    private bool _usingKnownJavaMajors;
     private int _javaCatalogGeneration;
 
     private void InitializeJavaDownloads()
@@ -54,6 +55,7 @@ public partial class DownloadCenterPage
                 _updatingJavaFilters = true;
                 try
                 {
+                    _usingKnownJavaMajors = catalog.UsingKnownMajors;
                     JavaMajorCombo.ItemsSource = releases;
                     JavaMajorCombo.SelectedItem = releases.FirstOrDefault(r => r.Major == selected)
                         ?? releases.FirstOrDefault(r => r.Major == 21) ?? releases.FirstOrDefault();
@@ -71,6 +73,7 @@ public partial class DownloadCenterPage
             JavaCatalogStatus.Text = assets.Count == 0
                 ? XCL2.App.Services.Loc.T("Str_Legacy_b963b95a052715f6", "该版本、架构和类型没有可用的 Windows 安装包，请更换筛选条件。")
                 : XCL2.App.Services.Loc.F("Str_Legacy_d7fc5a13549b2063", "已读取 Java {0} 最新构建 · 安装前验证 SHA-256 完整性。", (release.Major));
+            if (_usingKnownJavaMajors) JavaCatalogStatus.Text += "（版本列表暂不可用，仅列出常用主版本。）";
         }
         catch (OperationCanceledException)
         {

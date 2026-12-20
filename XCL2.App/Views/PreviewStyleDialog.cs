@@ -19,7 +19,7 @@ internal sealed class PreviewStyleDialog : OverlayDialogControl
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var title = new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_728b8d7e449b7552", "新界面预览 · 风格与混搭"), FontSize = 21, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 14) };
         layout.Children.Add(title);
-        var editor = new PreviewStyleEditor(owner.ConfigService.Config.PreviewStyle);
+        var editor = new PreviewStyleEditor(owner.ConfigService.Config.PreviewStyle, owner.ConfigService.Config.PreviewStyleProfiles);
         var scroll = new ScrollViewer { Content = editor, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 8, 0), PanningMode = PanningMode.VerticalOnly };
         Grid.SetRow(scroll, 1); layout.Children.Add(scroll);
         var footer = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 12, 0, 0), Margin = new Thickness(0, 12, 0, 0) };
@@ -61,23 +61,30 @@ internal sealed class PreviewStyleDialog : OverlayDialogControl
 
     internal static bool Show(MainWindow owner, bool enteringPreview = false) => new PreviewStyleDialog(owner, enteringPreview).ShowDialog() == true;
 
-    internal static Expander CreateSettingsExpander(MainWindow owner)
+    internal static Expander CreateSettingsExpander(MainWindow owner, Action<PreviewStyleEditor>? attachEditor = null)
     {
         var section = new Expander { Header = new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_728b8d7e449b7552", "新界面预览 · 风格与混搭"), TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 8, 0, 16) };
         var body = new StackPanel { Margin = new Thickness(12, 12, 12, 4) };
         PreviewStyleEditor? editor = null;
-        var state = new TextBlock { Text = XCL2.App.Services.Loc.T("Str_Legacy_13ca5ab05a391736", "风格单独保存。"), TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) };
+        var state = new TextBlock { Text = Loc.T("Str_Preview_SettingsSaveHint", "风格调整会随“保存设置”或自动保存一起保存；也可只点“保存风格”。"), TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) };
         var apply = new Button { Content = XCL2.App.Services.Loc.T("Str_Legacy_d3850a1b3b48e123", "保存风格"), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(13, 8, 13, 8), MinHeight = 36, Margin = new Thickness(0, 12, 0, 4), IsEnabled = false };
         section.Expanded += (_, args) =>
         {
             if (!ReferenceEquals(args.OriginalSource, section)) return;
             if (editor == null)
             {
-                editor = new PreviewStyleEditor(owner.ConfigService.Config.PreviewStyle);
-                editor.DraftChanged += () => { apply.IsEnabled = editor.HasChanges; state.Text = editor.HasChanges ? XCL2.App.Services.Loc.T("Str_Legacy_3beb28969c5545cb", "有未保存的风格调整。") : XCL2.App.Services.Loc.T("Str_Legacy_336a9794e90b9d1e", "风格已保存。"); };
+                editor = new PreviewStyleEditor(owner.ConfigService.Config.PreviewStyle, owner.ConfigService.Config.PreviewStyleProfiles);
+                editor.DraftChanged += () =>
+                {
+                    var changed = editor.HasChanges;
+                    apply.IsEnabled = changed;
+                    state.Text = changed ? Loc.T("Str_Legacy_3beb28969c5545cb", "有未保存的风格调整。")
+                        : Loc.T("Str_Legacy_336a9794e90b9d1e", "风格已保存。");
+                };
+                attachEditor?.Invoke(editor);
                 body.Children.Insert(0, editor);
             }
-            else if (!editor.HasChanges) editor.Reload(owner.ConfigService.Config.PreviewStyle);
+            else if (!editor.HasChanges) editor.Reload(owner.ConfigService.Config.PreviewStyle, owner.ConfigService.Config.PreviewStyleProfiles);
         };
         apply.Click += (_, _) =>
         {
@@ -94,6 +101,9 @@ internal sealed class PreviewStyleDialog : OverlayDialogControl
         };
         workspace.Click += (_, _) =>
         {
+            // SettingsPage owns the ordinary save/discard/cancel navigation path,
+            // including other pending controls and automatic-save preferences.
+            if (attachEditor != null) { owner.OpenPreviewWorkspace(); return; }
             if (editor is { HasChanges: true })
             {
                 var choice = MessageBoxDialog.ShowThreeChoice(
@@ -114,15 +124,30 @@ internal sealed class PreviewStyleDialog : OverlayDialogControl
     private static bool Save(MainWindow owner, PreviewStyleEditor editor)
     {
         var previous = owner.ConfigService.Config.PreviewStyle;
+        var previousProfiles = owner.ConfigService.Config.PreviewStyleProfiles;
         try
         {
             owner.ConfigService.Config.PreviewStyle = editor.Draft;
-            owner.ConfigService.Save(); editor.AcceptSaved(); return true;
+            owner.ConfigService.Config.PreviewStyleProfiles = editor.ExportProfiles(previousProfiles);
+            owner.ConfigService.Save();
         }
         catch (Exception ex)
         {
             owner.ConfigService.Config.PreviewStyle = previous;
+            owner.ConfigService.Config.PreviewStyleProfiles = previousProfiles;
             MessageBoxDialog.ShowError(XCL2.App.Services.Loc.F("Str_Legacy_f8bef6839296adf1", "保存预览风格失败：{0}", (ex.Message))); return false;
         }
+        try
+        {
+            editor.AcceptSaved();
+            editor.Reload(owner.ConfigService.Config.PreviewStyle, owner.ConfigService.Config.PreviewStyleProfiles);
+        }
+        catch (Exception ex)
+        {
+            ErrorPresenter.ShowFriendlyError(
+                Loc.T("Str_Legacy_b2c836b01207b301", "设置已保存，但应用部分效果时失败。请查看错误报告，必要时重启启动器。"),
+                ex.ToString(), Loc.T("Str_Legacy_1377c65ee464a002", "设置保存"));
+        }
+        return true;
     }
 }
