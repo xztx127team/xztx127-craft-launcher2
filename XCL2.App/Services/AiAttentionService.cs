@@ -44,7 +44,7 @@ internal static class AiAttentionService
             if (_disposed) return;
             var owner = _owner();
             var foreground = owner != null && owner.IsVisible && owner.WindowState != WindowState.Minimized && owner.IsActive && _isPresented();
-            if (foreground)
+            if (foreground || owner?.Topmost == true)
             {
                 CloseNotice(); _dismissed = false;
                 return;

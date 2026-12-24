@@ -53,8 +53,8 @@ public static class ThemeReadabilityPolicy
         var panel=Read("PanelBrush");var side=Read("SideBrush");var surfaces=new[]{panel,side};
         // Theme text has a stable neutral color; brand colors belong to surfaces and status indicators.
         var dark = darkMode ?? (Contrast(0xFFFFFF, panel) > Contrast(0, panel));
-        var primary = dark ? 0xFFFFFFu : 0u;
-        var secondary = primary;
+        var primary = Ensure(dark ? 0xFFFFFFu : 0u, surfaces, 7);
+        var secondary = Ensure(Read("TextSecondaryBrush"), surfaces, 5.5);
         var accent=Ensure(Read("AccentBrush"),surfaces,5.5);
         var accentText=Ensure(primary,new[]{accent},5.5);
         var accentHover=Ensure(Read("AccentHoverBrush"),new[]{panel,side,accentText},5.5);
@@ -64,13 +64,13 @@ public static class ThemeReadabilityPolicy
         hover=Ensure(hover,new[]{inputText},7);selection=Ensure(selection,new[]{inputText},7);
         primary=inputText;
         var button=Read("ButtonBackgroundBrush");var buttonHover=Read("ButtonHoverBackgroundBrush");
-        var buttonText=primary;
+        var buttonText=Ensure(Read("ButtonForegroundBrush"),new[]{button,buttonHover},5.5);
         button=Ensure(button,new[]{buttonText},5.5);buttonHover=Ensure(buttonHover,new[]{buttonText},5.5);
         var warningBanner=Read("WarningBannerBrush");
         var warning=Ensure(Read("WarningTextBrush"),new[]{panel,side,warningBanner},5.5);
         var danger=Ensure(Read("DangerBrush"),surfaces,5.5);
         var dangerText=Ensure(primary,new[]{danger},5.5);var dangerHover=Ensure(Mix(danger,dangerText,.12),new[]{dangerText},5.5);
-        var disabled=Mix(side,panel,.5);var disabledText=primary;
+        var disabled=Mix(side,panel,.5);var disabledText=Ensure(Mix(primary,disabled,.38),new[]{disabled},4.5);
         return new Dictionary<string,uint>(StringComparer.Ordinal)
         {
             ["TextPrimaryBrush"]=primary,["TextSecondaryBrush"]=secondary,["AccentBrush"]=accent,["AccentHoverBrush"]=accentHover,

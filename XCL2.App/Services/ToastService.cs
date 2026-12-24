@@ -359,7 +359,7 @@ public static class ToastService
                 return;
             }
 
-            if (NativeApprovalService.IsLauncherForeground)
+            if (NativeApprovalService.PreferInAppDelivery)
             {
                 ReminderCenterService.Publish("foreground-notification-" + Guid.NewGuid().ToString("N"),
                     title, message, showToast: true);

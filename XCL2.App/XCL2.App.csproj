@@ -17,9 +17,9 @@
     <RuntimeIdentifier Condition="'$(_IsPublishing)' == 'true' and '$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' == '' and ('$(Platform)' == '' or '$(Platform)' == 'AnyCPU' or '$(Platform)' == 'x64') and '$(SelfContained)' != 'true'">win-x64</RuntimeIdentifier>
     <XclCompactPublish Condition="'$(XclCompactPublish)' == '' and ('$(PublishProfile)' == 'Compact-x64' or '$(PublishProfile)' == 'Compact-x86' or ('$(_IsPublishing)' == 'true' and '$(Configuration)' == 'Release' and ('$(RuntimeIdentifier)' == 'win-x64' or '$(RuntimeIdentifier)' == 'win-x86') and '$(SelfContained)' != 'true' and '$(PublishSingleFile)' != 'false'))">true</XclCompactPublish>
     <RootNamespace>XCL2.App</RootNamespace>
-    <Version>2.3.1</Version>
-    <AssemblyVersion>2.3.1.0</AssemblyVersion>
-    <FileVersion>2.3.1.0</FileVersion>
+    <Version>2.3.2</Version>
+    <AssemblyVersion>2.3.2.0</AssemblyVersion>
+    <FileVersion>2.3.2.0</FileVersion>
     <Platforms>AnyCPU;x86;x64;ARM64</Platforms>
     <PlatformTarget Condition="'$(RuntimeIdentifier)' == 'win-x86' or '$(Platform)' == 'x86'">x86</PlatformTarget>
     <PlatformTarget Condition="('$(PlatformTarget)' == '' or '$(PlatformTarget)' == 'AnyCPU') and ('$(Platform)' == '' or '$(Platform)' == 'AnyCPU') and '$(RuntimeIdentifier)' == ''">x64</PlatformTarget>
@@ -80,6 +80,7 @@
   <ItemGroup>
     <Resource Include="Resources\app.ico" />
     <Resource Include="Resources\Loading\orbit-loading.gif" />
+    <Resource Include="Resources\Holidays\*.png" />
     <Resource Include="Resources\app-dark.ico" Condition="Exists('Resources\app-dark.ico')" />
   </ItemGroup>
 

@@ -36,10 +36,11 @@ internal sealed class OfflineLanguagePacksDialog : OverlayDialogControl
             {
                 Width = Math.Min(450, size.Width);
                 MaxHeight = size.Height;
-                var compact = size.Height < 340 || size.Width < 350;
+                var compact = size.Height < 520 || size.Width < 390;
                 shell.VerticalScrollBarVisibility = compact ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
                 choices.MaxHeight = compact ? Math.Clamp(size.Height * .4, 64, 180) : 320;
             });
+        _status.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
         var content = new DockPanel { Margin = new Thickness(18) };
         var header = new StackPanel();
         header.Children.Add(new TextBlock { Text = Text("OfflinePacks"), FontSize = 20, FontWeight = FontWeights.SemiBold,

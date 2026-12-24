@@ -28,7 +28,7 @@ public partial class AiAssistantPanel
 
     private bool ConfirmAiAccessRequest(string title, string message)
     {
-        if (NativeApprovalService.ShouldUseNative)
+        if (AiInteractionWindow?.Topmost != true && NativeApprovalService.ShouldUseNative)
             return NativeApprovalService.Confirm(message, title, AiInteractionWindow);
         if (AiInteractionWindow is { IsVisible: true } foregroundOwner && foregroundOwner is not MainWindow)
             return OwnedMessageDialog.ConfirmCustom(foregroundOwner, message, title,

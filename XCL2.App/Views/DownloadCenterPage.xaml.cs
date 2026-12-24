@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
-using System.Net.Http;
+using System.IO.Compression;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -55,7 +55,6 @@ public partial class DownloadCenterPage : UserControl
 
     private readonly ModrinthService _modrinth = new();
     private readonly FolderService _folderService = new();
-    private readonly ModpackService _modpackService = new();
     /// <summary>材质包/数据包/光影包结果列表：原来只装 Modrinth 的 ModrinthSearchHit，
     /// 现在改成统一的 UnifiedResourceItem，才能同时展示 Modrinth + CurseForge 两个来源的结果
     /// （对应 CurseForgeService.SearchResourcesAsync 补上的搜索能力）。</summary>
@@ -1238,6 +1237,7 @@ public partial class DownloadCenterPage : UserControl
         ModrinthResourceType.ResourcePack => "resourcepack",
         ModrinthResourceType.Shader => "shader",
         ModrinthResourceType.DataPack => "mod",
+        ModrinthResourceType.Modpack => "modpack",
         _ => "mod"
     };
 
@@ -1439,13 +1439,6 @@ public partial class DownloadCenterPage : UserControl
 
     private async Task DownloadModpackInlineAsync(UnifiedResourceItem item, InlineVersionEntry entry)
     {
-        if (entry.Source != ModSource.Modrinth)
-        {
-
-            MessageBoxDialog.ShowInfo(XCL2.App.Services.Loc.T("Str_Legacy_5717472c5b5e389c", "整合包目前只支持 Modrinth 来源，该结果暂时无法安装。"));
-            return;
-        }
-
         var folder = _owner.ConfigService.Config.Folders
             .FirstOrDefault(f => f.Path == _owner.ConfigService.Config.SelectedFolderPath)
             ?? _owner.ConfigService.Config.Folders.FirstOrDefault();
@@ -1455,7 +1448,7 @@ public partial class DownloadCenterPage : UserControl
         var existingVersions = await Task.Run(() => _folderService.ScanVersions(folderPath));
         if (!IsLoaded) return;
 
-        var targetDialog = new ModpackTargetVersionDialog(item.Title, existingVersions);
+        var targetDialog = new ModpackTargetVersionDialog(ModpackInstallService.MakeUniqueInstanceName(folderPath, item.Title), existingVersions);
         if (OverlayDialogService.ShowModal(targetDialog) != true) return; // 用户取消
 
         // 装进已有版本目录时，跟 ModManagerPage.ImportModpack_Click 一致，二次确认一下——
@@ -1467,57 +1460,93 @@ public partial class DownloadCenterPage : UserControl
             if (!confirm) return;
         }
 
-        var targetVersionDir = Path.Combine(folder.Path, "versions", targetDialog.TargetVersionId);
-
-        // 同 DownloadResourceInlineAsync：接入全局下载队列。名字用"整合包 "前缀，
-        // 跟 DownloadQueueService.ShowCompletionNotification 里已经在识别的
-        // `item.Name.StartsWith("整合包 ")` 分支对上，"下载完成不弹窗"该设置项才会对
-        // 整合包这类任务真正生效（之前整合包走独立 ProgressDialog，完全没进过该判断，
-        // 那个开关形同虚设——即使用户在设置里关掉了整合包完成提示，装完整合包也照样弹）。
-        DownloadQueueService.Instance.StartNew(XCL2.App.Services.Loc.F("Str_Legacy_c12ddf9ceed3c889", "整合包 {0}", (item.Title)), async (queueItem, ct) =>
+        var targetId = targetDialog.TargetVersionId;
+        var existing = targetDialog.IsNewVersion ? null : existingVersions.Single(v => v.Id == targetId);
+        var selectedMc = ResourceGameVersionBox.Text.Trim();
+        var installer = new ModpackInstallService(_owner.ConfigService.Config);
+        var curse = GetCurseForge();
+        DownloadQueueService.Instance.StartNew(Loc.F("Str_Legacy_c12ddf9ceed3c889", "整合包 {0}", item.Title), async (queueItem, ct) =>
         {
-            var tempMrpackPath = Path.Combine(Path.GetTempPath(), $"xcl2_dl_{Guid.NewGuid():N}.mrpack");
+            var path = Path.Combine(Path.GetTempPath(), $"xcl2-pack-{Guid.NewGuid():N}.zip");
             try
             {
-                var version = (ModrinthVersion)entry.RawVersion;
-                var file = version.Files.FirstOrDefault(f => f.Primary) ?? version.Files.FirstOrDefault();
-                if (file == null) throw new InvalidOperationException(XCL2.App.Services.Loc.T("Str_Legacy_7b553201f01dcc92", "该整合包版本没有可下载的文件。"));
-
-                queueItem.StatusText = XCL2.App.Services.Loc.F("Str_Legacy_75453416a296375d", "下载整合包清单 {0}", (file.Filename));
-                using (var http = new HttpClient())
-                using (var resp = await http.GetAsync(file.Url, ct))
+                var progress = queueItem.CreateProgress();
+                var req = await FetchPackAsync(entry, installer, curse, path, selectedMc, existing, progress, ct);
+                var id = targetId;
+                if (existing == null)
                 {
-                    resp.EnsureSuccessStatusCode();
-                    await using var fs = File.Create(tempMrpackPath);
-                    await resp.Content.CopyToAsync(fs, ct);
+                    var installed = await installer.InstallNewAsync(req, folderPath, targetId, null, progress, ct,
+                        dir => installer.ImportContentsAsync(path, dir, progress, ct), path);
+                    id = installed.InstanceId;
                 }
-
-                var progress = new Progress<string>(msg => queueItem.StatusText = msg);
-                var result = await _modpackService.ImportMrpackAsync(tempMrpackPath, targetVersionDir, progress, ct);
-
-                await _owner.Dispatcher.InvokeAsync(() =>
+                else
                 {
-                    _owner.NotifyInstanceImported(folder.Path, targetDialog.TargetVersionId);
-                    _owner.EnsureVisibleForDialog();
-                    if (result.FailedFiles.Count > 0)
-                    {
-                        MessageBoxDialog.ShowWarning(
-                            XCL2.App.Services.Loc.F("Str_Legacy_20be78d36238befa", "整合包「{0}」已安装到版本目录「{1}」，\n但有 {2} 个文件下载失败（可能是对应的 Mod 已在源站下架），\n可以之后在「Mod 管理」页手动补装：\n{3}{4}", (result.Name), (targetDialog.TargetVersionId), (result.FailedFiles.Count), (string.Join("\n", result.FailedFiles.Take(10))), ((result.FailedFiles.Count > 10 ? $"\n... 等共 {result.FailedFiles.Count} 个" : ""))), XCL2.App.Services.Loc.T("Str_Legacy_32de24c9e473c34a", "部分安装失败"));
-                    }
-                    else
-                    {
-                        MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_d08851c6be24295e", "整合包「{0}」已安装到版本目录：\n{1}", (result.Name), (targetVersionDir)));
-                    }
-                });
+                    var layout = await _owner.PreparePackTargetAsync(folder, existing, req, progress, ct);
+                    await installer.ImportContentsAsync(path, layout.GameDirectory, progress, ct);
+                }
+                await _owner.Dispatcher.InvokeAsync(() => _owner.NotifyInstanceImported(folderPath, id));
             }
-            finally
-            {
-                try { if (File.Exists(tempMrpackPath)) File.Delete(tempMrpackPath); } catch { /* 临时文件清理失败无需打扰用户 */ }
-            }
-        },
-        
+            finally { File.Delete(path); }
+        }, targetVersionId: targetId, targetFolderPath: folderPath);
+    }
 
-        targetVersionId: targetDialog.TargetVersionId, targetFolderPath: folder.Path);
+    private static async Task<ModpackInstallService.ModpackRequirements> FetchPackAsync(InlineVersionEntry entry,
+        ModpackInstallService installer, CurseForgeService curse, string path, string preferredMc, GameVersion? existing,
+        IProgress<ProgressInfo> progress, CancellationToken ct)
+    {
+        if (entry.RawVersion is CurseForgeFile cf)
+        {
+            progress.Report(new ProgressInfo("下载作者整合包", 0, 1, cf.FileName));
+            await curse.DownloadFileAsync(cf, path, ct);
+            return installer.ReadRequirements(path);
+        }
+        var version = (ModrinthVersion)entry.RawVersion;
+        bool Full(ModrinthFile file) => new[] { "full", "complete", "offline", "standalone", "完整", "离线", "自包含" }
+            .Any(label => file.Filename.Contains(label, StringComparison.OrdinalIgnoreCase));
+        var candidates = version.Files.Where(f => new[] { ".zip", ".mrpack", ".xclpack" }.Contains(
+                Path.GetExtension(f.Filename), StringComparer.OrdinalIgnoreCase)
+                && !new[] { "server", "服务端", "patch", "incremental", "补丁", "增量" }
+                    .Any(label => f.Filename.Contains(label, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(Full).ThenByDescending(f => f.Primary).ThenByDescending(f => f.Filename.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase)).ToArray();
+        using var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(15));
+        for (var i = 0; i < candidates.Length; i++)
+        {
+            var file = candidates[i];
+            try
+            {
+                progress.Report(new ProgressInfo("下载作者整合包", 0, 1, file.Filename));
+                await DownloadEndpoints.DownloadFileWithFallbackAsync(http, file.Url, DownloadEndpoints.PreferMirror,
+                    path, "整合包下载失败", progress, ct, expectedSha1: file.Hashes?.Sha1,
+                    expectedSha512: file.Hashes?.Sha512, expectedSize: file.Size > 0 ? file.Size : null);
+                var req = installer.ReadRequirements(path);
+                if (!string.IsNullOrWhiteSpace(req.McVersion))
+                {
+                    if (!ModpackService.IsMrpack(path) && !ModpackService.IsCurseForgePack(path))
+                    {
+                        using var full = ZipFile.OpenRead(path);
+                        _ = ModpackService.FullPackFiles(full);
+                    }
+                    return req;
+                }
+                // A full ZIP can omit its own index. Only infer unambiguous release metadata.
+                using var zip = ZipFile.OpenRead(path);
+                var mc = version.GameVersions.Contains(preferredMc) ? preferredMc :
+                    existing != null && version.GameVersions.Contains(existing.McVersion) ? existing.McVersion :
+                    version.GameVersions.Count == 1 ? version.GameVersions[0] : null;
+                var loaders = new[] { "Fabric", "Quilt", "Forge", "NeoForge" }.Where(loader =>
+                    version.Loaders.Contains(loader, StringComparer.OrdinalIgnoreCase)).ToArray();
+                if (mc != null && loaders.Length == 1 && ModpackService.FullPackFiles(zip).Any(item =>
+                    item.Relative.StartsWith("mods/", StringComparison.OrdinalIgnoreCase)))
+                    return new(version.Name, mc, loaders[0], null);
+                throw new InvalidDataException("无法确定整合包的 Minecraft 或加载器版本。");
+            }
+            catch (Exception ex) when (i + 1 < candidates.Length && !ct.IsCancellationRequested &&
+                ex is IOException or InvalidDataException or System.Net.Http.HttpRequestException)
+            {
+                File.Delete(path);
+            }
+        }
+        throw new InvalidDataException("该版本没有可用的客户端整合包。");
     }
 
     private void UpdatePageSummary(TextBlock text, int pageIndex, int modrinthTotal, int curseForgeTotal, int loaded)
@@ -2154,31 +2183,53 @@ public partial class DownloadCenterPage : UserControl
         }
     }
 
-    /// <summary>地图详情页里点"下载"：直接下载并解压到当前 .minecraft 文件夹的 saves 目录下，
-    /// 复用 CurseForgeService.DownloadMapAsync——跟原来 CurseForgeMapPickerDialog.Download_Click
-    /// 调用的是同一个方法，只是调用点从弹窗换成了详情页回调。</summary>
-    private Task DownloadMapInlineAsync(string folderPath, CurseForgeMod mod, InlineVersionEntry entry)
+    private async Task DownloadMapInlineAsync(string folderPath, CurseForgeMod mod, InlineVersionEntry entry)
     {
-
-        var chosenDir = PromptSaveDirectory(folderPath, entry.Name);
-        if (chosenDir == null) return Task.CompletedTask; // 用户取消
-        folderPath = chosenDir;
-
-        DownloadQueueService.Instance.StartNew(XCL2.App.Services.Loc.F("Str_Plugin_ModDownloadName", "下载 {0}", (entry.Name)), async (queueItem, ct) =>
+        var file = (CurseForgeFile)entry.RawVersion;
+        var versions = file.GameVersions.Where(VersionInfoResolver.LooksLikeMcVersion).Distinct().ToArray();
+        var preferred = MapGameVersionBox.Text.Trim();
+        var mc = versions.Contains(preferred) ? preferred : versions.OrderByDescending(v =>
+            Version.TryParse(v, out var parsed) ? parsed : null).FirstOrDefault();
+        var loaders = CurseForgeMapInstall.SupportedLoaders(file);
+        var targets = await Task.Run(() => _folderService.ScanVersions(folderPath).Where(v =>
+            (versions.Length == 0 || versions.Contains(v.McVersion)) &&
+            (loaders.Length == 0 || loaders.Contains(v.ModLoader, StringComparer.OrdinalIgnoreCase))).ToList());
+        if (!IsLoaded) return;
+        var dialog = new ModpackTargetVersionDialog(ModpackInstallService.MakeUniqueInstanceName(folderPath, mod.Name),
+            targets, mapVersion: mc ?? "");
+        if (OverlayDialogService.ShowModal(dialog) != true) return;
+        var target = dialog.TargetVersionId;
+        var existing = dialog.IsNewVersion ? null : targets.Single(v => v.Id == target);
+        var game = existing?.McVersion ?? mc;
+        if (string.IsNullOrWhiteSpace(game))
         {
-            var progress = new Progress<string>(msg => queueItem.StatusText = msg);
-            // 用户选定的目录就是最终落点：地图压缩包直接解压进该目录（zip 内世界文件夹就地展开），
-            // 不再在所选目录下套一层 saves/（见 CurseForgeService.DownloadMapAsync 的 appendCategorySubdir 参数）。
-            var path = await GetCurseForge().DownloadMapAsync(folderPath, (CurseForgeFile)entry.RawVersion, progress,
-                appendCategorySubdir: false, ct: ct);
-
-            await _owner.Dispatcher.InvokeAsync(() =>
+            MessageBoxDialog.ShowInfo("地图没有声明游戏版本，请选择已有实例。");
+            return;
+        }
+        var service = GetCurseForge();
+        var config = _owner.ConfigService.Config;
+        var folder = config.Folders.First(f => f.Path == folderPath);
+        DownloadQueueService.Instance.StartNew("地图 " + mod.Name, async (item, ct) =>
+        {
+            var progress = item.CreateProgress();
+            var text = item.CreateTextProgress();
+            text.Report("解析地图依赖");
+            var plan = await CurseForgeMapInstall.ResolveAsync(service, file, game, existing, ct);
+            var id = target;
+            if (existing == null)
             {
-                _owner.EnsureVisibleForDialog();
-                MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_881b9b8133a231f7", "地图已下载到：\n{0}", (path)));
-            });
-        });
-        return Task.CompletedTask;
+                var installer = new ModpackInstallService(config);
+                var installed = await installer.InstallNewAsync(plan.Requirements, folderPath, target, null, progress, ct,
+                    dir => plan.InstallAsync(service, Path.Combine(dir, "mods"), Path.Combine(dir, "saves"), text, ct));
+                id = installed.InstanceId;
+            }
+            else
+            {
+                var layout = await _owner.PreparePackTargetAsync(folder, existing, plan.Requirements, progress, ct, map: true);
+                await plan.InstallAsync(service, layout.DirectoryFor("mods"), layout.DirectoryFor("saves"), text, ct);
+            }
+            await _owner.Dispatcher.InvokeAsync(() => _owner.NotifyInstanceImported(folderPath, id));
+        }, targetVersionId: target, targetFolderPath: folderPath);
     }
 
     /// <summary>ModDetailPage 收藏按钮回调专用（地图），逻辑跟 FavoriteMod_Toggle 对称。</summary>

@@ -103,6 +103,11 @@ public static class ImportPreviewService
                 }
         }
         var cfPrefix = mrpack == null && kind == ImportPreviewKind.ModpackArchive ? CurseForgeOverridePrefix(zip) : null;
+        if (kind == ImportPreviewKind.ModpackArchive && mrpack == null && cfPrefix == null)
+        {
+            foreach (var item in ModpackService.FullPackFiles(zip)) yield return item.Relative;
+            yield break;
+        }
         foreach (var entry in zip.Entries)
         {
             ct.ThrowIfCancellationRequested(); if (string.IsNullOrEmpty(entry.Name)) continue;
@@ -113,7 +118,6 @@ public static class ImportPreviewService
             { if (path.StartsWith("overrides/", StringComparison.Ordinal)) yield return path[10..]; else if (path.StartsWith("client-overrides/", StringComparison.Ordinal)) yield return path[17..]; }
             else if (cfPrefix != null)
             { if (path.StartsWith(cfPrefix, StringComparison.Ordinal)) yield return path[cfPrefix.Length..]; }
-            else if (new[] { "mods", "config", "resourcepacks", "shaderpacks" }.Contains(path.Split('/')[0])) yield return path;
         }
     }
 

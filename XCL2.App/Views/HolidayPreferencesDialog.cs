@@ -58,7 +58,7 @@ internal sealed class HolidayPreferencesDialog : OverlayDialogControl
             var box = new CheckBox { Content = entry.Name, IsChecked = config.HiddenHolidayIds?.Contains(entry.Id) != true, Margin = new Thickness(0,2,0,2) };
             var row = new DockPanel { Margin = new Thickness(0,2,0,2) };
             var icon = new HolidayIllustration { Width = 67, Height = 31 };
-            icon.Show(entry.Id, 3, false);
+            icon.Show(entry.Id);
             var preview = new Button { Content = icon, Padding = new Thickness(0), Margin = new Thickness(0,0,10,0), ToolTip = "试玩 · " + entry.Name };
             preview.Click += (_,_) => { Trial = entry; Close(); };
             DockPanel.SetDock(preview, Dock.Left); row.Children.Add(preview);

@@ -1140,7 +1140,7 @@
  "Str_Legacy_d358be2743e8fae0": "不透明度始终使用设置值，鼠标悬停或展开搜索不会将其改为 100%。窗口缩放后自动限制在可见区域内。位置和尺寸使用 WPF 像素。",
  "Str_Legacy_af2e7d9a619e538a": "重置搜索框布局",
  "Str_Legacy_ffef5694b3ae8a17": "后台审批使用 Windows 原生消息框",
- "Str_Legacy_b21418f848ce740a": "启动器在后台或最小化时，安装和权限确认可直接在 Windows 消息框中选择，无需恢复主界面。",
+ "Str_Legacy_b21418f848ce740a": "启动器在后台或最小化时，安装和权限确认可直接在 Windows 消息框中选择，无需恢复主界面。启动器置顶时，确认框始终内嵌在窗口中。",
  "Str_Legacy_a20c682cc39859c6": "启用 Windows 11 新光效设计（云母材质背景 / 沉浸光感过渡，仅 Windows 11 生效）",
  "Str_Legacy_7f10ce554e36385c": "依赖 Windows 11 才有的 DWM 特性；在 Windows 10 或更早系统上会被自动忽略，不影响正常使用。",
  "Str_Legacy_9a5e73ff33e78eb7": "背景材质",

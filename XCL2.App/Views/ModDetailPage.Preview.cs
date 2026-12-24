@@ -62,7 +62,7 @@ public partial class ModDetailPage
             _detailViewportValues.TrySet(DescriptionText, TextBlock.LineHeightProperty, 21d);
         }
         else _detailViewportValues.Restore();
-        bool compact = preview && ActualWidth > 0 && ActualWidth < 580;
+        bool compact = ActualWidth > 0 && ActualWidth < 580;
         SetCurrentValue(IsCompactPreviewProperty, compact);
         if (_compactPreviewDetail == compact) return;
         _compactPreviewDetail = compact;

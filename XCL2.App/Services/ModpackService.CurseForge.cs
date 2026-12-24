@@ -1,3 +1,4 @@
+using XCL2.App.Models;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
@@ -7,7 +8,7 @@ namespace XCL2.App.Services;
 
 public partial class ModpackService
 {
-    internal sealed record CurseForgePackFile(string Name, string Url, long Size, string? Sha1, string? Md5);
+    internal sealed record CurseForgePackFile(string Name, string Url, long Size, string? Sha1, string? Md5, int ClassId = CurseForgeConstants.ModsClassId);
     internal static bool IsCurseForgeManifest(ZipArchiveEntry entry)
     {
         try
@@ -50,7 +51,17 @@ public partial class ModpackService
                     if (algorithm == 1) sha1 = hash.GetProperty("value").GetString();
                     if (algorithm == 2) md5 = hash.GetProperty("value").GetString();
                 }
-            return new CurseForgePackFile(name, url, data.GetProperty("fileLength").GetInt64(), sha1, md5);
+            var kind = CurseForgeConstants.ModsClassId;
+            if (!name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+            {
+                var projectJson = await CurseForgeApiTransport.GetStringAsync(metadata,
+                    $"https://api.curseforge.com/v1/mods/{project}", key, token);
+                using var projectDocument = JsonDocument.Parse(projectJson);
+                var info = projectDocument.RootElement.GetProperty("data");
+                if (info.GetProperty("id").GetInt32() != project) throw new InvalidDataException("CurseForge 项目不匹配。");
+                kind = info.GetProperty("classId").GetInt32();
+            }
+            return new CurseForgePackFile(name, url, data.GetProperty("fileLength").GetInt64(), sha1, md5, kind);
         }, progress, ct);
     }
 
@@ -88,28 +99,50 @@ public partial class ModpackService
                 throw new InvalidDataException("CurseForge 文件清单缺少有效 projectID/fileID，未写入内容。");
             progress?.Report($"解析 CurseForge 文件 {downloads.Count + 1}/{files.GetArrayLength()} ...");
             var file = await resolve(projectId, fileId, ct);
-            if (string.IsNullOrWhiteSpace(file.Name) || file.Name != Path.GetFileName(file.Name) || file.Name.Contains('\\') || file.Name.Contains('/') ||
-                !file.Name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("此 CurseForge 清单含无法确定目标分类的文件；仅支持明确的 .jar 模组清单，未写入内容。");
+            var folder = file.ClassId switch
+            {
+                CurseForgeConstants.ModsClassId => "mods",
+                CurseForgeConstants.WorldsClassId => "saves",
+                CurseForgeConstants.ResourcePacksClassId => "resourcepacks",
+                CurseForgeConstants.ShaderPacksClassId => "shaderpacks",
+                _ => throw new InvalidDataException("暂不支持此 CurseForge 文件类型：" + file.Name)
+            };
+            if (ArchiveImportSafety.ValidateRelative(file.Name).Length != 1 ||
+                !file.Name.EndsWith(folder == "mods" ? ".jar" : ".zip", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("CurseForge 文件名或类型无效：" + file.Name);
+            var relative = folder + "/" + file.Name;
+            if (folder != "saves" && overrides.Any(item => item.Relative.Equals(relative, StringComparison.OrdinalIgnoreCase))) continue;
             if (!Uri.TryCreate(file.Url, UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.UserInfo.Length != 0)
                 throw new InvalidDataException($"CurseForge 未授权提供 {file.Name} 的可用下载地址，请从官方获取文件；未写入内容。");
             if (file.Size <= 0 || !IsHash(file.Sha1, 40) && !IsHash(file.Md5, 32) ||
                 file.Sha1 != null && !IsHash(file.Sha1, 40) || file.Md5 != null && !IsHash(file.Md5, 32))
                 throw new InvalidDataException($"CurseForge 未提供 {file.Name} 的完整大小和校验信息；未写入内容。");
-            var target = ArchiveImportSafety.Resolve(destination, "mods/" + file.Name);
+            var target = ArchiveImportSafety.Resolve(destination, relative);
             if (!targets.Add(target)) throw new InvalidDataException("CurseForge 清单存在同名目标文件，未写入内容。");
             downloads.Add((file, target));
         }
         if (downloads.Count == 0 && overrides.Length == 0) throw new InvalidDataException("此 CurseForge 包没有可导入的必需模组或附带文件。");
         // All required metadata and destinations are validated before touching instance content.
-        foreach (var entry in overrides) ArchiveImportSafety.Extract(entry.Entry, destination, entry.Relative, ct);
         using var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(5));
-        foreach (var (file, target) in downloads)
+        for (int phase = 0; phase <= 2; phase++)
         {
-            ct.ThrowIfCancellationRequested(); ArchiveImportSafety.CheckLinks(target);
-            progress?.Report("下载 " + file.Name + " ...");
-            await DownloadEndpoints.DownloadFileWithFallbackAsync(http, file.Url, DownloadEndpoints.PreferMirror, target,
-                "CurseForge 文件下载失败：" + file.Name, ct: ct, expectedSha1: file.Sha1, expectedMd5: file.Md5, expectedSize: file.Size);
+            foreach (var entry in overrides.Where(item => ContentOrder(item.Relative) == phase))
+                ArchiveImportSafety.Extract(entry.Entry, destination, entry.Relative, ct);
+            foreach (var (file, target) in downloads.Where(item => ContentOrder(Path.GetRelativePath(destination, item.Destination)) == phase))
+            {
+                ct.ThrowIfCancellationRequested();
+                ArchiveImportSafety.CheckLinks(target);
+                progress?.Report("下载 " + file.Name + " ...");
+                var world = file.ClassId == CurseForgeConstants.WorldsClassId;
+                var output = world ? Path.Combine(Path.GetTempPath(), $"xcl2-world-{Guid.NewGuid():N}.zip") : target;
+                try
+                {
+                    await DownloadEndpoints.DownloadFileWithFallbackAsync(http, file.Url, DownloadEndpoints.PreferMirror, output,
+                        "CurseForge 文件下载失败：" + file.Name, ct: ct, expectedSha1: file.Sha1, expectedMd5: file.Md5, expectedSize: file.Size);
+                    if (world) await WorldArchiveInstaller.InstallAsync(output, Path.GetDirectoryName(target)!, ct, file.Name);
+                }
+                finally { if (world) File.Delete(output); }
+            }
         }
         progress?.Report("导入完成；未选择清单中标为可选的文件");
         var name = root.TryGetProperty("name", out var title) && title.ValueKind == JsonValueKind.String ? title.GetString() ?? "CurseForge 整合包" : "CurseForge 整合包";

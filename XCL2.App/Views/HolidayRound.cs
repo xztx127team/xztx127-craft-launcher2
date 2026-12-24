@@ -3,7 +3,8 @@ using XCL2.App.Services;
 
 namespace XCL2.App.Views;
 
-internal readonly record struct HolidayChoice(string Text, bool Enabled = true, string? AccessibleName = null);
+internal readonly record struct HolidayChoice(string Text, bool Enabled = true, string? AccessibleName = null,
+    FestiveItem? Art = null, bool ArtOnly = false);
 
 internal abstract partial class HolidayRound
 {
@@ -40,10 +41,10 @@ internal abstract partial class HolidayRound
             foreach (int i in Shuffle(9).Take(3)) Toggle(i);
             if (Won) Toggle(4);
         }
-        internal override string Title => T("圣诞树电路", "Christmas lights");
+        internal override string Title => T("点亮圣诞树", "Christmas lights");
         internal override int Goal => 9;
         internal override string Prompt => T("点一盏灯会同时切换上下左右四盏。把整棵树点亮。", "Switching a bulb also flips its neighbours. Light the whole tree.");
-        internal override HolidayChoice[] Choices => lights.Select((on,i) => new HolidayChoice(on ? "★" : "☆", true, $"{i+1} · " + (on ? T("亮","On") : T("灭","Off")))).ToArray();
+        internal override HolidayChoice[] Choices => lights.Select((on,i) => new HolidayChoice(on ? T("亮","On") : T("灭","Off"), true, $"{i+1} · " + (on ? T("亮","On") : T("灭","Off")), on ? FestiveItem.Lit : FestiveItem.Unlit, true)).ToArray();
         private void Toggle(int i)
         {
             for (int k = 0; k < 9; k++)
@@ -65,7 +66,7 @@ internal abstract partial class HolidayRound
         internal override string Title => T("跨年礼花发射台", "Midnight launchpad");
         internal override string Prompt => T("等指针到达点火区，再发射礼花。", "Fire when the needle enters the ignition zone.") +
             $"  {Targets[Math.Min(2, Progress)]-10}–{Targets[Math.Min(2, Progress)]+10}%";
-        internal override HolidayChoice[] Choices => Buttons(T("点火", "Ignite"));
+        internal override HolidayChoice[] Choices => new[] { new HolidayChoice(T("点火", "Ignite"),Art: FestiveItem.Rocket) };
         internal override void Pick(int i)
         {
             int distance = Math.Abs(Dial - Targets[Progress]);
@@ -88,7 +89,7 @@ internal abstract partial class HolidayRound
         internal override string Prompt => new[]{T("先找辞旧、送冬的上联，贴在右边。","Choose the verse bidding winter farewell for the right side."),
             T("再找迎春的下联，贴在左边。","Choose the verse greeting spring for the left side."),
             T("最后选横批，贴在门楣。","Finish with the short inscription above the door.")}[Math.Min(2, Progress)];
-        internal override HolidayChoice[] Choices => order.Select(i => new HolidayChoice(Lines[i], i >= Progress)).ToArray();
+        internal override HolidayChoice[] Choices => order.Select(i => new HolidayChoice(Lines[i], i >= Progress, Art: FestiveItem.Packet)).ToArray();
         internal override void Pick(int i)
         {
             if (order[i] != Progress) { Feedback = T("再读一遍，看看这句说的是辞旧还是迎新。","Read the line again. Is it a farewell or a greeting?"); return; }
@@ -110,7 +111,7 @@ internal abstract partial class HolidayRound
             1 => T("夜幕上，一闪一闪的小眼睛。","Tiny eyes that twinkle in the night sky."),
             _ => T("有时弯如小船，有时圆似银盘。","Sometimes a crescent boat, sometimes a silver plate.")
         });
-        internal override HolidayChoice[] Choices => answers.Select(i => new HolidayChoice(new[]{T("雨","Rain"),T("星星","Stars"),T("月亮","Moon")}[i])).ToArray();
+        internal override HolidayChoice[] Choices => answers.Select(i => new HolidayChoice(new[]{T("雨","Rain"),T("星星","Stars"),T("月亮","Moon")}[i],Art: new[]{FestiveItem.Rain,FestiveItem.Star,FestiveItem.Moon}[i])).ToArray();
         internal override void Pick(int i)
         {
             if (answers[i] == Current) { Progress++; answers = Shuffle(3); Feedback = T("猜中了，点亮一盏灯。","Correct! A lantern lights up."); }
@@ -184,12 +185,19 @@ internal abstract partial class HolidayRound
         private readonly int[] cards = Shuffle(8).Select(i=>i/2).ToArray();
         private readonly bool[] matched = new bool[8];
         private int first=-1, second=-1;
-        private readonly string[] toys={"★","♫","◆","☀"};
+        private readonly string[] toys={T("小熊","Bear"),T("风车","Pinwheel"),T("小火车","Train"),T("气球","Balloon")};
+        private readonly FestiveItem[] pictures = { FestiveItem.Bear,FestiveItem.Pinwheel,FestiveItem.Train,FestiveItem.Balloon };
         internal override string Title => T("童年翻翻乐","Toybox pairs");
         internal override int Columns => 4;
         internal override int Goal => 4;
         internal override string Prompt => T("翻两张牌寻找相同玩具，配齐四对。","Turn two cards and match all four pairs.");
-        internal override HolidayChoice[] Choices => cards.Select((v,i)=>new HolidayChoice(matched[i]||i==first||i==second ? toys[v] : "?", !matched[i] && (second>=0 || i!=first), $"{i+1} · "+(matched[i]||i==first||i==second ? toys[v] : T("未翻开","Face down")))).ToArray();
+        internal override HolidayChoice[] Choices => cards.Select((v,i) =>
+        {
+            bool up = matched[i] || i == first || i == second;
+            string name = up ? toys[v] : T("未翻开","Face down");
+            return new HolidayChoice(name, !matched[i] && (second >= 0 || i != first),
+                $"{i+1} · {name}",up ? pictures[v] : FestiveItem.Card,true);
+        }).ToArray();
         internal override void Pick(int i)
         {
             if (second>=0) first=second=-1;
@@ -211,7 +219,7 @@ internal abstract partial class HolidayRound
         internal override int Goal => 3;
         internal override string Prompt => reading ? T("记住发射顺序：","Remember the score: ")+string.Join(" → ",sequence.Select(i=>colors[i]))
             : T($"按记忆发射第 {beat+1}/{sequence.Count} 束。",$"Launch burst {beat+1}/{sequence.Count} from memory.");
-        internal override HolidayChoice[] Choices => reading ? Buttons(T("记好了，开始","Ready to launch")) : Buttons(colors);
+        internal override HolidayChoice[] Choices => reading ? Buttons(T("记好了，开始","Ready to launch")) : colors.Select((c,i) => new HolidayChoice(c,Art: new[]{FestiveItem.Star,FestiveItem.Bauble,FestiveItem.Rose}[i])).ToArray();
         internal override void Pick(int i)
         {
             if (reading) { reading=false; Feedback=""; return; }
@@ -231,7 +239,13 @@ internal abstract partial class HolidayRound
         internal override int Goal => 1;
         internal override bool Finished => Won || tries==5;
         internal override string Prompt => T($"糖果藏在九盏南瓜灯里。数字是到糖果的横竖总格数，还能找 {5-tries} 次。",$"Find the candy. Each clue counts horizontal plus vertical steps. {5-tries} guesses left.");
-        internal override HolidayChoice[] Choices => distances.Select((d,i)=>new HolidayChoice(d==0 || Finished&&i==stash ? "★" : d?.ToString() ?? "?",d==null,$"{i+1} · "+(d?.ToString() ?? T("未打开","Unopened")))).ToArray();
+        internal override HolidayChoice[] Choices => distances.Select((d,i) =>
+        {
+            bool found = d == 0 || Finished && i == stash;
+            string name = found ? T("星星糖","Star candy") : d?.ToString() ?? T("南瓜灯","Pumpkin");
+            return new HolidayChoice(name,d == null,$"{i+1} · {name}",
+                found ? FestiveItem.Candy : d == null ? FestiveItem.Pumpkin : null,found || d == null);
+        }).ToArray();
         internal override void Pick(int i)
         {
             var d=Math.Abs(i/3-stash/3)+Math.Abs(i%3-stash%3); distances[i]=d; tries++;

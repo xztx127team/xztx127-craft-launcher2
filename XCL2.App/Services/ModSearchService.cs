@@ -255,13 +255,14 @@ public class ModSearchService
         ModrinthResourceType type, string query, string? gameVersion, int offset, int pageSize, CancellationToken ct, string? modLoader = null)
     {
 
-        if (type == ModrinthResourceType.Mod || type == ModrinthResourceType.Modpack)
+        if (type == ModrinthResourceType.Mod)
             return (new List<UnifiedResourceItem>(), null, null, 0);
 
         try
         {
             var kind = type switch
             {
+                ModrinthResourceType.Modpack => CurseForgeResourceKind.Modpack,
                 ModrinthResourceType.ResourcePack => CurseForgeResourceKind.ResourcePack,
                 ModrinthResourceType.Shader => CurseForgeResourceKind.Shader,
                 ModrinthResourceType.DataPack => CurseForgeResourceKind.DataPack,

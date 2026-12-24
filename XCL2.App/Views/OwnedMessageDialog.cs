@@ -77,7 +77,7 @@ internal static class OwnedMessageDialog
         // 也不要把“宿主失效”当成用户确认。仅读取现有 HWND，不调用 EnsureHandle。
         if (owner.Dispatcher.HasShutdownStarted || new WindowInteropHelper(owner).Handle == IntPtr.Zero)
             return dismissResult;
-        if (owner.IsVisible && owner.WindowState != WindowState.Minimized && owner.Content is UIElement originalContent)
+        if ((owner.Topmost || (owner.IsVisible && owner.WindowState != WindowState.Minimized)) && owner.Content is UIElement originalContent)
             return ShowEmbedded(owner, originalContent, message, title, choices, defaultResult, dismissResult);
         var maximumHeight = Math.Max(220, SystemParameters.WorkArea.Height - 48);
         var window = new Window

@@ -106,7 +106,7 @@ public partial class DownloadCenterPage
 
     private void ApplyNarrowPreviewDownloadLayout()
     {
-        bool narrow = _owner.IsNativePreviewOpen && ActualWidth > 0 && PreviewResponsiveLayoutPolicy.NarrowDownloads(ActualWidth);
+        bool narrow = ActualWidth > 0 && PreviewResponsiveLayoutPolicy.NarrowDownloads(ActualWidth);
         SetCurrentValue(IsNarrowPreviewProperty, narrow);
         if (_narrowPreviewDownloads == narrow) return;
         _narrowPreviewDownloads = narrow;

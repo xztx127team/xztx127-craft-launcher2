@@ -16,16 +16,16 @@
 
         结构跟 LoaderChoiceDialog 一致：标题+说明固定顶部，选项区域可滚动，按钮固定底部。
     -->
-    <Grid Margin="20">
+    <Grid Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,14">
             <TextBlock x:Name="TitleText" Text="{DynamicResource Str_Ui_Install_Modpack}" FontSize="17" FontWeight="Bold" Margin="0,0,0,4"/>
-            <TextBlock Text="{DynamicResource Str_Ui_A_Modpack_Overwrites_The_Mods_And_Config}"
+            <TextBlock x:Name="InstallHint" Text="{DynamicResource Str_Ui_A_Modpack_Overwrites_The_Mods_And_Config}"
                        FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
         </StackPanel>
 
@@ -35,8 +35,8 @@
                 <RadioButton x:Name="OptCreateNew" GroupName="ModpackTarget" IsChecked="True"
                              Checked="OptionChanged" Unchecked="OptionChanged" Margin="0,0,0,10">
                     <StackPanel Margin="8,2">
-                        <TextBlock Text="{DynamicResource Str_Ui_Create_A_Separate_Version_Folder_Recomme}" FontWeight="Bold" FontSize="14"/>
-                        <TextBlock Text="{DynamicResource Str_Ui_The_Modpack_Goes_Into_A_Brand_New_Versio}" FontSize="12"
+                        <TextBlock Text="{DynamicResource Str_Ui_Create_A_Separate_Version_Folder_Recomme}" FontWeight="Bold" TextWrapping="Wrap" FontSize="14"/>
+                        <TextBlock x:Name="NewHint" Text="{DynamicResource Str_Ui_The_Modpack_Goes_Into_A_Brand_New_Versio}" FontSize="12"
                                    TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
                 </RadioButton>
@@ -54,8 +54,8 @@
                 <RadioButton x:Name="OptExisting" GroupName="ModpackTarget"
                              Checked="OptionChanged" Unchecked="OptionChanged" Margin="0,0,0,10">
                     <StackPanel Margin="8,2">
-                        <TextBlock Text="{DynamicResource Str_Ui_Install_Into_An_Existing_Version}" FontWeight="Bold" FontSize="14"/>
-                        <TextBlock Text="{DynamicResource Str_Ui_The_Modpack_S_Files_Are_Merged_Into_The_}"
+                        <TextBlock Text="{DynamicResource Str_Ui_Install_Into_An_Existing_Version}" FontWeight="Bold" TextWrapping="Wrap" FontSize="14"/>
+                        <TextBlock x:Name="ExistingHint" Text="{DynamicResource Str_Ui_The_Modpack_S_Files_Are_Merged_Into_The_}"
                                    FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
                 </RadioButton>
@@ -67,7 +67,7 @@
                     <TextBox x:Name="ExistingVersionSearch" MinHeight="30" Margin="0,0,0,6"
                              ToolTip="输入实例名称或版本号筛选候选" AutomationProperties.Name="筛选已有实例"
                              TextChanged="ExistingVersionSearch_TextChanged"/>
-                    <ComboBox x:Name="ExistingVersionCombo" MinHeight="30" DisplayMemberPath="Id"
+                    <ComboBox x:Name="ExistingVersionCombo" MinHeight="30" DisplayMemberPath="SubTitle"
                               MaxDropDownHeight="300" ScrollViewer.CanContentScroll="True"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"/>
                 </StackPanel>
@@ -75,8 +75,8 @@
         </ScrollViewer>
 
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button x:Name="CancelBtn" Content="{DynamicResource Str_Common_Cancel}" Width="80" Margin="0,0,8,0" Click="Cancel_Click"/>
-            <Button x:Name="OkBtn" Content="{DynamicResource Str_Common_Next}" Width="90" Style="{DynamicResource PrimaryButton}" Click="Ok_Click" IsDefault="True"/>
+            <Button x:Name="CancelBtn" Content="{DynamicResource Str_Common_Cancel}" MinWidth="80" Margin="0,0,8,0" Click="Cancel_Click"/>
+            <Button x:Name="OkBtn" Content="{DynamicResource Str_Common_Next}" MinWidth="90" Style="{DynamicResource PrimaryButton}" Click="Ok_Click" IsDefault="True"/>
         </StackPanel>
     </Grid>
 </local:OverlayDialogControl>

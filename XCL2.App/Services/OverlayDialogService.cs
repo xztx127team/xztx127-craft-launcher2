@@ -185,9 +185,9 @@ public static class OverlayDialogService
         var rules = cfg.DialogDeliveryRules;
         var route = rules?.GetValueOrDefault(key, rules.GetValueOrDefault(group)) ?? DialogDelivery.Popup;
         var configurable = !forceVisible && RequiredVisibility.Value == 0 && dialog is not IRequiredOverlayDialog &&
-            entry.DismissOnEsc && _host.IsLoaded;
+            entry.DismissOnEsc && _host.IsLoaded && dialog is not MessageBoxDialog { IsStartupNotice: true };
         if (configurable) entry.DeliverySettingKey = key;
-        if (!configurable || NativeApprovalService.IsLauncherForeground || route == DialogDelivery.Popup)
+        if (!configurable || NativeApprovalService.PreferInAppDelivery || route == DialogDelivery.Popup)
         {
             Push(entry);
             return;

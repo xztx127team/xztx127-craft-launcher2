@@ -584,7 +584,7 @@
     <system:String x:Key="Str_Ui_You_Can_Close_This_At_Any_Time_Anything_">随时可以关闭该窗口；已经装好的版本不会因为关窗口而消失。</system:String>
     <system:String x:Key="Str_Ui_Remember_This_And_Don_T_Ask_On_Future_La">记住这次选择，以后启动不再询问（可在「账户管理」页随时切换）</system:String>
     <system:String x:Key="Str_Ui_The_List_Refreshes_Automatically_Click_H">列表已自动刷新；网络失败或想立即按当前条件重新搜索时可点这里</system:String>
-    <system:String x:Key="Str_Ui_The_Modpack_Goes_Into_A_Brand_New_Versio">整合包会安装到全新的版本目录，不影响已有的 Mod 和存档。</system:String>
+    <system:String x:Key="Str_Ui_The_Modpack_Goes_Into_A_Brand_New_Versio">先安装完整原版和加载器，再导入模组和地图。新实例使用独立目录。</system:String>
     <system:String x:Key="Str_Ui_With_This_Off_Players_Can_Join_Without_A">关闭后玩家无需正版账号即可登录（离线模式），请注意安全风险。</system:String>
     <system:String x:Key="Str_Ui_Show_The_Opening_Your_Server_To_The_Inte">服务器启动成功后自动弹出「如何开放外网访问」教程</system:String>
     <system:String x:Key="Str_Ui_Install_Every_Loader_Into_The_Same_Insta">把所有加载器安装在同一个实例当中（想法阶段，需要 Token）</system:String>
@@ -1222,7 +1222,7 @@
     <system:String x:Key="Str_Pin_Saved">已保存的窗口</system:String>
     <system:String x:Key="Str_Pin_Forget">解除并移除</system:String>
     <system:String x:Key="Str_Pin_F3Busy">F3 已被其他程序占用，可在此取消置顶。</system:String>
-    <system:String x:Key="Str_Pin_Hint">选中窗口后点“永久置顶”。当该窗口在前台时，按 F3 解除。启动器会记住选择，并在能唯一识别重新打开的窗口时恢复置顶。</system:String>
+    <system:String x:Key="Str_Pin_Hint">“永久置顶”和“永久取消置顶”会自动匹配重新打开的窗口。选择已保存的规则可解除并移除。</system:String>
     <system:String x:Key="Str_Download_FailedTask">下载任务“{0}”失败。{1}</system:String>
     <system:String x:Key="Str_LauncherHelp_LaunchTitle">启动当前实例</system:String>
     <system:String x:Key="Str_LauncherHelp_LaunchMethod">先选好账户和游戏实例，然后点击这张卡片启动游戏。</system:String>
@@ -2473,7 +2473,7 @@
     <system:String x:Key="Str_Legacy_d358be2743e8fae0" xml:space="preserve">不透明度始终使用设置值，鼠标悬停或展开搜索不会将其改为 100%。窗口缩放后自动限制在可见区域内。位置和尺寸使用 WPF 像素。</system:String>
     <system:String x:Key="Str_Legacy_af2e7d9a619e538a" xml:space="preserve">重置搜索框布局</system:String>
     <system:String x:Key="Str_Legacy_ffef5694b3ae8a17" xml:space="preserve">后台审批使用 Windows 原生消息框</system:String>
-    <system:String x:Key="Str_Legacy_b21418f848ce740a" xml:space="preserve">启动器在后台或最小化时，安装和权限确认可直接在 Windows 消息框中选择，无需恢复主界面。</system:String>
+    <system:String x:Key="Str_Legacy_b21418f848ce740a" xml:space="preserve">启动器在后台或最小化时，安装和权限确认可直接在 Windows 消息框中选择，无需恢复主界面。启动器置顶时，确认框始终内嵌在窗口中。</system:String>
     <system:String x:Key="Str_Legacy_a20c682cc39859c6" xml:space="preserve">启用 Windows 11 新光效设计（云母材质背景 / 沉浸光感过渡，仅 Windows 11 生效）</system:String>
     <system:String x:Key="Str_Legacy_7f10ce554e36385c" xml:space="preserve">依赖 Windows 11 才有的 DWM 特性；在 Windows 10 或更早系统上会被自动忽略，不影响正常使用。</system:String>
     <system:String x:Key="Str_Legacy_9a5e73ff33e78eb7" xml:space="preserve">背景材质</system:String>

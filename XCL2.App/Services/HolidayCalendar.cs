@@ -30,19 +30,35 @@ internal static class HolidayCalendar
         var calendar = new ChineseLunisolarCalendar();
         if (date >= calendar.MinSupportedDateTime && date <= calendar.MaxSupportedDateTime)
         {
-            if (date.Date < calendar.MaxSupportedDateTime.Date && calendar.GetDayOfYear(date.AddDays(1)) == 1)
-                yield return "spring-eve";
-            var month = calendar.GetMonth(date);
-            var leap = calendar.GetLeapMonth(calendar.GetYear(date));
-            if (leap != month)
+            // GetMonth returns the leap-month number itself. A leap month is never
+            // treated as the corresponding festival month. After it, convert the
+            // numbered month back to the ordinary lunar month number.
+            int year = calendar.GetYear(date);
+            int monthNumber = calendar.GetMonth(date);
+            int leapMonth = calendar.GetLeapMonth(year);
+            bool inLeapMonth = leapMonth > 0 && monthNumber == leapMonth;
+            if (!inLeapMonth)
             {
-                if (leap > 0 && month > leap) month--;
-                var lunar = (month, calendar.GetDayOfMonth(date)) switch
+                if (leapMonth > 0 && monthNumber > leapMonth) monthNumber--;
+                var lunar = (monthNumber, calendar.GetDayOfMonth(date)) switch
                 {
                     (1, 1) => "spring-festival", (1, 15) => "lantern-festival", (5, 5) => "dragon-boat",
                     (9, 9) => "double-ninth", (12, 8) => "laba", (7, 7) => "qixi", (8, 15) => "mid-autumn", _ => null
                 };
                 if (lunar != null) yield return lunar;
+            }
+
+            // The eve is the civil day immediately before lunar New Year's Day.
+            // Looking at tomorrow avoids the old GetDayOfYear shortcut, which was
+            // tied to the lunisolar year boundary and failed around leap months.
+            if (date < calendar.MaxSupportedDateTime.Date)
+            {
+                var tomorrow = date.AddDays(1);
+                int tomorrowYear = calendar.GetYear(tomorrow);
+                int tomorrowMonth = calendar.GetMonth(tomorrow);
+                int tomorrowLeap = calendar.GetLeapMonth(tomorrowYear);
+                if (tomorrowLeap == 0 && tomorrowMonth == 1 && calendar.GetDayOfMonth(tomorrow) == 1)
+                    yield return "spring-eve";
             }
         }
         var solar = (date.Month, date.Day) switch

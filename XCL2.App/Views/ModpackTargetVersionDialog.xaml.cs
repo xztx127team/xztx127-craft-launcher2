@@ -36,7 +36,7 @@ public partial class ModpackTargetVersionDialog : OverlayDialogControl
     /// 做初始建议，用户可自行修改），内部会做一次文件名合法化处理。</param>
     /// <param name="existingVersions">当前选中 GameFolder 下已扫描到的版本列表，用于"已有"
     /// 选项的下拉框；为空时"安装到已有版本目录"该单选项会被禁用，不让用户选一个空列表。</param>
-    public ModpackTargetVersionDialog(string suggestedName, IEnumerable<GameVersion> existingVersions)
+    public ModpackTargetVersionDialog(string suggestedName, IEnumerable<GameVersion> existingVersions, string? mapVersion = null)
     {
         InitializeComponent();
         _existingVersions = existingVersions.ToList();
@@ -55,8 +55,27 @@ public partial class ModpackTargetVersionDialog : OverlayDialogControl
             ExistingVersionCombo.IsEnabled = false;
         }
 
+        if (Application.Current.MainWindow is Window owner)
+            OverlayViewportSizing.Observe(this, owner, size =>
+            {
+                Width = Math.Min(460, size.Width);
+                MaxHeight = size.Height;
+            });
+        if (mapVersion != null)
+        {
+            TitleText.Text = "安装地图";
+            InstallHint.Text = "先补全游戏与加载器，再安装必需模组，最后将地图放入实例的存档目录。";
+            NewHint.Text = mapVersion.Length > 0 ? $"新建独立的 Minecraft {mapVersion} 实例。" : "地图未标明版本，请选择已有实例。";
+            ExistingHint.Text = "仅列出版本匹配的实例。遇到同名存档时会停止，不会覆盖原存档。";
+            if (mapVersion.Length == 0)
+            {
+                OptCreateNew.IsEnabled = false;
+                OptExisting.IsChecked = true;
+                OkBtn.IsEnabled = _existingVersions.Count > 0;
+            }
+        }
         UpdatePanelState();
-        Loaded += (_, _) => NewNameBox.Focus();
+        Loaded += (_, _) => { if (NewNameBox.IsEnabled) NewNameBox.Focus(); else ExistingVersionCombo.Focus(); };
     }
 
     /// <summary>去掉文件系统路径不允许出现的字符，避免用户直接拿整合包标题

@@ -73,7 +73,7 @@ internal static class ForcedTopmostService
                 .Where(entry => entry.Window.IsVisible && entry.Window.Topmost &&
                     entry.Window.WindowState != WindowState.Minimized && entry.ForceEnabled())
                 .OrderBy(entry => entry.Priority).Select(entry => new WindowInteropHelper(entry.Window).Handle))
-                .Where(hwnd => hwnd != IntPtr.Zero).Distinct().ToArray();
+                .Where(hwnd => hwnd != IntPtr.Zero && !WindowPinService.IsBlocked(hwnd)).Distinct().ToArray();
             if (active.Length == 0 && !WindowPinService.HasForcedWindows)
             {
                 Timer.Stop();

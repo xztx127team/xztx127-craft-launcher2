@@ -704,18 +704,33 @@
                 BorderThickness="1" CornerRadius="16" Padding="12">
             <Border.ContextMenu>
                 <ContextMenu>
-                    <MenuItem Header="本次隐藏" Click="HideHoliday_Click"/>
+                    <MenuItem Header="彩蛋互动设置" Click="HolidayControls_Click"/>
+                    <MenuItem x:Name="HolidayDesktopToggle" Header="显示在桌面右下角" Click="HolidayDesktop_Click"/>
+                    <MenuItem Header="彩蛋大小">
+                        <MenuItem Header="小 · 320 px" Tag="320" Click="HolidaySize_Click"/>
+                        <MenuItem Header="标准 · 440 px" Tag="440" Click="HolidaySize_Click"/>
+                        <MenuItem Header="大 · 600 px" Tag="600" Click="HolidaySize_Click"/>
+                        <MenuItem Header="加大 · 800 px" Tag="800" Click="HolidaySize_Click"/>
+                        <MenuItem Header="最大 · 1000 px" Tag="1000" Click="HolidaySize_Click"/>
+                    </MenuItem>
+                    <MenuItem Header="最小化收起" Click="HolidayFold_Click"/>
+                    <Separator/>
+                    <MenuItem Header="本次关闭彩蛋" Click="HideHoliday_Click"/>
                     <MenuItem Header="以后隐藏这个节日" Click="HideHolidayPermanently_Click"/>
                     <MenuItem Header="选择节日与试玩" Click="HolidayPreferences_Click"/>
                 </ContextMenu>
             </Border.ContextMenu>
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel>
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="×" Padding="6,1" Margin="4,0,0,0" Click="HideHoliday_Click"
-                                ToolTip="{DynamicResource Str_Festive_Hide}" AutomationProperties.Name="{DynamicResource Str_Festive_Hide}"/>
+                                ToolTip="本次关闭彩蛋" AutomationProperties.Name="本次关闭彩蛋"/>
                         <Button DockPanel.Dock="Right" Content="?" Padding="6,1" Margin="4,0,0,0" Click="HolidayHelp_Click"
                                 ToolTip="{DynamicResource Str_Festive_Help}" AutomationProperties.Name="{DynamicResource Str_Festive_Help}"/>
+                        <Button DockPanel.Dock="Right" x:Name="HolidayFold" Content="−" Padding="6,1" Margin="4,0,0,0"
+                                Click="HolidayFold_Click" ToolTip="最小化收起" AutomationProperties.Name="最小化收起"/>
+                        <Button DockPanel.Dock="Right" Content="⋯" Padding="5,1" Margin="4,0,0,0" Click="HolidayOptions_Click"
+                                ToolTip="桌面显示、大小与收起" AutomationProperties.Name="彩蛋显示选项"/>
                         <Button x:Name="HolidayAction" Click="PlayHoliday_Click" Padding="5,2" Style="{DynamicResource SecondaryButton}">
                             <StackPanel Orientation="Horizontal">
                                 <local:HolidayIllustration x:Name="HolidayArt" Width="67" Height="31" IsHitTestVisible="False"/>
@@ -723,10 +738,15 @@
                             </StackPanel>
                         </Button>
                     </DockPanel>
+                    <TextBlock x:Name="HolidayTip" Foreground="{DynamicResource TextSecondaryBrush}"
+                               FontSize="12" Margin="6,6,4,1" MaxWidth="246" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+                <ScrollViewer x:Name="HolidayScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <ContentControl x:Name="HolidayPlayHost" Width="308" Visibility="Collapsed" Margin="2,8,2,0"
                                     HorizontalContentAlignment="Stretch"/>
-                </StackPanel>
-            </ScrollViewer>
+                </ScrollViewer>
+            </DockPanel>
         </Border>
 
         <!-- 无背景的非模态 AI 层：只有右侧卡片命中鼠标，空白区域继续交给页面。 -->

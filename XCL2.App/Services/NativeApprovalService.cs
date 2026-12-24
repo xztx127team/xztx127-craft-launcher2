@@ -18,13 +18,15 @@ public static class NativeApprovalService
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder name, int count);
 
-    internal static bool IsLauncherForeground
+    internal static bool PreferInAppDelivery
     {
         get
         {
             var app = Application.Current;
             if (app == null || app.Dispatcher.HasShutdownStarted) return false;
-            if (!app.Dispatcher.CheckAccess()) return app.Dispatcher.Invoke(() => IsLauncherForeground);
+            if (!app.Dispatcher.CheckAccess()) return app.Dispatcher.Invoke(() => PreferInAppDelivery);
+            // Use the live pin, including session toggles. Background overlays stay in the host until it is restored.
+            if (app.MainWindow is Views.MainWindow { Topmost: true }) return true;
             // A settings/tool window can be active while its main-window owner is inactive.
             return app.Windows.Cast<Window>().Any(window =>
                 window.IsVisible && window.IsActive && window.WindowState != WindowState.Minimized);
@@ -32,7 +34,7 @@ public static class NativeApprovalService
     }
 
     public static bool ShouldUseNative =>
-        ConfigService.Active?.Config.NativeBackgroundApprovals != false && !IsLauncherForeground;
+        ConfigService.Active?.Config.NativeBackgroundApprovals != false && !PreferInAppDelivery;
 
     public static bool Confirm(string message, string title, Window? owner = null)
         => Ask(message, title, false, owner) == 6;

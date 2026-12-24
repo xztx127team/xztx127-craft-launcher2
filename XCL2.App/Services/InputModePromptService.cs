@@ -107,7 +107,7 @@ internal sealed class NativeInputModePromptService : IDisposable
         RefreshNotification();
     }
 
-    private bool IsBackground => !_owner.IsVisible || _owner.WindowState == WindowState.Minimized || !_owner.IsActive;
+    private bool IsBackground => !_owner.Topmost && (!_owner.IsVisible || _owner.WindowState == WindowState.Minimized || !_owner.IsActive);
     private bool IsPending => !_disposed && _request.IsPending && !_cancellationToken.IsCancellationRequested &&
         _loaded && OverlayDialogService.IsOpen(_dialog);
 

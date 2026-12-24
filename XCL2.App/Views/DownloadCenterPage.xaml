@@ -91,6 +91,7 @@
                 </Style.Triggers>
             </Style>
             <Style x:Key="DownloadResultMetadata" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                <Setter Property="TextWrapping" Value="Wrap"/>
                 <Style.Triggers>
                     <Trigger Property="services:PreviewFluentTheme.IsActive" Value="True">
                         <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
@@ -660,14 +661,14 @@
                                         <StackPanel Style="{StaticResource DownloadLegacyResultTitle}" Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Title, Mode=OneWay}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                             <Border Style="{StaticResource SourceBadge}">
-                                                <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource HoverForegroundBrush}"/>
                                             </Border>
                                         </StackPanel>
                                         <Grid Style="{StaticResource DownloadPreviewResultTitle}">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Title, Mode=OneWay}" ToolTip="{Binding Title}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                             <Border Grid.Column="1" Style="{StaticResource SourceBadge}">
-                                                <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource HoverForegroundBrush}"/>
                                             </Border>
                                         </Grid>
                                         </Grid>
@@ -772,14 +773,14 @@
                                         <StackPanel Style="{StaticResource DownloadLegacyResultTitle}" Orientation="Horizontal" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Title, Mode=OneWay}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                                     <Border Style="{StaticResource SourceBadge}">
-                                                        <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                        <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource HoverForegroundBrush}"/>
                                                     </Border>
                                                 </StackPanel>
                                         <Grid Style="{StaticResource DownloadPreviewResultTitle}">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Title, Mode=OneWay}" ToolTip="{Binding Title}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                             <Border Grid.Column="1" Style="{StaticResource SourceBadge}">
-                                                <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource HoverForegroundBrush}"/>
                                             </Border>
                                         </Grid>
                                         </Grid>
@@ -818,14 +819,14 @@
                                         <StackPanel Style="{StaticResource DownloadLegacyResultTitle}" Orientation="Horizontal" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding Title, Mode=OneWay}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                                     <Border Style="{StaticResource SourceBadge}">
-                                                        <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                        <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource HoverForegroundBrush}"/>
                                                     </Border>
                                                 </StackPanel>
                                         <Grid Style="{StaticResource DownloadPreviewResultTitle}">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Title, Mode=OneWay}" ToolTip="{Binding Title}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                             <Border Grid.Column="1" Style="{StaticResource SourceBadge}">
-                                                <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource HoverForegroundBrush}"/>
                                             </Border>
                                         </Grid>
                                         </Grid>
@@ -975,7 +976,7 @@
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <Border Background="{DynamicResource PanelBrush}" MinWidth="52" CornerRadius="9" Padding="8" Margin="0,0,12,0" VerticalAlignment="Center">
                                                 <StackPanel><TextBlock Text="JAVA" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                                    <TextBlock Text="{Binding Major}" HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/></StackPanel>
+                                                    <TextBlock Text="{Binding Major}" HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource HoverForegroundBrush}"/></StackPanel>
                                             </Border>
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0" ToolTip="{Binding Source.FileName}">
                                                 <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
@@ -1237,14 +1238,14 @@
                                         <StackPanel Style="{StaticResource DownloadLegacyResultTitle}" Orientation="Horizontal" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding Title, Mode=OneWay}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                                 <Border Style="{StaticResource SourceBadge}">
-                                                    <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                    <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource HoverForegroundBrush}"/>
                                                 </Border>
                                             </StackPanel>
                                         <Grid Style="{StaticResource DownloadPreviewResultTitle}">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Title, Mode=OneWay}" ToolTip="{Binding Title}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                             <Border Grid.Column="1" Style="{StaticResource SourceBadge}">
-                                                <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}"/>
+                                                <TextBlock Text="{Binding SourceLabel, Mode=OneWay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource HoverForegroundBrush}"/>
                                             </Border>
                                         </Grid>
                                         </Grid>

@@ -10,6 +10,11 @@ namespace XCL2.App.Services;
 public partial class ModpackService
 {
     private static readonly string[] IncludedFolders = { "mods", "config", "resourcepacks", "shaderpacks" };
+    private static int ContentOrder(string path) => path.Replace('\\', '/').Split('/')[0].ToLowerInvariant() switch
+    {
+        "mods" => 0, "saves" or "world" => 2, _ => 1
+    };
+
     private const string ManifestFileName = "xclpack.json";
 
     /// <summary>
@@ -84,6 +89,9 @@ public partial class ModpackService
     /// 如果用户想要"全新安装"，应该先自己新建一个空的版本目录再导入。
     /// </summary>
     public ModpackManifest? Import(string zipPath, string targetVersionDir, IProgress<string>? progress = null)
+        => Import(zipPath, targetVersionDir, progress, CancellationToken.None);
+
+    internal ModpackManifest? Import(string zipPath, string targetVersionDir, IProgress<string>? progress, CancellationToken ct)
     {
         if (!File.Exists(zipPath))
             throw new FileNotFoundException("找不到整合包文件。", zipPath);
@@ -100,17 +108,35 @@ public partial class ModpackService
             try { manifest = JsonSerializer.Deserialize<ModpackManifest>(ArchiveImportSafety.ReadManifest(manifestEntry)); }
             catch (JsonException) { /* Content-only imports may omit display metadata. */ }
         }
-        var files = archive.Entries.Where(entry => !string.IsNullOrEmpty(entry.Name) &&
-            IncludedFolders.Contains(entry.FullName.Replace('\\', '/').Split('/')[0])).ToArray();
-        if (files.Length == 0)
-            throw new InvalidOperationException("该压缩包里没有找到 mods/config/resourcepacks/shaderpacks 内容，未执行导入。");
-        // Validate every selected destination before creating or overwriting any file.
-        foreach (var entry in files) _ = ArchiveImportSafety.Resolve(targetVersionDir, entry.FullName.Replace('\\', '/'));
-        progress?.Report("解压整合包 ...");
-        foreach (var entry in files)
-            ArchiveImportSafety.Extract(entry, targetVersionDir, entry.FullName.Replace('\\', '/'));
+        var files = FullPackFiles(archive);
+        foreach (var item in files) _ = ArchiveImportSafety.Resolve(targetVersionDir, item.Relative);
+        foreach (var item in files)
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Report("导入 " + item.Relative);
+            ArchiveImportSafety.Extract(item.Entry, targetVersionDir, item.Relative, ct);
+        }
         progress?.Report("导入完成");
         return manifest;
+    }
+
+    internal static (ZipArchiveEntry Entry, string Relative)[] FullPackFiles(ZipArchive archive)
+    {
+        var payload = archive.Entries.Where(e => !string.IsNullOrEmpty(e.Name))
+            .Select(e => (Entry: e, Path: e.FullName.Replace('\\', '/'))).ToArray();
+        var folders = IncludedFolders.Concat(new[] { "saves", "defaultconfigs", "kubejs", "scripts", "patchouli_books" }).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // A full client ZIP may wrap the game directory in a release folder or .minecraft/.
+        var roots = payload.Select(item => item.Path.Split('/')).Select(parts =>
+        {
+            var index = Array.FindIndex(parts, part => folders.Contains(part));
+            return index < 0 ? null : string.Join("/", parts.Take(index)) + (index == 0 ? "" : "/");
+        }).Where(prefix => prefix != null).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (roots.Length != 1) throw new InvalidDataException("整合包中找不到唯一的游戏内容目录。");
+        var prefix = roots[0]!;
+        return payload.Where(item => item.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(item => (item.Entry, Relative: item.Path[prefix.Length..]))
+            .Where(item => folders.Contains(item.Relative.Split('/')[0]) || item.Relative == "options.txt")
+            .OrderBy(item => ContentOrder(item.Relative)).ToArray();
     }
 
     /// <summary>
@@ -158,6 +184,13 @@ public partial class ModpackService
             throw new InvalidDataException("整合包文件清单无效或过大。");
         var files = index.Files.Where(file => file != null &&
             !string.Equals(server ? file.Env?.Server : file.Env?.Client, "unsupported", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var sidePrefix = server ? "server-overrides/" : "client-overrides/";
+        var common = archive.Entries.Where(entry => !string.IsNullOrEmpty(entry.Name) && entry.FullName.Replace('\\', '/').StartsWith("overrides/", StringComparison.Ordinal));
+        var specific = archive.Entries.Where(entry => !string.IsNullOrEmpty(entry.Name) && entry.FullName.Replace('\\', '/').StartsWith(sidePrefix, StringComparison.Ordinal));
+        var overrides = common.Select(entry => (Entry: entry, Relative: entry.FullName.Replace('\\', '/')[10..]))
+            .Concat(specific.Select(entry => (Entry: entry, Relative: entry.FullName.Replace('\\', '/')[sidePrefix.Length..]))).ToArray();
+        foreach (var entry in overrides) _ = ArchiveImportSafety.Resolve(targetVersionDir, entry.Relative);
+        var supplied = overrides.Select(entry => entry.Relative).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // Validate the complete selected manifest before an override or download
         // touches the instance. Missing hashes must not silently disable integrity.
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -165,6 +198,7 @@ public partial class ModpackService
         {
             var target = ArchiveImportSafety.Resolve(targetVersionDir, file.Path);
             if (!targets.Add(target)) throw new InvalidDataException("整合包清单包含重复文件路径，未执行导入。");
+            if (supplied.Contains(file.Path.Replace('\\', '/'))) continue;
             if (file.Hashes == null || !IsHash(file.Hashes.GetValueOrDefault("sha512"), 128) ||
                 !IsHash(file.Hashes.GetValueOrDefault("sha1"), 40) || file.FileSize <= 0)
                 throw new InvalidDataException("整合包清单缺少有效的 SHA-512、SHA-1 或文件大小，未执行导入。");
@@ -173,35 +207,38 @@ public partial class ModpackService
                     uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0))
                 throw new InvalidDataException("整合包包含无效或不安全的下载地址，未执行导入。");
         }
-        var sidePrefix = server ? "server-overrides/" : "client-overrides/";
-        var common = archive.Entries.Where(entry => !string.IsNullOrEmpty(entry.Name) && entry.FullName.Replace('\\', '/').StartsWith("overrides/", StringComparison.Ordinal));
-        var specific = archive.Entries.Where(entry => !string.IsNullOrEmpty(entry.Name) && entry.FullName.Replace('\\', '/').StartsWith(sidePrefix, StringComparison.Ordinal));
-        var overrides = common.Select(entry => (Entry: entry, Relative: entry.FullName.Replace('\\', '/')[10..]))
-            .Concat(specific.Select(entry => (Entry: entry, Relative: entry.FullName.Replace('\\', '/')[sidePrefix.Length..]))).ToArray();
-        foreach (var entry in overrides) _ = ArchiveImportSafety.Resolve(targetVersionDir, entry.Relative);
-        progress?.Report(server ? "导入服务器附带文件 ..." : "导入客户端附带文件 ...");
-        foreach (var entry in overrides) ArchiveImportSafety.Extract(entry.Entry, targetVersionDir, entry.Relative, ct);
         using var http = LauncherHttpClientFactory.Create(TimeSpan.FromMinutes(5));
         http.DefaultRequestHeaders.UserAgent.ParseAdd("XCL2-Launcher/1.0 (+https://github.com/xztx127-craft/xcl2)");
         var failed = new List<string>();
-        for (var i = 0; i < files.Length; i++)
+        var pending = files.Where(f => !supplied.Contains(f.Path.Replace('\\', '/'))).ToArray();
+        int done = 0;
+        for (int phase = 0; phase <= 2; phase++)
         {
-            ct.ThrowIfCancellationRequested(); var file = files[i];
-            if (file.Downloads == null || !file.Downloads.Any(url => !string.IsNullOrWhiteSpace(url)))
-            { failed.Add(file.Path); continue; }
-            var destination = ArchiveImportSafety.Resolve(targetVersionDir, file.Path);
-            progress?.Report($"下载 {Path.GetFileName(file.Path)} ({i + 1}/{files.Length}) ...");
-            try
+            // The author's bundled file wins, with client/server overrides applied last.
+            if (phase == 2 && failed.Count != 0) break;
+            foreach (var item in overrides.Where(item => ContentOrder(item.Relative) == phase))
             {
-                ArchiveImportSafety.CheckLinks(destination);
-                await DownloadEndpoints.DownloadFilesWithFallbackAsync(http, file.Downloads, DownloadEndpoints.PreferMirror,
-                    destination, $"下载整合包文件 {file.Path} 失败", ct: ct,
-                    expectedSha1: file.Hashes?.GetValueOrDefault("sha1"),
-                    expectedSha512: file.Hashes?.GetValueOrDefault("sha512"),
-                    expectedSize: file.FileSize > 0 ? file.FileSize : null);
+                ct.ThrowIfCancellationRequested();
+                progress?.Report("导入 " + item.Relative);
+                ArchiveImportSafety.Extract(item.Entry, targetVersionDir, item.Relative, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException and not Plugins.PluginFlowCanceledException)
-            { failed.Add(file.Path); }
+            foreach (var file in pending.Where(f => ContentOrder(f.Path) == phase))
+            {
+                ct.ThrowIfCancellationRequested();
+                var destination = ArchiveImportSafety.Resolve(targetVersionDir, file.Path);
+                progress?.Report($"下载 {Path.GetFileName(file.Path)} ({++done}/{pending.Length}) ...");
+                try
+                {
+                    ArchiveImportSafety.CheckLinks(destination);
+                    await DownloadEndpoints.DownloadFilesWithFallbackAsync(http, file.Downloads, DownloadEndpoints.PreferMirror,
+                        destination, $"下载整合包文件 {file.Path} 失败", ct: ct,
+                        expectedSha1: file.Hashes?.GetValueOrDefault("sha1"),
+                        expectedSha512: file.Hashes?.GetValueOrDefault("sha512"),
+                        expectedSize: file.FileSize > 0 ? file.FileSize : null);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException and not Plugins.PluginFlowCanceledException)
+                { failed.Add(file.Path); }
+            }
         }
         progress?.Report(failed.Count == 0 ? "导入完成" : $"内容已导入，但 {failed.Count} 个文件下载失败");
         return new MrpackImportResult(index.Name, index.Dependencies?.Minecraft, failed);

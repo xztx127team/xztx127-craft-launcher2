@@ -27,7 +27,7 @@ internal static partial class DownloadedLanguagePacks
     internal static async Task<RepositoryCatalog> DiscoverAsync(CancellationToken cancellation, bool refresh = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
             var index = await ReadRepositoryAsync(timeout.Token, refresh).ConfigureAwait(false);
@@ -38,8 +38,7 @@ internal static partial class DownloadedLanguagePacks
         { throw new HttpRequestException("读取 GitHub 语言目录超时。可以重试，已安装的语言仍可离线使用。", error); }
     }
 
-    // Resolve a branch to an immutable commit/tree before listing. Every manifest and
-    // selected language is then fetched by its exact Git blob ID, never by moving HEAD.
+    // Prefer an immutable Git tree. Raw fallback requires per-language SHA-256 and size.
     private static async Task<RepositoryIndex> ReadRepositoryAsync(CancellationToken token, bool refresh = false)
     {
         await RepositoryGate.WaitAsync(token).ConfigureAwait(false);
@@ -47,64 +46,85 @@ internal static partial class DownloadedLanguagePacks
         {
             if (!refresh && _repositoryIndex != null && DateTime.UtcNow - _repositoryReadUtc < TimeSpan.FromMinutes(5))
                 return _repositoryIndex;
-            using var metadata = await ReadApiJsonAsync("", 256 * 1024, token).ConfigureAwait(false);
-            var branch = ReadString(metadata.RootElement, "default_branch");
-            if (string.IsNullOrWhiteSpace(branch) || branch.Length > 256)
-                throw new InvalidDataException("GitHub 仓库没有有效的默认分支。");
-            using var reference = await ReadApiJsonAsync("git/ref/heads/" + string.Join("/", branch.Split('/').Select(Uri.EscapeDataString)),
-                64 * 1024, token).ConfigureAwait(false);
-            if (!reference.RootElement.TryGetProperty("object", out var commitRef) || ReadString(commitRef, "type") != "commit")
-                throw new InvalidDataException("GitHub 默认分支没有指向有效提交。");
-            var revision = ReadSha(commitRef);
-            using var commit = await ReadApiJsonAsync("git/commits/" + revision, 256 * 1024, token, immutable: true).ConfigureAwait(false);
-            if (ReadSha(commit.RootElement) != revision || !commit.RootElement.TryGetProperty("tree", out var rootTree))
-                throw new InvalidDataException("GitHub 提交与目录版本不一致。");
-            var treeId = ReadSha(rootTree);
-            var blobs = await ReadTreeFilesAsync(treeId, token).ConfigureAwait(false);
-            var manifests = new Dictionary<string, Dictionary<string, (string Hash, int Length)>>(StringComparer.Ordinal);
-            foreach (var file in blobs.Values.Where(file => Path.GetFileName(file.Path) == "manifest.json"))
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+            attempt.CancelAfter(TimeSpan.FromSeconds(12));
+            try { _repositoryIndex = await ReadCommitIndexAsync(attempt.Token).ConfigureAwait(false); }
+            catch (Exception error) when (CanUseMirror(error, token))
             {
-                if (file.Size > MaxManifest) throw new InvalidDataException("语言清单超过大小限制。");
-                var bytes = await ReadBlobAsync(file.Blob, MaxManifest, token, cache: true).ConfigureAwait(false);
-                manifests[file.Path[..^"manifest.json".Length]] = ReadManifest(bytes);
+                // Raw GitHub remains available independently of REST quotas. Pin each
+                // selected payload by the manifest digest even if HEAD changes mid-batch.
+                var manifest = await ReadRawAsync("HEAD", "manifest.json", MaxManifest, token).ConfigureAwait(false);
+                var records = ReadManifest(manifest);
+                var packs = new Dictionary<string, RepositoryFile>(StringComparer.Ordinal);
+                foreach (var language in LocalizationService.SupportedLanguages.Where(item => item.Downloadable))
+                    if (records.TryGetValue(language.Code, out var record) && record.Length <= MaxArchive)
+                        packs.Add(language.Code, new RepositoryFile("packs/" + language.Code + ".json.gz",
+                            "sha256:" + record.Hash, record.Length, record.Hash));
+                if (packs.Count == 0) throw new InvalidDataException("GitHub 清单中没有匹配的语言。", error);
+                _repositoryIndex = new RepositoryIndex("HEAD", packs);
             }
-            var packs = new Dictionary<string, RepositoryFile>(StringComparer.Ordinal);
-            foreach (var language in LocalizationService.SupportedLanguages.Where(language => language.Downloadable))
-            {
-                var candidates = blobs.Values.Where(file =>
-                    string.Equals(Path.GetFileName(file.Path), language.Code + ".json.gz", StringComparison.Ordinal) ||
-                    string.Equals(Path.GetFileName(file.Path), language.Code + ".json", StringComparison.Ordinal)).ToArray();
-                if (candidates.Length == 0) continue;
-                var validated = new List<RepositoryFile>();
-                foreach (var candidate in candidates)
-                {
-                    var limit = IsPlainJson(candidate.Path) ? MaxContent : MaxArchive;
-                    if (candidate.Size <= 0 || candidate.Size > limit)
-                        throw new InvalidDataException($"语言文件大小无效：{candidate.Path}");
-                    var folder = candidate.Path[..(candidate.Path.LastIndexOf('/') + 1)];
-                    var manifest = manifests.Where(pair => folder.StartsWith(pair.Key, StringComparison.Ordinal))
-                        .OrderByDescending(pair => pair.Key.Length).Select(pair => pair.Value).FirstOrDefault();
-                    if (manifest != null && manifest.TryGetValue(language.Code, out var expected))
-                    {
-                        if (candidate.Size != expected.Length)
-                            throw new InvalidDataException($"语言清单与仓库文件大小不一致：{candidate.Path}");
-                        validated.Add(candidate with { Sha256 = expected.Hash });
-                    }
-                    else validated.Add(candidate);
-                }
-                // The live repository carries identical root/packs copies. Accept those,
-                // but never silently pick among two different payloads for one locale.
-                if (validated.Select(file => file.Blob).Distinct(StringComparer.Ordinal).Count() != 1)
-                    throw new InvalidDataException($"GitHub 中存在内容不同的同语言候选：{language.Code}，请维护者消除歧义。");
-                packs[language.Code] = validated.OrderByDescending(file => file.Sha256 != null)
-                    .ThenBy(file => file.Path.Count(character => character == '/')).ThenBy(file => file.Path, StringComparer.Ordinal).First();
-            }
-            if (packs.Count == 0) throw new InvalidDataException("GitHub 当前提交中没有可识别的语言 JSON / JSON.GZ 文件。");
-            _repositoryIndex = new RepositoryIndex(revision, packs);
             _repositoryReadUtc = DateTime.UtcNow;
             return _repositoryIndex;
         }
         finally { RepositoryGate.Release(); }
+    }
+
+    private static async Task<RepositoryIndex> ReadCommitIndexAsync(CancellationToken token)
+    {
+        using var metadata = await ReadApiJsonAsync("", 256 * 1024, token).ConfigureAwait(false);
+        var branch = ReadString(metadata.RootElement, "default_branch");
+        if (string.IsNullOrWhiteSpace(branch) || branch.Length > 256)
+            throw new InvalidDataException("GitHub 仓库没有有效的默认分支。");
+        using var reference = await ReadApiJsonAsync("git/ref/heads/" + string.Join("/", branch.Split('/').Select(Uri.EscapeDataString)),
+            64 * 1024, token).ConfigureAwait(false);
+        if (!reference.RootElement.TryGetProperty("object", out var commitRef) || ReadString(commitRef, "type") != "commit")
+            throw new InvalidDataException("GitHub 默认分支没有指向有效提交。");
+        var revision = ReadSha(commitRef);
+        using var commit = await ReadApiJsonAsync("git/commits/" + revision, 256 * 1024, token, immutable: true).ConfigureAwait(false);
+        if (ReadSha(commit.RootElement) != revision || !commit.RootElement.TryGetProperty("tree", out var rootTree))
+            throw new InvalidDataException("GitHub 提交与目录版本不一致。");
+        var treeId = ReadSha(rootTree);
+        var blobs = await ReadTreeFilesAsync(treeId, token).ConfigureAwait(false);
+        var manifests = new Dictionary<string, Dictionary<string, (string Hash, int Length)>>(StringComparer.Ordinal);
+        foreach (var file in blobs.Values.Where(file => Path.GetFileName(file.Path) == "manifest.json"))
+        {
+            if (file.Size > MaxManifest) throw new InvalidDataException("语言清单超过大小限制。");
+            var bytes = await ReadBlobAsync(file.Blob, MaxManifest, token, cache: true).ConfigureAwait(false);
+            manifests[file.Path[..^"manifest.json".Length]] = ReadManifest(bytes);
+        }
+        var packs = new Dictionary<string, RepositoryFile>(StringComparer.Ordinal);
+        foreach (var language in LocalizationService.SupportedLanguages.Where(language => language.Downloadable))
+        {
+            var candidates = blobs.Values.Where(file =>
+                string.Equals(Path.GetFileName(file.Path), language.Code + ".json.gz", StringComparison.Ordinal) ||
+                string.Equals(Path.GetFileName(file.Path), language.Code + ".json", StringComparison.Ordinal)).ToArray();
+            if (candidates.Length == 0) continue;
+            var validated = new List<RepositoryFile>();
+            foreach (var candidate in candidates)
+            {
+                var limit = IsPlainJson(candidate.Path) ? MaxContent : MaxArchive;
+                if (candidate.Size <= 0 || candidate.Size > limit)
+                    throw new InvalidDataException($"语言文件大小无效：{candidate.Path}");
+                var folder = candidate.Path[..(candidate.Path.LastIndexOf('/') + 1)];
+                var manifest = manifests.Where(pair => folder.StartsWith(pair.Key, StringComparison.Ordinal))
+                    .OrderByDescending(pair => pair.Key.Length).Select(pair => pair.Value).FirstOrDefault();
+                if (manifest != null && manifest.TryGetValue(language.Code, out var expected))
+                {
+                    if (candidate.Size != expected.Length)
+                        throw new InvalidDataException($"语言清单与仓库文件大小不一致：{candidate.Path}");
+                    validated.Add(candidate with { Sha256 = expected.Hash });
+                }
+                else validated.Add(candidate);
+            }
+            // The live repository carries identical root/packs copies. Accept those,
+            // but never silently pick among two different payloads for one locale.
+            if (validated.Select(file => file.Blob).Distinct(StringComparer.Ordinal).Count() != 1)
+                throw new InvalidDataException($"GitHub 中存在内容不同的同语言候选：{language.Code}，请维护者消除歧义。");
+            packs[language.Code] = validated.OrderByDescending(file => file.Sha256 != null)
+                .ThenBy(file => file.Path.Count(character => character == '/')).ThenBy(file => file.Path, StringComparer.Ordinal).First();
+        }
+        if (packs.Count == 0) throw new InvalidDataException("GitHub 当前提交中没有可识别的语言 JSON / JSON.GZ 文件。");
+        return new RepositoryIndex(revision, packs);
     }
 
     private static async Task<Dictionary<string, RepositoryFile>> ReadTreeFilesAsync(string rootId, CancellationToken token)
@@ -200,26 +220,36 @@ internal static partial class DownloadedLanguagePacks
         if (!Matches(hash.GetHashAndReset(), sha)) throw new InvalidDataException("GitHub 语言文件与所选提交的 Git 对象摘要不一致。");
     }
 
-    // Fetch the exact tree revision, never a moving branch. Raw delivery avoids
-    // the JSON/Base64 copy and the per-blob REST quota for multi-pack installs.
+    private static async Task<byte[]> ReadRawAsync(string revision, string relative, int limit, CancellationToken token)
+    {
+        var path = string.Join("/", relative.Split('/').Select(Uri.EscapeDataString));
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+        attempt.CancelAfter(TimeSpan.FromSeconds(12));
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            $"https://raw.githubusercontent.com/adorable0127/xcllang/{revision}/{path}");
+        request.Headers.UserAgent.ParseAdd("XCL2-Launcher/2.3");
+        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(attempt.Token).ConfigureAwait(false);
+        return await ReadLimitedAsync(stream, limit, attempt.Token).ConfigureAwait(false);
+    }
+
     private static async Task<byte[]> ReadLanguageFileAsync(RepositoryFile file, string revision, CancellationToken token)
     {
-        var path = string.Join("/", file.Path.Split('/').Select(Uri.EscapeDataString));
-        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
-        attempt.CancelAfter(TimeSpan.FromSeconds(6));
         try
         {
-            using var response = await Http.GetAsync($"https://raw.githubusercontent.com/adorable0127/xcllang/{revision}/{path}",
-                HttpCompletionOption.ResponseHeadersRead, attempt.Token).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(attempt.Token).ConfigureAwait(false);
-            var bytes = await ReadLimitedAsync(stream, file.Size, attempt.Token).ConfigureAwait(false);
+            var bytes = await ReadRawAsync(revision, file.Path, file.Size, token).ConfigureAwait(false);
             if (bytes.Length != file.Size) throw new InvalidDataException("GitHub 语言文件传输不完整。");
-            VerifyBlob(bytes, file.Blob);
+            if (revision != "HEAD") VerifyBlob(bytes, file.Blob);
+            else if (file.Sha256 == null || !Matches(SHA256.HashData(bytes), file.Sha256))
+                throw new InvalidDataException("GitHub 语言文件校验失败。");
             return bytes;
         }
         catch (Exception error) when (CanUseMirror(error, token))
         {
+            // FetchAsync verifies size and SHA-256 again before parsing or writing the root copy.
+            if (revision == "HEAD")
+                return await ReadRawAsync(revision, Path.GetFileName(file.Path), file.Size, token).ConfigureAwait(false);
             return await ReadBlobAsync(file.Blob, file.Size, token).ConfigureAwait(false);
         }
     }

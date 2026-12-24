@@ -1218,7 +1218,7 @@ Each completed interface is saved automatically. All translations for one langua
     <system:String x:Key="Str_Pin_Saved">Saved windows</system:String>
     <system:String x:Key="Str_Pin_Forget">Unpin and remove</system:String>
     <system:String x:Key="Str_Pin_F3Busy">Another application is using F3. Unpin the window here.</system:String>
-    <system:String x:Key="Str_Pin_Hint">Select a window and choose Pin permanently. Press F3 while that window is active to unpin it. The launcher remembers your choice and restores the pin when it can uniquely identify the reopened window.</system:String>
+    <system:String x:Key="Str_Pin_Hint">Saved rules keep matching windows pinned or unpinned while XCL2 runs. Select a rule to remove it.</system:String>
     <system:String x:Key="Str_Download_FailedTask">Download failed for {0}. {1}</system:String>
     <system:String x:Key="Str_LauncherHelp_LaunchTitle">Launch the selected instance</system:String>
     <system:String x:Key="Str_LauncherHelp_LaunchMethod">Choose an account and an instance, then use this tile to start the game.</system:String>
@@ -2469,7 +2469,7 @@ Full licensed sign-in depends on the folder containing valid application package
     <system:String x:Key="Str_Legacy_d358be2743e8fae0" xml:space="preserve">The opacity always uses the set value, and the mouse hover or expand the search does not change it to 100%. The window is automatically limited to the visible area after the window is scaled. Location and size use WPF pixels.</system:String>
     <system:String x:Key="Str_Legacy_af2e7d9a619e538a" xml:space="preserve">Reset search box layout</system:String>
     <system:String x:Key="Str_Legacy_ffef5694b3ae8a17" xml:space="preserve">Backend approvals using Windows native message box</system:String>
-    <system:String x:Key="Str_Legacy_b21418f848ce740a" xml:space="preserve">When the launcher is in the background or minimized, you can respond to installation and permission confirmations in Windows message boxes without restoring the main window.</system:String>
+    <system:String x:Key="Str_Legacy_b21418f848ce740a" xml:space="preserve">When the launcher is in the background or minimized, you can respond to installation and permission confirmations in Windows message boxes without restoring the main window. When pinned, the launcher always shows confirmations inside the window.</system:String>
     <system:String x:Key="Str_Legacy_a20c682cc39859c6" xml:space="preserve">Enable Windows 11 New luminous design (mica background / Immersionization transition, Windows 11 only effective)</system:String>
     <system:String x:Key="Str_Legacy_7f10ce554e36385c" xml:space="preserve">DWM features that rely on Windows 11; are automatically ignored on Windows 10 or earlier, and do not affect normal use.</system:String>
     <system:String x:Key="Str_Legacy_9a5e73ff33e78eb7" xml:space="preserve">Background material</system:String>

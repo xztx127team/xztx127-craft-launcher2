@@ -290,7 +290,10 @@ public partial class MainWindow : Window
         {
             ContentRendered -= firstFrameOnce;
             FirstFrameRendered?.Invoke(this, EventArgs.Empty);
-            InitializeHolidayCard();
+            // Holiday artwork is optional decoration. Let the home page finish its
+            // first layout and start the card at application idle so the launcher
+            // remains interactive while the image atlas is decoded.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(InitializeHolidayCard));
             ArmHelpIdleTimer();
             if (ConfigService.Config.BackupInstanceOnStartup)
             {
@@ -787,6 +790,8 @@ public partial class MainWindow : Window
                 if (_isWindowClosed) return;
                 await EnsureStartupUpdateGateAsync();
                 if (_isWindowClosed || UpdateCheckService.IsRequiredUpdatePending) return;
+                await ShowChangjinNoticeAsync();
+                if (_isWindowClosed) return;
                 if (!firstSetup) ShowPendingAnnouncementsIfNeeded();
                 await RunStartupEnvironmentChecksAsync();
                 _ = ScanMinecraftFoldersInBackgroundAsync();
@@ -808,6 +813,8 @@ public partial class MainWindow : Window
                 if (_isWindowClosed) return;
                 await EnsureStartupUpdateGateAsync();
                 if (_isWindowClosed || UpdateCheckService.IsRequiredUpdatePending) return;
+                await ShowChangjinNoticeAsync();
+                if (_isWindowClosed) return;
                 ShowPendingAnnouncementsIfNeeded();
                 await RunStartupEnvironmentChecksAsync();
                 ApplyLauncherOpenMemoryOptimizationIfNeeded();
@@ -4679,6 +4686,18 @@ public partial class MainWindow : Window
         return names.Count == 0 ? XCL2.App.Services.Loc.T("Str_Legacy_89fa13049778650c", "没有可安装的内容") : string.Join("、", names);
     }
 
+    internal async Task<InstanceDirectoryLayout> PreparePackTargetAsync(GameFolder folder, GameVersion existing,
+        ModpackInstallService.ModpackRequirements req, IProgress<ProgressInfo> progress, CancellationToken ct, bool map = false)
+    {
+        ModpackInstallService.RequireCompatible(req, existing);
+        var layout = InstanceDirectoryLayout.Resolve(ConfigService.Config, folder.Path, existing.Id);
+        if (!map && layout.IsMixed)
+            throw new InvalidOperationException("此实例使用混合共享目录，请新建隔离实例安装整合包。");
+        var failure = await RepairInstanceWithoutLaunchAsync(folder, existing.Id, progress, ct);
+        if (failure != null) throw new InvalidOperationException(failure);
+        return layout;
+    }
+
     internal Task ImportDroppedModpackAsync(string modpackPath)
     {
         var cfg = ConfigService.Config;
@@ -4759,7 +4778,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        // ---------- 退回旧行为：装进用户选的已有/新建目录（不下载本体和加载器）----------
+        // ---------- 由用户选择新建或补全已有实例----------
         var folderService = new FolderService();
         List<GameVersion> existing;
         try { existing = await Task.Run(() => folderService.ScanVersions(folderPath)); }
@@ -4778,30 +4797,20 @@ public partial class MainWindow : Window
         pd.Show();
         try
         {
-            var service = new ModpackService();
-            if (ModpackService.IsMrpack(modpackPath))
+            var id = dialog.TargetVersionId;
+            if (dialog.IsNewVersion)
             {
-                var r = await service.ImportMrpackAsync(modpackPath, targetDir,
-                    new Progress<string>(msg => pd.Progress.Report(new ProgressInfo(msg, 0, 1, ""))));
-                NotifyInstanceImported(folderPath, dialog.TargetVersionId);
-
-                if (r.FailedFiles.Count > 0)
-                {
-                    MessageBoxDialog.ShowInfo(
-                        XCL2.App.Services.Loc.F("Str_Legacy_8407ad4c3d677465", "整合包已导入到「{0}」，但有 {1} 个文件下载失败，需要手动补齐：\n\n{2}", (dialog.TargetVersionId), (r.FailedFiles.Count), (string.Join("\n", r.FailedFiles.Take(10)))),
-                        XCL2.App.Services.Loc.T("Str_Cs_Some_Modpack_Files_Failed_To_Download", "整合包部分文件未下载成功"));
-                }
-                else
-                {
-                    ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_2889704c9efb2275", "整合包已导入到「{0}」", (dialog.TargetVersionId)));
-                }
+                var installed = await installer.InstallToNewInstanceAsync(modpackPath, folderPath, id, null, pd.Progress);
+                id = installed.InstanceId;
             }
             else
             {
-                await Task.Run(() => service.Import(modpackPath, targetDir));
-                NotifyInstanceImported(folderPath, dialog.TargetVersionId);
-                ToastService.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_2889704c9efb2275", "整合包已导入到「{0}」", (dialog.TargetVersionId)));
+                var layout = await PreparePackTargetAsync(new GameFolder { Path = folderPath },
+                    existing.Single(v => v.Id == id), req, pd.Progress, CancellationToken.None);
+                await installer.ImportContentsAsync(modpackPath, layout.GameDirectory, pd.Progress, CancellationToken.None);
             }
+            NotifyInstanceImported(folderPath, id);
+            ToastService.ShowSuccess(Loc.F("Str_Legacy_2889704c9efb2275", "整合包已导入到「{0}」", id));
         }
         catch (Exception ex)
         {

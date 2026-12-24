@@ -131,7 +131,7 @@
                             <StackPanel x:Name="DetailHeroText" Grid.Column="1">
                                 <Border Background="{DynamicResource GlowSoftBrush}" CornerRadius="5" Padding="8,3"
                                         HorizontalAlignment="Left" Margin="0,0,0,8">
-                                    <TextBlock x:Name="SourceLabelText" FontSize="11" Foreground="{DynamicResource AccentBrush}"/>
+                                    <TextBlock x:Name="SourceLabelText" FontSize="11" Foreground="{DynamicResource HoverForegroundBrush}"/>
                                 </Border>
                                 <TextBlock x:Name="NameText" FontSize="24" FontWeight="Bold" TextWrapping="Wrap"/>
                                 <Grid Margin="0,8,0,0">
@@ -155,9 +155,9 @@
 
                         <WrapPanel Margin="0,16,0,0">
                             <StackPanel><Button x:Name="OpenSourceButton" Content="{DynamicResource Str_Ui_Open_Source_Page}" Style="{StaticResource SecondaryButton}"
-                                    Padding="14,7" Margin="0,0,8,0" Click="OpenSource_Click"/></StackPanel>
+                                    Padding="14,7" Margin="0,0,8,6" Click="OpenSource_Click"/></StackPanel>
                             <Button x:Name="CopyNameButton" Content="{DynamicResource Str_Ui_Copy_Name}" Style="{StaticResource SecondaryButton}"
-                                    Padding="14,7" Margin="0,0,8,0" Click="CopyName_Click"/>
+                                    Padding="14,7" Margin="0,0,8,6" Click="CopyName_Click"/>
                             <Button x:Name="FavoriteButton" Content="{DynamicResource Str_Ui_Favorite}" Style="{StaticResource SecondaryButton}"
                                     Padding="14,7" Click="Favorite_Click"/>
                         </WrapPanel>
@@ -226,10 +226,10 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Style="{StaticResource DetailVersionGroupTitle}" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding GameVersion}" FontSize="15" FontWeight="SemiBold"
+                                            <TextBlock Text="{Binding GameVersion}" TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
                                             <Border Background="{DynamicResource GlowSoftBrush}" CornerRadius="6" Padding="9,4" Style="{StaticResource DetailLoaderBadge}">
-                                                <TextBlock Text="{Binding Loader}" FontSize="12" Foreground="{DynamicResource AccentBrush}"/>
+                                                <TextBlock Text="{Binding Loader}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource HoverForegroundBrush}"/>
                                             </Border>
                                         </StackPanel>
                                         <TextBlock Grid.Column="1" Text="{Binding EntryCount, StringFormat={}{0} 个文件}"

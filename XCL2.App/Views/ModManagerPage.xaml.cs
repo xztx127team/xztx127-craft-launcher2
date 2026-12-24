@@ -820,7 +820,7 @@ public partial class ModManagerPage : UserControl
         var confirmMsg = isMrpack
             ? "这是一个 Modrinth 整合包(.mrpack)。导入会解压其中的附带文件(config/资源包等)，\n" +
               "并按清单逐个下载 mod 到当前选中的版本目录，同名文件会被覆盖。\n" +
-              "部分 mod 下载源如果暂时不可用，会跳过并在导入完成后提示，不影响其余内容导入。确定要继续吗？"
+              "模组下载不完整时将停止安装地图。确定要继续吗？"
             : "导入会把整合包内的 mods/config/resourcepacks/shaderpacks 合并覆盖到当前选中的版本目录，\n" +
               "同名文件会被整合包内容覆盖。确定要继续吗？";
         var confirm = _owner.ConfigService.Config.Ux50ImportPreview || MessageBoxDialog.ShowConfirm(confirmMsg, Loc.T("Str_Cs_Confirm_Import", Loc.T("Str_Cs_Confirm_Import", "确认导入")));
@@ -830,26 +830,13 @@ public partial class ModManagerPage : UserControl
         progressWin.Show();
         try
         {
-            var progress = new Progress<string>(msg => progressWin.Progress.Report(new ProgressInfo("导入中", 0, 1, msg)));
-            if (isMrpack)
-            {
-                var result = await _modpackService.ImportMrpackAsync(dialog.FileName, gameDir, progress);
-                var failedInfo = result.FailedFiles.Count > 0
-                    ? $"\n\n有 {result.FailedFiles.Count} 个文件下载失败，可能是下载源暂时不可用，\n" +
-                      $"可以之后去「Mod 管理」页手动补装：\n" + string.Join("\n", result.FailedFiles.Take(10)) +
-                      (result.FailedFiles.Count > 10 ? $"\n... 等共 {result.FailedFiles.Count} 个" : "")
-                    : "";
-                if (failedInfo.Length > 0)
-                    MessageBoxDialog.ShowWarning(XCL2.App.Services.Loc.F("Str_Legacy_05253161e9e4de4b", "整合包已导入。\n整合包名称：{0}{1}", (result.Name), (failedInfo)), XCL2.App.Services.Loc.T("Str_Status_Success", "成功"));
-                else
-                    MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_05253161e9e4de4b", "整合包已导入。\n整合包名称：{0}{1}", (result.Name), (failedInfo)));
-            }
-            else
-            {
-                var manifest = _modpackService.Import(dialog.FileName, gameDir, progress);
-                var nameInfo = manifest != null ? $"\n整合包名称：{manifest.Name}" : "";
-                MessageBoxDialog.ShowSuccess(XCL2.App.Services.Loc.F("Str_Legacy_8090187ac2240ce1", "整合包已导入。{0}", (nameInfo)));
-            }
+            if (VersionCombo.SelectedItem is not GameVersion target) return;
+            var installer = new ModpackInstallService(_owner.ConfigService.Config);
+            var req = await Task.Run(() => installer.ReadRequirements(dialog.FileName));
+            var destination = await _owner.PreparePackTargetAsync(new GameFolder { Path = layout.RootDirectory },
+                target, req, progressWin.Progress, CancellationToken.None);
+            await installer.ImportContentsAsync(dialog.FileName, destination.GameDirectory, progressWin.Progress, CancellationToken.None);
+            MessageBoxDialog.ShowSuccess($"已导入到「{target.Id}」。");
             RefreshMods();
         }
         catch (Exception ex)

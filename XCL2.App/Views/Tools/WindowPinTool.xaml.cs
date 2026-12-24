@@ -12,7 +12,7 @@ public partial class WindowPinTool : UserControl
     private sealed record WindowRow(KnownWindowInfo Window, WindowPinMode Mode, bool Remembered)
     {
         public string ProcessLabel => Window.UsesProcessTitle ? $"PID {Window.Pid}" : $"{Window.ProcessName} · PID {Window.Pid}";
-        public string ModeLabel => Remembered ? "永久置顶" : DescribeMode(Mode);
+        public string ModeLabel => Remembered && Mode == WindowPinMode.Forced ? "永久置顶" : DescribeMode(Mode);
         public string AccessibleName => $"{Window.Title} · {ProcessLabel} · {ModeLabel}";
     }
 
@@ -37,6 +37,7 @@ public partial class WindowPinTool : UserControl
 
     private static string DescribeMode(WindowPinMode mode) => mode switch
     {
+        WindowPinMode.Blocked => "永久取消置顶",
         WindowPinMode.Forced => Loc.T("Str_WindowPin_Forced", "强制置顶"),
         WindowPinMode.On => Loc.T("Str_WindowPin_Pinned", "已置顶"),
         _ => Loc.T("Str_WindowPin_Normal", "普通")
@@ -161,6 +162,9 @@ public partial class WindowPinTool : UserControl
         Force.IsEnabled = ready && mode.HasValue;
         Permanent.IsEnabled = ready && mode.HasValue;
         PermanentForce.IsEnabled = ready;
+        NeverPin.IsEnabled = ready && mode.HasValue && mode != WindowPinMode.Blocked;
+        if (mode == WindowPinMode.Blocked) Unpin.Content = "解除不置顶规则";
+        else Unpin.SetResourceReference(ContentControl.ContentProperty, "Str_WindowPin_Unpin");
         Unpin.IsEnabled = ready && mode.HasValue && mode != WindowPinMode.Off;
         RefreshButton.IsEnabled = ready;
     }
@@ -169,6 +173,8 @@ public partial class WindowPinTool : UserControl
     private async void ForceClicked(object sender, RoutedEventArgs e) => await ApplyAsync(WindowPinMode.Forced, elevate: true);
     private async void PermanentClicked(object sender,RoutedEventArgs e) =>
         await ApplyAsync(WindowPinMode.Forced, remember:true, elevate:PermanentForce.IsChecked==true);
+    private async void NeverPinClicked(object sender, RoutedEventArgs e) =>
+        await ApplyAsync(WindowPinMode.Blocked, remember: true);
     private async void UnpinClicked(object sender, RoutedEventArgs e) => await ApplyAsync(WindowPinMode.Off);
 
     private async Task ApplyAsync(WindowPinMode mode, bool remember=false, bool elevate=false)
@@ -185,7 +191,7 @@ public partial class WindowPinTool : UserControl
             if (!IsLoaded) return;
             var message = result switch
             {
-                WindowPinResult.Applied => remember ? "已永久置顶" : DescribeMode(mode),
+                WindowPinResult.Applied => remember && mode == WindowPinMode.Forced ? "已永久置顶" : DescribeMode(mode),
                 WindowPinResult.Gone => Loc.T("Str_WindowPin_Gone", "此窗口已关闭，请选择其他窗口。"),
                 WindowPinResult.Denied => Loc.T("Str_WindowPin_Denied", "Windows 拒绝访问此窗口。"),
                 _ => Loc.T("Str_WindowPin_Failed", "无法更改窗口置顶状态，请刷新后重试。")

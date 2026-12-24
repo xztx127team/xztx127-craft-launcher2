@@ -12,6 +12,9 @@ public class ClientLoaderInstallService : IDisposable
 {
     /// <summary>安装过程中一确定将要写入的版本 ID 就触发，让下载队列能提前拦住对该版本的启动。</summary>
     public event Action<string>? InstallationTargetResolved;
+    // Only set by the pack installer after atomically reserving an empty instance directory.
+    internal string? PackTarget { get; init; }
+    internal string? PackMinecraft { get; init; }
 
     private static string? ResolveVersionFile(string dir, string preferredBaseName, string extension)
     {
@@ -46,6 +49,7 @@ public class ClientLoaderInstallService : IDisposable
     {
         VersionInheritanceResolver.ValidateId(versionId);
         var versionDir = ResourceDownloadPath.ResolveChild(Path.Combine(minecraftDir, "versions"), versionId);
+        if (PackTarget != null) _vanillaDownloader.ReuseExistingFiles = true;
         var vanilla = await GetVanillaDetailAsync(mcVersion, progress, ct);
         var complete = StandaloneLoaderProfile.Compose(minecraftDir, versionId, mcVersion, loader, loaderVersion, vanilla, loaderProfile);
         var plan = StandaloneLoaderProfile.CreateRepairPlan(minecraftDir, complete, architecture);
@@ -539,7 +543,10 @@ public class ClientLoaderInstallService : IDisposable
         if (candidates.Any(c => c.Version == requestedLoaderVersion))
             return requestedLoaderVersion;
 
+        if (PackTarget != null && !string.IsNullOrWhiteSpace(requestedLoaderVersion))
+            throw new InvalidOperationException($"整合包指定的 {loaderLabel} {requestedLoaderVersion} 与 Minecraft {mcVersion} 不匹配。");
         var fallback = candidates.FirstOrDefault(c => c.Stable).Version ?? candidates[0].Version;
+        if (string.IsNullOrWhiteSpace(requestedLoaderVersion)) return fallback;
         progress?.Report(new ProgressInfo(
             $"{loaderLabel} Loader {requestedLoaderVersion} 不支持 Minecraft {mcVersion}，" +
             $"已自动改用兼容的最高版本 {fallback}",
@@ -572,7 +579,7 @@ public class ClientLoaderInstallService : IDisposable
         // 不传就还是原来的默认格式，行为不变。
         var defaultVersionId = string.IsNullOrEmpty(detail.Id) ? $"fabric-loader-{loaderVersion}-{mcVersion}" : detail.Id;
         var versionId = string.IsNullOrWhiteSpace(customInstanceName)
-            ? defaultVersionId
+            ? PackTarget ?? defaultVersionId
             : ModpackInstallService.MakeUniqueInstanceName(minecraftDir, customInstanceName);
         VersionInheritanceResolver.ValidateId(versionId);
         InstallationTargetResolved?.Invoke(versionId);
@@ -641,7 +648,7 @@ public class ClientLoaderInstallService : IDisposable
         // 命名优先级同 InstallFabricClientAsync：用户自定义优先，不传退回默认格式。
         var defaultVersionId = string.IsNullOrEmpty(detail.Id) ? $"quilt-loader-{loaderVersion}-{mcVersion}" : detail.Id;
         var versionId = string.IsNullOrWhiteSpace(customInstanceName)
-            ? defaultVersionId
+            ? PackTarget ?? defaultVersionId
             : ModpackInstallService.MakeUniqueInstanceName(minecraftDir, customInstanceName);
         VersionInheritanceResolver.ValidateId(versionId);
         InstallationTargetResolved?.Invoke(versionId);
@@ -730,9 +737,11 @@ public class ClientLoaderInstallService : IDisposable
             await DownloadFileNoHashCheckAsync(url, installerPath, ct);
             preparation = ForgeInstallerPreparation.Read(installerPath);
         }
+        if (PackTarget != null) _vanillaDownloader.ReuseExistingFiles = true;
+        if (PackMinecraft != null && preparation.MinecraftVersion != PackMinecraft)
+            throw new InvalidDataException($"加载器适用于 Minecraft {preparation.MinecraftVersion}，与要求的 {PackMinecraft} 不匹配。");
         var installerProfile = preparation.Profile;
         var tempDir = Path.Combine(installerCache, "run-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
         InstallationTargetResolved?.Invoke(installerProfile.Id);
         if (!string.IsNullOrWhiteSpace(installerProfile.InheritsFrom))
             InstallationTargetResolved?.Invoke(installerProfile.InheritsFrom);
@@ -782,6 +791,7 @@ public class ClientLoaderInstallService : IDisposable
         }
         try
         {
+            Directory.CreateDirectory(tempDir);
             using var process = new Process { StartInfo = psi };
             ct.ThrowIfCancellationRequested();
             process.Start();
@@ -802,16 +812,11 @@ public class ClientLoaderInstallService : IDisposable
         }
         finally
         {
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             if (preservedJsonPath != null && preservedJson != null)
                 await DownloadTargetLock.WriteTextAsync(preservedJsonPath, preservedJson, CancellationToken.None);
         }
-        if (repairFilesOnly)
-        {
-            try { Directory.Delete(tempDir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            return installerProfile.Id;
-        }
-
-        try { Directory.Delete(tempDir, recursive: true); } catch { /* 清理失败不影响安装已经完成该事实 */ }
+        if (repairFilesOnly) return installerProfile.Id;
 
         // Keep the installer's inheritance and patched-client semantics. Flattening only a few
         // fields loses vanilla libraries/arguments just as it did for Fabric.

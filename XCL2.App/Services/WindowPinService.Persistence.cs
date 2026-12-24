@@ -84,26 +84,22 @@ internal static partial class WindowPinService
         var config = ConfigService.Active;
         if (config == null) return;
         var rules = config.Config.SavedWindowPins ??= new();
-        var newRule = choice?.Rule;
         Bindings.TryGetValue(window.Handle, out var oldRule);
-        if (newRule != null && oldRule != null && rules.Contains(oldRule)) newRule = oldRule;
-        if (newRule != null)
+        oldRule ??= choice is { Existing: true } ? choice.Rule : null;
+        // Restoring a saved rule binds the handle after the native change succeeds.
+        if (choice == null && oldRule == null) return;
+        var replacement = choice == null ? null :
+            (oldRule ?? choice.Rule) with { KeepUnpinned = mode == WindowPinMode.Blocked };
+        if (oldRule != replacement)
         {
-            if (!rules.Contains(newRule))
-            {
-                rules.Add(newRule);
-                try { config.Save(); } catch { rules.Remove(newRule); throw; }
-            }
-            Bindings[window.Handle] = newRule;
+            var before = rules.ToArray();
+            if (oldRule != null) rules.Remove(oldRule);
+            if (replacement != null && !rules.Contains(replacement)) rules.Add(replacement);
+            try { config.Save(); }
+            catch { rules.Clear(); rules.AddRange(before); throw; }
         }
-        else if (mode != WindowPinMode.Forced && oldRule != null)
-        {
-            if (rules.Remove(oldRule))
-            {
-                try { config.Save(); } catch { rules.Add(oldRule); throw; }
-            }
-            Bindings.Remove(window.Handle);
-        }
+        if (replacement == null) Bindings.Remove(window.Handle);
+        else Bindings[window.Handle] = replacement;
         SetRestoreTimer();
         RulesChanged?.Invoke();
     }
@@ -184,7 +180,7 @@ internal static partial class WindowPinService
             foreach (var (rule, window) in matches)
             {
                 if (!SavedRules.Contains(rule) || Bindings.ContainsValue(rule) || Bindings.ContainsKey(window.Handle) || IsIconic(window.Handle)) continue;
-                if (await ApplyAsync(window, WindowPinMode.Forced) != WindowPinResult.Applied) continue;
+                if (await ApplyAsync(window, rule.KeepUnpinned ? WindowPinMode.Blocked : WindowPinMode.Forced) != WindowPinResult.Applied) continue;
                 if (SavedRules.Contains(rule)) Bindings[window.Handle] = rule;
                 else if (Pins.TryGetValue(window.Handle, out var unneeded))
                 {
@@ -199,6 +195,7 @@ internal static partial class WindowPinService
 
     private static KnownWindowInfo? ShortcutTarget(IntPtr handle)
     {
+        if (IsBlocked(handle)) return null;
         var target = Pins.TryGetValue(handle, out var pin) ? pin.Target : NormalPins.GetValueOrDefault(handle);
         return target != null && IsSameWindow(target) ? target : null;
     }

@@ -2,6 +2,7 @@ namespace XCL2.App.Models;
 
 public sealed record SavedWindowPin(string Executable, string WindowClass, string Title)
 {
+    public bool KeepUnpinned { get; init; }
     public bool IsLauncherMain { get; init; }
     public string? MinecraftDirectory { get; init; }
     public string? MinecraftVersion { get; init; }
@@ -36,7 +37,7 @@ public sealed record SavedWindowPin(string Executable, string WindowClass, strin
         return verifiedGame ? 1 : 0;
     }
 
-    public override string ToString() => $"{Title}  ·  {System.IO.Path.GetFileName(Executable)}";
+    public override string ToString() => $"{(KeepUnpinned ? "永久取消置顶" : "永久置顶")}  ·  {Title}  ·  {System.IO.Path.GetFileName(Executable)}";
 }
 
 public partial class AppConfig

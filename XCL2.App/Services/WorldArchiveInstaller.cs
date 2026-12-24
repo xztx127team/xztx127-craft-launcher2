@@ -20,16 +20,32 @@ internal static class WorldArchiveInstaller
         var files = archive.Entries.Where(e => !e.FullName.EndsWith('/') && !e.FullName.EndsWith('\\')).ToArray();
         if (files.Length == 0) throw new InvalidDataException("地图压缩包没有文件。");
 
-        // A flat world must be wrapped in its own directory, otherwise saves/level.dat is
-        // invisible to Minecraft and can mingle with other imports.
-        var flatWorld = files.Any(e => e.FullName.Equals("level.dat", StringComparison.OrdinalIgnoreCase));
-        var wrapper = flatWorld ? SafeWorldName(suggestedName ?? Path.GetFileName(archivePath)) : null;
+        // Locate the actual world(s), including releases wrapped in a folder or saves/.
+        var worlds = files.Select(e => e.FullName.Replace('\\', '/'))
+            .Where(path => Path.GetFileName(path).Equals("level.dat", StringComparison.OrdinalIgnoreCase))
+            .Select(path => path[..^"level.dat".Length])
+            .OrderBy(path => path.Length).ToArray();
+        if (worlds.Length == 0) throw new InvalidDataException("地图中没有找到 level.dat，无法识别存档。");
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var prefix in worlds)
+        {
+            if (names.Keys.Any(parent => prefix.StartsWith(parent, StringComparison.OrdinalIgnoreCase))) continue;
+            var name = prefix.Length == 0 ? SafeWorldName(suggestedName ?? Path.GetFileName(archivePath)) : prefix.TrimEnd('/').Split('/').Last();
+            if (names.Values.Contains(name, StringComparer.OrdinalIgnoreCase)) throw new InvalidDataException("压缩包中存在同名存档。");
+            names.Add(prefix, name);
+        }
+        string WorldPath(ZipArchiveEntry entry)
+        {
+            var path = entry.FullName.Replace('\\', '/');
+            var prefix = names.Keys.FirstOrDefault(key => path.StartsWith(key, StringComparison.OrdinalIgnoreCase));
+            return prefix == null ? "" : (names[prefix] + "/" + path[prefix.Length..]).TrimEnd('/');
+        }
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var prefixCase = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in archive.Entries)
         {
-            var relative = Relative(entry.FullName, wrapper);
+            var relative = WorldPath(entry);
             if (relative.Length == 0) continue;
             if (!seen.Add(relative)) throw new InvalidDataException("地图压缩包含重复路径（含仅大小写不同的路径），未执行安装。");
             var segments = relative.Split('/');
@@ -53,13 +69,14 @@ internal static class WorldArchiveInstaller
             foreach (var entry in files)
             {
                 ct.ThrowIfCancellationRequested();
-                ArchiveImportSafety.Extract(entry, staging, Relative(entry.FullName, wrapper), ct);
+                var path = WorldPath(entry);
+                if (path.Length != 0) ArchiveImportSafety.Extract(entry, staging, path, ct);
             }
             // Preserve empty directories too. All paths were checked before the first write.
             foreach (var entry in archive.Entries.Except(files))
             {
                 ct.ThrowIfCancellationRequested();
-                var relative = Relative(entry.FullName, wrapper);
+                var relative = WorldPath(entry);
                 if (relative.Length > 0) Directory.CreateDirectory(ArchiveImportSafety.Resolve(staging, relative));
             }
             ct.ThrowIfCancellationRequested();
@@ -99,12 +116,6 @@ internal static class WorldArchiveInstaller
             throw new IOException("地图导入未全部完成；已导入并保留：" + string.Join("、", published)
                 + "。为保护存档未回滚这些目录；请检查目标目录后重试其余地图。", ex);
         }
-    }
-
-    private static string Relative(string entry, string? wrapper)
-    {
-        var relative = entry.Replace('\\', '/').TrimEnd('/');
-        return wrapper == null || relative.Length == 0 ? relative : wrapper + "/" + relative;
     }
 
     private static void EnsureAbsent(string path)

@@ -51,7 +51,8 @@ public class ModpackInstallService
             }
 
             // --- XCL2 .xclpack ---
-            var xclManifest = archive.GetEntry("xclpack.json") ?? archive.GetEntry("xcl2-modpack.json");
+            var xclManifest = archive.GetEntry("xclpack.json") ?? archive.GetEntry("xcl2-modpack.json")
+                ?? archive.Entries.Where(e => e.Name == "xclpack.json" || e.Name == "xcl2-modpack.json").SingleOrDefault();
             if (xclManifest != null)
             {
                 var m = JsonSerializer.Deserialize<ModpackManifest>(ArchiveImportSafety.ReadManifest(xclManifest));
@@ -95,6 +96,31 @@ public class ModpackInstallService
                     }
                 }
                 return new ModpackRequirements(name, mc, loader, loaderVer);
+            }
+
+            // Self-contained launcher ZIPs may carry a profile rather than a pack manifest.
+            // Read version identifiers only. Never run the bundled launcher or import its commands.
+            var profiles = archive.Entries.Where(entry =>
+            {
+                var parts = entry.FullName.Replace('\\', '/').Split('/');
+                return parts.Length >= 3 && parts[^3].Equals("versions", StringComparison.OrdinalIgnoreCase)
+                    && parts[^1].Equals(parts[^2] + ".json", StringComparison.OrdinalIgnoreCase);
+            }).Take(32).ToArray();
+            var detected = new List<VersionInfoResolver.Result>();
+            foreach (var profile in profiles)
+            {
+                var detail = JsonSerializer.Deserialize<VersionDetail>(ArchiveImportSafety.ReadManifest(profile));
+                if (detail == null) continue;
+                var info = VersionInfoResolver.Resolve("", Path.GetFileNameWithoutExtension(profile.Name), detail);
+                if (VersionInfoResolver.LooksLikeMcVersion(info.McVersion)) detected.Add(info);
+            }
+            var choices = detected.Where(info => info.ModLoader != null).Distinct().ToList();
+            if (choices.Count == 0) choices = detected.Distinct().ToList();
+            if (choices.Count == 1)
+            {
+                var info = choices[0];
+                return new ModpackRequirements(Path.GetFileNameWithoutExtension(modpackPath), info.McVersion,
+                    NormalizeLoader(info.ModLoader), info.ModLoaderVersion);
             }
         }
         catch
@@ -162,237 +188,161 @@ public class ModpackInstallService
         CancellationToken ct = default)
     {
         var req = ReadRequirements(modpackPath);
-        if (string.IsNullOrWhiteSpace(req.McVersion))
-            throw new InvalidOperationException("该整合包未声明 Minecraft 版本，无法新建可启动实例；请先创建匹配版本后导入内容。");
-
-        if (req.Loader is not (null or "Fabric" or "Quilt" or "Forge" or "NeoForge"))
-            throw new InvalidDataException($"尚不支持清单声明的加载器 {req.Loader}，未创建实例。");
-        if ((req.Loader is "Forge" or "NeoForge") && string.IsNullOrWhiteSpace(req.LoaderVersion))
-            throw new InvalidDataException($"整合包未提供 {req.Loader} 版本，未创建实例。");
-        var instanceId = MakeUniqueInstanceName(minecraftDir, instanceName);
-        var instanceDir = ArchiveImportSafety.Resolve(Path.Combine(minecraftDir, "versions"), instanceId);
         ArchiveImportSafety.CheckLinks(modpackPath);
-        using (var archive = ZipFile.OpenRead(modpackPath)) ArchiveImportSafety.ValidateArchive(archive, instanceDir);
-        await Plugins.PluginInterceptionRegistry.ValidateInstanceAsync(minecraftDir, instanceId, "modpack", ct);
+        return await InstallNewAsync(req, minecraftDir, instanceName, javaExeForForge, progress, ct,
+            dir => ImportContentsAsync(modpackPath, dir, progress, ct), modpackPath);
+    }
 
-        var createdDir = false;
+    internal static void RequireCompatible(ModpackRequirements req, GameVersion installed)
+    {
+        if (!string.IsNullOrWhiteSpace(req.McVersion) && req.McVersion != installed.McVersion ||
+            req.Loader != null && (!string.Equals(req.Loader, installed.ModLoader, StringComparison.OrdinalIgnoreCase) ||
+                !string.IsNullOrWhiteSpace(req.LoaderVersion) &&
+                ShortVersion(req.McVersion, req.LoaderVersion) != ShortVersion(req.McVersion, installed.ModLoaderVersion)))
+            throw new InvalidOperationException($"需要 Minecraft {req.McVersion} {req.Loader} {req.LoaderVersion}，所选实例为 {installed.Details}。请新建实例或选择匹配的版本。");
+    }
+
+    private static string? ShortVersion(string? mc, string? version) =>
+        version != null && mc != null && version.StartsWith(mc + "-", StringComparison.Ordinal) ? version[(mc.Length + 1)..] : version;
+
+    internal async Task ImportContentsAsync(string path, string dir, IProgress<ProgressInfo>? progress, CancellationToken ct)
+    {
+        var text = new Progress<string>(message => progress?.Report(new ProgressInfo(message, 0, 0, "")));
+        if (ModpackService.IsMrpack(path))
+        {
+            var result = await _modpackService.ImportMrpackAsync(path, dir, text, ct);
+            if (result.FailedFiles.Count > 0)
+                throw new IOException("整合包文件下载不完整：" + string.Join("、", result.FailedFiles.Take(10)));
+        }
+        else if (ModpackService.IsCurseForgePack(path))
+            await _modpackService.ImportCurseForgeAsync(path, dir, text, ct);
+        else
+            await Task.Run(() => _modpackService.Import(path, dir, text, ct), ct);
+    }
+
+    internal async Task<InstallResult> InstallNewAsync(ModpackRequirements req, string minecraftDir, string instanceName,
+        string? javaExeForForge, IProgress<ProgressInfo>? progress, CancellationToken ct, Func<string, Task> installContent,
+        string? archivePath = null)
+    {
+        if (string.IsNullOrWhiteSpace(req.McVersion))
+            throw new InvalidOperationException("缺少 Minecraft 版本，请选择匹配的已有实例。");
+        if (req.Loader is not (null or "Fabric" or "Quilt" or "Forge" or "NeoForge"))
+            throw new InvalidDataException($"暂不支持加载器 {req.Loader}。");
+        var mc = req.McVersion;
+        VersionInheritanceResolver.ValidateId(mc);
+        // The canonical vanilla directory must never become our disposable instance.
+        var instanceId = MakeUniqueInstanceName(minecraftDir, instanceName);
+        if (instanceId.Equals(mc, StringComparison.OrdinalIgnoreCase))
+            instanceId = MakeUniqueInstanceName(minecraftDir, instanceId + " (2)");
+        var instanceDir = ArchiveImportSafety.Resolve(Path.Combine(minecraftDir, "versions"), instanceId);
+        if (archivePath != null)
+        {
+            using var archive = ZipFile.OpenRead(archivePath);
+            ArchiveImportSafety.ValidateArchive(archive, instanceDir);
+        }
+        await Plugins.PluginInterceptionRegistry.ValidateInstanceAsync(minecraftDir, instanceId, "modpack", ct);
+        var queue = DownloadQueueService.Instance.CurrentItem;
+        queue?.RegisterInstallationTarget(instanceId);
+        queue?.RegisterInstallationTarget(mc);
+        ArchiveImportSafety.CreateNewDirectory(instanceDir);
         try
         {
-            ArchiveImportSafety.CreateNewDirectory(instanceDir);
-            createdDir = true;
-
-            // ---------- 1. 原版本体 ----------
-            // 整合包没写 MC 版本就没法往下走：装不了本体，装了加载器也没意义。
-            // 这里明确报错让用户知道是包本身的问题，而不是默默装成一个跑不起来的空实例。
-            if (string.IsNullOrWhiteSpace(req.McVersion))
-                throw new InvalidOperationException(
-                    "该整合包的清单里没有写它需要的 Minecraft 版本，无法自动从零安装。\n" +
-                    "可以改用「安装到已有实例」的方式，自己先建好对应版本再导入。");
-
-            progress?.Report(new ProgressInfo("正在下载游戏本体", 0, 1, req.McVersion!));
-
-            using var downloader = DownloadService.CreateFromConfig(_config);
+            progress?.Report(new ProgressInfo("准备完整原版", 0, 1, mc));
+            using var downloader = DownloadService.CreateForRepair(_config);
             var manifest = await downloader.GetVersionManifestAsync(ct);
-            var entry = manifest.Versions.FirstOrDefault(v => v.Id == req.McVersion)
-                ?? throw new InvalidOperationException(
-                    $"在 Mojang 版本清单里找不到 Minecraft {req.McVersion}，无法安装该整合包。\n" +
-                    "可能是整合包针对的是快照/预览版，或者版本号写得不规范。");
-
+            var entry = manifest.Versions.FirstOrDefault(v => v.Id == mc)
+                ?? throw new InvalidOperationException($"找不到 Minecraft {mc} 对应的官方版本。");
             await downloader.InstallVersionAsync(minecraftDir, entry, progress, ct);
 
-            // ---------- 2. 加载器 ----------
-            // 注意：加载器安装出来的是它自己的版本目录（fabric-loader-x-y 之类），
-            // 跟我们该自定义名字的实例目录不是一个。装完之后要把加载器产出的
-            // version json / jar 搬进我们的实例目录，并把 id 改成实例名，
-            // 这样版本列表里显示的就是用户起的名字，而不是 fabric-loader-0.15.11-1.20.1。
-            string? producedVersionId = null;
-            if (!string.IsNullOrWhiteSpace(req.Loader))
+            string produced = mc;
+            string? build = req.LoaderVersion;
+            if (req.Loader != null)
             {
-                progress?.Report(new ProgressInfo($"正在安装 {req.Loader}", 0, 1, req.LoaderVersion ?? ""));
-
-                using var loaderService = new ClientLoaderInstallService(_config);
-
-                switch (req.Loader)
+                using var loaders = new ClientLoaderInstallService(_config) { PackTarget = instanceId, PackMinecraft = mc };
+                if (queue != null) loaders.InstallationTargetResolved += queue.RegisterInstallationTarget;
+                progress?.Report(new ProgressInfo($"安装 {req.Loader}", 0, 1, build ?? mc));
+                if (req.Loader is "Fabric" or "Quilt")
                 {
-                    case "Fabric":
-                    {
-                        var lv = req.LoaderVersion;
-                        if (string.IsNullOrWhiteSpace(lv))
-                        {
-                            var builds = await loaderService.GetFabricLoaderVersionsAsync(req.McVersion, ct);
-                            lv = builds.FirstOrDefault(b => b.IsRecommended)?.DisplayVersion
-                                 ?? builds.FirstOrDefault()?.DisplayVersion;
-                        }
-                        producedVersionId = await loaderService.InstallFabricClientAsync(
-                            minecraftDir, req.McVersion!, lv!, progress, ct);
-                        break;
-                    }
-                    case "Quilt":
-                    {
-                        var lv = req.LoaderVersion;
-                        if (string.IsNullOrWhiteSpace(lv))
-                        {
-                            var builds = await loaderService.GetQuiltLoaderVersionsAsync(req.McVersion, ct);
-                            lv = builds.FirstOrDefault(b => b.IsRecommended)?.DisplayVersion
-                                 ?? builds.FirstOrDefault()?.DisplayVersion;
-                        }
-                        producedVersionId = await loaderService.InstallQuiltClientAsync(
-                            minecraftDir, req.McVersion!, lv!, progress, ct);
-                        break;
-                    }
-                    case "Forge":
-                    case "NeoForge":
-                    {
-                        if (string.IsNullOrWhiteSpace(javaExeForForge) || !File.Exists(javaExeForForge))
-                            throw new InvalidOperationException(
-                                $"该整合包需要 {req.Loader}，而 {req.Loader} 的安装器必须用本地 Java 运行。\n" +
-                                "启动器没有找到可用的 Java，请先到「设置 - Java」里配置一个，或让启动器自动下载一份便携版 Java 后再试。");
-
-                        var full = req.Loader == "Forge"
-                            ? $"{req.McVersion}-{req.LoaderVersion}"
-                            : req.LoaderVersion!;
-                        var coreType = req.Loader == "Forge" ? ServerCoreType.Forge : ServerCoreType.NeoForge;
-
-                        producedVersionId = await loaderService.InstallForgeOrNeoForgeClientAsync(
-                            minecraftDir, coreType, full, javaExeForForge!, progress, ct);
-                        break;
-                    }
+                    produced = req.Loader == "Fabric"
+                        ? await loaders.InstallFabricClientAsync(minecraftDir, mc, build ?? "", progress, ct)
+                        : await loaders.InstallQuiltClientAsync(minecraftDir, mc, build ?? "", progress, ct);
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(build))
+                        build = req.Loader == "Forge"
+                            ? (await loaders.GetForgeInstallerVersionsAsync(mc, ct)).OrderByDescending(v => v.IsRecommended).FirstOrDefault()?.DisplayVersion
+                            : (await loaders.GetNeoForgeVersionsAsync(ct)).Where(v => ComponentProfileComposer.MinecraftForNeoForge(v) == mc)
+                                .OrderBy(v => v.Contains('-')).FirstOrDefault();
+                    if (string.IsNullOrWhiteSpace(build))
+                        throw new InvalidOperationException($"找不到适合 Minecraft {mc} 的 {req.Loader}。");
+                    if (string.IsNullOrWhiteSpace(javaExeForForge))
+                        javaExeForForge = new JavaService().FindJava(_config.JavaPath, LauncherService.GetRequiredJavaMajorVersion(minecraftDir, mc),
+                            configService: ConfigService.Active);
+                    if (string.IsNullOrWhiteSpace(javaExeForForge) || !File.Exists(javaExeForForge))
+                        throw new InvalidOperationException($"安装 {req.Loader} 需要 Java，请先在设置中配置。");
+                    var full = (req.Loader == "Forge" || mc == "1.20.1") && !build.StartsWith(mc + "-", StringComparison.Ordinal)
+                        ? mc + "-" + build : build;
+                    produced = await loaders.InstallForgeOrNeoForgeClientAsync(minecraftDir,
+                        req.Loader == "Forge" ? ServerCoreType.Forge : ServerCoreType.NeoForge, full, javaExeForForge, progress, ct);
                 }
             }
-
-            // ---------- 3. 把加载器产出的实例改名/搬进我们该自定义实例目录 ----------
-            if (!string.IsNullOrEmpty(producedVersionId) &&
-                !string.Equals(producedVersionId, instanceId, StringComparison.OrdinalIgnoreCase))
+            if (!produced.Equals(instanceId, StringComparison.OrdinalIgnoreCase))
             {
-                progress?.Report(new ProgressInfo("正在整理实例文件", 0, 1, instanceId));
-                MergeProducedVersionInto(minecraftDir, producedVersionId!, instanceId, instanceDir);
+                // Copy only the runtime profile and its own JAR, never another instance's mods, saves or settings.
+                var source = ArchiveImportSafety.Resolve(Path.Combine(minecraftDir, "versions"), produced);
+                var json = ArchiveImportSafety.Resolve(source, produced + ".json");
+                var profile = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(json, ct))?.AsObject()
+                    ?? throw new InvalidDataException("安装器生成的版本描述无效。");
+                profile["id"] = instanceId;
+                profile["xclMinecraftVersion"] = mc;
+                profile["xclComponentLoader"] = req.Loader ?? "Vanilla";
+                profile["xclComponentLoaderVersion"] = ShortVersion(mc, build);
+                var jar = ArchiveImportSafety.Resolve(source, produced + ".jar");
+                if (File.Exists(jar)) File.Copy(jar, Path.Combine(instanceDir, instanceId + ".jar"));
+                var natives = NativeDirectoryPolicy.Resolve(source);
+                ArchiveImportSafety.CheckLinks(natives);
+                if (Directory.Exists(natives))
+                {
+                    var target = Directory.CreateDirectory(NativeDirectoryPolicy.Resolve(instanceDir)).FullName;
+                    foreach (var file in Directory.EnumerateFiles(natives))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        ArchiveImportSafety.CheckLinks(file);
+                        File.Copy(file, ArchiveImportSafety.Resolve(target, Path.GetFileName(file)));
+                    }
+                }
+                await DownloadTargetLock.WriteTextAsync(Path.Combine(instanceDir, instanceId + ".json"), profile.ToJsonString(), ct);
             }
-            else if (string.IsNullOrEmpty(producedVersionId))
-            {
-                // 纯原版整合包（没有加载器）：把原版目录的 json/jar 复制成实例自己的一份，
-                // 让该实例独立可启动，而不是空目录。
-                MergeProducedVersionInto(minecraftDir, req.McVersion!, instanceId, instanceDir, copyOnly: true);
-            }
-
-            if (!File.Exists(Path.Combine(instanceDir, instanceId + ".json")))
-                throw new InvalidDataException("安装器未生成实例版本描述，未将整合包标为可启动。");
-
-            // ---------- 4. 解整合包内容 ----------
-            progress?.Report(new ProgressInfo("正在导入整合包内容", 0, 1, Path.GetFileName(modpackPath)));
-
-            var failed = new List<string>();
-            if (ModpackService.IsMrpack(modpackPath))
-            {
-                var r = await _modpackService.ImportMrpackAsync(modpackPath, instanceDir,
-                    new Progress<string>(msg => progress?.Report(new ProgressInfo(msg, 0, 1, ""))), ct);
-                failed.AddRange(r.FailedFiles);
-            }
-            else if (ModpackService.IsCurseForgePack(modpackPath))
-            {
-                var r = await _modpackService.ImportCurseForgeAsync(modpackPath, instanceDir,
-                    new Progress<string>(msg => progress?.Report(new ProgressInfo(msg, 0, 1, ""))), ct);
-                failed.AddRange(r.FailedFiles);
-            }
-            else
-            {
-                _modpackService.Import(modpackPath, instanceDir,
-                    new Progress<string>(msg => progress?.Report(new ProgressInfo(msg, 0, 1, ""))));
-            }
-
-            // Content overrides can replace version metadata, so validate after importing as well as provisioning.
-            var ready = VersionInheritanceResolver.Load(minecraftDir, instanceId, FolderService.ResolveVersionJson);
-            var client = ready.ClientLayer;
-            var jarName = string.IsNullOrEmpty(client.Detail.Id) ? client.VersionId : client.Detail.Id;
-            var clientJar = LauncherService.ResolveVersionFile(client.Directory, jarName, "jar");
-            if (string.IsNullOrWhiteSpace(ready.Effective.MainClass) || clientJar == null || new FileInfo(clientJar).Length == 0)
-                throw new InvalidDataException("整合包导入后的版本描述或客户端主程序不完整，未将其标为可启动。");
+            var layout = InstanceDirectoryLayout.Resolve(_config, minecraftDir, instanceId);
+            if (layout.HasSharedDirectories || !layout.BulkIsolation)
+                InstanceConfigService.Save(instanceDir, new InstanceSettings
+                {
+                    IsolateVersion = true,
+                    DirectoryIsolation = new() { Mods = true, Saves = true, Config = true, ShaderPacks = true, ResourcePacks = true }
+                });
+            CheckRuntime(minecraftDir, instanceId);
+            ct.ThrowIfCancellationRequested();
+            await installContent(instanceDir);
+            ct.ThrowIfCancellationRequested();
+            CheckRuntime(minecraftDir, instanceId);
             Plugins.PluginHostBridge.Current?.NotifyInstanceCreated(minecraftDir, instanceId);
-            return new InstallResult(instanceId, instanceDir, req.McVersion, req.Loader, failed);
+            return new InstallResult(instanceId, instanceDir, mc, req.Loader, new());
         }
         catch
         {
-            // 失败就把半成品目录清掉：留着只会让用户在版本列表里看到一个点了就崩的实例。
-            if (createdDir)
-            {
-                try { if (Directory.Exists(instanceDir)) Directory.Delete(instanceDir, recursive: true); }
-                catch { /* 清理失败不掩盖原始异常 */ }
-            }
+            try { Directory.Delete(instanceDir, recursive: true); } catch { }
             throw;
         }
     }
 
-    /// <summary>
-    /// 把加载器/原版安装产出的版本目录，搬（或复制）成我们该自定义名字的实例。
-    ///
-    /// 做法：把源目录里的 .json / .jar 拷进目标目录并改成目标名，同时改写 json 内部的 "id" 字段
-    /// （version json 的 id 必须跟文件名/目录名一致，否则启动时找不到主类和库）。
-    /// 其余文件（natives 等）原样复制。
-    /// </summary>
-    private static void MergeProducedVersionInto(string minecraftDir, string sourceVersionId,
-        string targetVersionId, string targetDir, bool copyOnly = false)
+    private static void CheckRuntime(string root, string id)
     {
-        var sourceDir = Path.Combine(minecraftDir, "versions", sourceVersionId);
-        if (!Directory.Exists(sourceDir)) throw new DirectoryNotFoundException("安装器没有生成预期版本目录，未将整合包标为可启动。");
-
-        ArchiveImportSafety.CheckLinks(sourceDir); ArchiveImportSafety.CheckLinks(targetDir);
-        Directory.CreateDirectory(targetDir);
-
-        foreach (var file in Directory.GetFiles(sourceDir))
-        {
-            ArchiveImportSafety.CheckLinks(file);
-            var ext = Path.GetExtension(file);
-            var isJson = string.Equals(Path.GetFileName(file), sourceVersionId + ".json", StringComparison.OrdinalIgnoreCase);
-            var isJar = string.Equals(Path.GetFileName(file), sourceVersionId + ".jar", StringComparison.OrdinalIgnoreCase);
-
-            var destName = (isJson || isJar) ? targetVersionId + ext : Path.GetFileName(file);
-            var dest = Path.Combine(targetDir, destName);
-
-            if (isJson)
-            {
-                // 改写 id 字段：WPF 侧启动逻辑按 id 找 jar，id 跟目录名对不上就启动不了。
-                try
-                {
-                    var text = File.ReadAllText(file);
-                    var node = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(text);
-                    if (node != null)
-                    {
-                        var rebuilt = new Dictionary<string, object?>();
-                        foreach (var kv in node)
-                            rebuilt[kv.Key] = kv.Key == "id" ? targetVersionId : (object)kv.Value;
-                        if (!rebuilt.ContainsKey("id")) rebuilt["id"] = targetVersionId;
-
-                        File.WriteAllText(dest, JsonSerializer.Serialize(rebuilt,
-                            new JsonSerializerOptions { WriteIndented = true }));
-                        continue;
-                    }
-                }
-                catch (JsonException ex) { throw new InvalidDataException("安装器生成的版本描述无效，未将整合包标为可启动。", ex); }
-            }
-
-            File.Copy(file, dest, overwrite: true);
-        }
-
-        // 子目录（natives 之类）原样复制
-        foreach (var dir in Directory.GetDirectories(sourceDir))
-        {
-            var destSub = Path.Combine(targetDir, Path.GetFileName(dir));
-            CopyDirRecursive(dir, destSub);
-        }
-
-        // Loader directories may have existed before this task or be referenced by other instances.
-        // Keep the source; importing a pack must never remove an existing installed version.
-    }
-
-    private static void CopyDirRecursive(string source, string dest)
-    {
-        ArchiveImportSafety.CheckLinks(source); ArchiveImportSafety.CheckLinks(dest);
-        Directory.CreateDirectory(dest);
-        foreach (var f in Directory.GetFiles(source))
-        {
-            ArchiveImportSafety.CheckLinks(f);
-            File.Copy(f, ArchiveImportSafety.Resolve(dest, Path.GetFileName(f)), overwrite: true);
-        }
-        foreach (var d in Directory.GetDirectories(source))
-            CopyDirRecursive(d, Path.Combine(dest, Path.GetFileName(d)));
+        var ready = VersionInheritanceResolver.Load(root, id, FolderService.ResolveVersionJson);
+        var client = ready.ClientLayer;
+        var jarName = string.IsNullOrEmpty(client.Detail.Id) ? client.VersionId : client.Detail.Id;
+        var jar = LauncherService.ResolveVersionFile(client.Directory, jarName, "jar");
+        if (string.IsNullOrWhiteSpace(ready.Effective.MainClass) || jar == null || new FileInfo(jar).Length == 0)
+            throw new InvalidDataException("实例版本描述或客户端主程序不完整。");
     }
 }

@@ -6,7 +6,7 @@
         <Grid Margin="4,8,8,4" MaxWidth="780" HorizontalAlignment="Stretch">
             <StackPanel>
                 <TextBlock Text="{DynamicResource Str_WindowPin_Title}" FontWeight="SemiBold" FontSize="20" TextWrapping="Wrap"/>
-                <TextBlock Margin="0,4,0,14" Text="普通置顶直接生效。强制模式会二次确认并请求管理员权限。永久置顶持续检查并保存规则，重启后按当前权限恢复。选中窗口后按 F3 可取消。" TextWrapping="Wrap"
+                <TextBlock Margin="0,4,0,14" Text="永久规则会在 XCL2 运行时持续生效，重启后自动匹配窗口。强制置顶需要管理员权限。按 F3 可取消前台窗口的置顶。" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextSecondaryBrush}"/>
                 <TextBlock Text="{DynamicResource Str_WindowPin_WindowList}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                 <TextBlock x:Name="SearchLabel" Margin="0,4,0,4" Text="{DynamicResource Str_WindowPin_Search}"
@@ -17,7 +17,7 @@
                     <Button x:Name="RefreshButton" Grid.Column="1" Click="RefreshClicked" Content="{DynamicResource Str_Common_Refresh}" Margin="6,0,0,0" Padding="10,5"/>
                 </Grid>
                 <Grid>
-                    <ListBox x:Name="Rows" SelectionChanged="SelectionChanged" MaxHeight="265" MinHeight="80"
+                    <ListBox x:Name="Rows" Background="{DynamicResource PanelBrush}" SelectionChanged="SelectionChanged" MaxHeight="265" MinHeight="80"
                              AutomationProperties.Name="{DynamicResource Str_WindowPin_WindowList}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
                         <ListBox.ItemContainerStyle>
@@ -32,8 +32,7 @@
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="{Binding Window.Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
-                                        <TextBlock Text="{Binding ProcessLabel}" TextTrimming="CharacterEllipsis" FontSize="12"
-                                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        <TextBlock Text="{Binding ProcessLabel}" TextTrimming="CharacterEllipsis" FontSize="12"/>
                                     </StackPanel>
                                     <TextBlock Grid.Column="1" Text="{Binding ModeLabel}" HorizontalAlignment="Right" VerticalAlignment="Center"
                                                TextWrapping="Wrap" Margin="8,0,0,0"/>
@@ -51,6 +50,8 @@
                     <Button x:Name="Permanent" Click="PermanentClicked" Content="永久置顶" Padding="14,6" Margin="0,0,8,4" IsEnabled="False"
                             ToolTip="保持窗口置顶并保存规则，重新打开时自动匹配。重新启动后按普通权限恢复，不会自动提权。"/>
                     <CheckBox x:Name="PermanentForce" Content="永久置顶使用强制模式" IsChecked="False" VerticalAlignment="Center" Margin="0,0,12,4"/>
+                    <Button x:Name="NeverPin" Click="NeverPinClicked" Content="永久取消置顶" Padding="14,6" Margin="0,0,6,4" IsEnabled="False"
+                            ToolTip="立即取消置顶，并持续阻止该窗口再次置顶。选择解除规则或重新置顶即可停止。"/>
                     <Button x:Name="Unpin" Click="UnpinClicked" Content="{DynamicResource Str_WindowPin_Unpin}" Padding="14,6" Margin="0,0,0,4" IsEnabled="False"/>
                 </WrapPanel>
                 <TextBlock x:Name="Feedback" Margin="0,3,0,2" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>

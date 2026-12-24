@@ -1140,7 +1140,7 @@
  "Str_Legacy_d358be2743e8fae0": "The opacity always uses the set value, and the mouse hover or expand the search does not change it to 100%. The window is automatically limited to the visible area after the window is scaled. Location and size use WPF pixels.",
  "Str_Legacy_af2e7d9a619e538a": "Reset search box layout",
  "Str_Legacy_ffef5694b3ae8a17": "Backend approvals using Windows native message box",
- "Str_Legacy_b21418f848ce740a": "When the launcher is in the background or minimized, you can respond to installation and permission confirmations in Windows message boxes without restoring the main window.",
+ "Str_Legacy_b21418f848ce740a": "When the launcher is in the background or minimized, you can respond to installation and permission confirmations in Windows message boxes without restoring the main window. When pinned, the launcher always shows confirmations inside the window.",
  "Str_Legacy_a20c682cc39859c6": "Enable Windows 11 New luminous design (mica background / Immersionization transition, Windows 11 only effective)",
  "Str_Legacy_7f10ce554e36385c": "DWM features that rely on Windows 11; are automatically ignored on Windows 10 or earlier, and do not affect normal use.",
  "Str_Legacy_9a5e73ff33e78eb7": "Background material",

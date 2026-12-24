@@ -11,7 +11,7 @@ internal abstract partial class HolidayRound
         internal override int Goal => 8;
         internal override string Prompt => "点击配料加一勺，超过三勺归零。按食谱调好八味。\n" +
             string.Join("  ",grains.Select((name,i) => name + target[i]));
-        internal override HolidayChoice[] Choices => grains.Select((s,i) => new HolidayChoice($"{s} × {amount[i]}")).ToArray();
+        internal override HolidayChoice[] Choices => grains.Select((s,i) => new HolidayChoice($"{s} × {amount[i]}", Art: (FestiveItem)((int)FestiveItem.Beans+i))).ToArray();
         internal override void Pick(int i)
         {
             amount[i] = (amount[i]+1)%4;
@@ -29,7 +29,7 @@ internal abstract partial class HolidayRound
         internal override int Goal => 6;
         internal override string Title => "年夜饭 · 吉祥菜";
         internal override string Prompt => $"长辈说「{wishes[order[Math.Min(Progress,5)]]}」，该端哪道菜？";
-        internal override HolidayChoice[] Choices => menu.Select(i => new HolidayChoice(dishes[i], !order.Take(Progress).Contains(i))).ToArray();
+        internal override HolidayChoice[] Choices => menu.Select(i => new HolidayChoice(dishes[i], !order.Take(Progress).Contains(i), Art: new[]{FestiveItem.RiceCake,FestiveItem.Fish,FestiveItem.Dumplings,FestiveItem.Tangyuan,FestiveItem.Apple,FestiveItem.Lettuce}[i])).ToArray();
         internal override void Pick(int i)
         {
             int selected = menu[i];
@@ -76,12 +76,12 @@ internal abstract partial class HolidayRound
         internal override string Title => T("拼一封情书","Lost letters");
         internal override string Prompt => T("把打乱的六张字条拼成「遇见你真幸运」。","Reassemble the message SMILE!") +
             "\n" + string.Join("  ",Enumerable.Range(0,6).Select(i=>i<Progress ? Piece(i) : "＿"));
-        internal override HolidayChoice[] Choices => order.Select(i=>new HolidayChoice(Piece(i),i>=Progress)).ToArray();
+        internal override HolidayChoice[] Choices => order.Select(i=>new HolidayChoice(Piece(i),i>=Progress,Art: FestiveItem.Letter)).ToArray();
         internal override void Pick(int i)
         {
             if (order[i] == Progress) { Progress++; Feedback = T("贴好了！","Sealed!"); }
             else Feedback = T("下一张是 ","Look for ") + Piece(Progress);
         }
-        internal override string Victory => T("遇见你真幸运。把它写进上方的贺卡吧！","SMILE! Write it on your postcard.");
+        internal override string Victory => T("遇见你真幸运。打开上方的节日邮件，写给你想念的人吧！","SMILE! Write it on your postcard.");
     }
 }

@@ -26,12 +26,6 @@ public static class CurseForgeConstants
     /// <summary>Bukkit 插件(Bukkit Plugins)分类的 classId，CurseForge Minecraft 分类体系固定值。
     /// 用于服务端管理页的"插件下载"分类——之前该分类完全没实现，只是占位符。</summary>
     public const int BukkitPluginsClassId = 5;
-    /// <summary>整合包(Modpacks)分类的 classId，CurseForge Minecraft 分类体系固定值。目前只用于
-    /// 常量登记，CurseForgeService 暂不通过该 id 实际搜索——CurseForge 整合包用的是自己的
-    /// manifest.json 清单格式，跟 Modrinth 的 .mrpack(modrinth.index.json) 不是一回事，
-    /// ModpackService 目前只实现了 .mrpack 的解析/安装，贸然把 CurseForge 整合包混进结果列表
-    /// 会出现"能搜到、点下载却装不了"的情况，所以整合包下载分类目前只接 Modrinth 一侧来源，
-    /// 等 ModpackService 补上 CurseForge manifest.json 的安装支持后再启用。</summary>
     public const int ModpacksClassId = 4471;
 }
 
@@ -44,7 +38,8 @@ public enum CurseForgeResourceKind
     Shader,
     DataPack,
     /// <summary>服务端插件(Bukkit/Spigot/Paper plugin jar)，下载落地目录是服务器实例的 plugins/ 文件夹。</summary>
-    Plugin
+    Plugin,
+    Modpack
 }
 
 /// <summary>GET /v1/mods (搜索) 的返回结构。</summary>
@@ -123,6 +118,7 @@ public class CurseForgeLinks
 /// <summary>GET /v1/mods/{modId}/files 的返回结构（数组元素）：一个地图下所有可下载的文件版本。</summary>
 public class CurseForgeFile
 {
+    [JsonPropertyName("dependencies")] public List<CurseForgeDependency> Dependencies { get; set; } = new();
     [JsonPropertyName("id")] public int Id { get; set; }
     [JsonPropertyName("fileName")] public string FileName { get; set; } = "";
     [JsonPropertyName("displayName")] public string DisplayName { get; set; } = "";
@@ -146,4 +142,11 @@ public sealed class CurseForgeFileHash
 {
     [JsonPropertyName("value")] public string Value { get; set; } = "";
     [JsonPropertyName("algo")] public int Algo { get; set; }
+}
+
+
+public sealed class CurseForgeDependency
+{
+    [JsonPropertyName("modId")] public int ModId { get; set; }
+    [JsonPropertyName("relationType")] public int RelationType { get; set; }
 }

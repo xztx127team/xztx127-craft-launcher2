@@ -112,7 +112,7 @@ internal static partial class DownloadedLanguagePacks
                 catch (Exception ex) when (ex is IOException or InvalidDataException or JsonException)
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                    timeout.CancelAfter(TimeSpan.FromSeconds(18));
+                    timeout.CancelAfter(TimeSpan.FromSeconds(45));
                     repository ??= await ReadRepositoryAsync(timeout.Token).ConfigureAwait(false);
                     await FetchAsync(code, timeout.Token, repository).ConfigureAwait(false);
                     RecordCheck(code);
@@ -238,7 +238,7 @@ internal static partial class DownloadedLanguagePacks
     {
         var path = PackPath(code);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(TimeSpan.FromSeconds(18));
+        timeout.CancelAfter(TimeSpan.FromSeconds(45));
         var token = timeout.Token;
         repository ??= await ReadRepositoryAsync(token).ConfigureAwait(false);
         if (!repository.Packs.TryGetValue(code, out var file))
@@ -289,9 +289,25 @@ internal static partial class DownloadedLanguagePacks
         await SaveAsync(path + ".github.json", receiptData, CancellationToken.None).ConfigureAwait(false);
     }
 
+    private static JsonDocument ParseLanguageManifest(byte[] manifest)
+    {
+        var options = new JsonDocumentOptions { MaxDepth = 4 };
+        try { return JsonDocument.Parse(manifest, options); }
+        catch (JsonException)
+        {
+            // Some published manifests omit a comma between consecutive locale records.
+            // Only repair that separator. The normal schema, uniqueness and digest checks still apply.
+            var text = new System.Text.UTF8Encoding(false, true).GetString(manifest);
+            var fixedText = System.Text.RegularExpressions.Regex.Replace(text,
+                @"(?m)^(\s*\})[ \t]*\r?\n(?=[ \t]*""[A-Za-z0-9-]{2,64}""\s*:\s*\{)", "$1,\n",
+                System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+            return JsonDocument.Parse(fixedText, options);
+        }
+    }
+
     private static Dictionary<string, (string Hash, int Length)> ReadManifest(byte[] manifest)
     {
-        using var document = JsonDocument.Parse(manifest, new JsonDocumentOptions { MaxDepth = 4 });
+        using var document = ParseLanguageManifest(manifest);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("schema", out var schema)
             || schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out var version) || version != 1

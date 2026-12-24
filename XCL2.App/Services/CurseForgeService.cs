@@ -58,6 +58,7 @@ public class CurseForgeService
 
     private static int ResolveClassId(CurseForgeResourceKind kind) => kind switch
     {
+        CurseForgeResourceKind.Modpack => CurseForgeConstants.ModpacksClassId,
         CurseForgeResourceKind.ResourcePack => CurseForgeConstants.ResourcePacksClassId,
         CurseForgeResourceKind.Shader => CurseForgeConstants.ShaderPacksClassId,
         CurseForgeResourceKind.DataPack => CurseForgeConstants.DataPacksClassId,
@@ -109,7 +110,7 @@ public class CurseForgeService
     }
 
     /// <summary>只下载官方 API 已授权提供的文件地址，保留官方哈希和大小，不推测受限制文件的 CDN 地址。</summary>
-    private Task<string> DownloadFileAsync(CurseForgeFile file, string destination, CancellationToken ct)
+    internal Task<string> DownloadFileAsync(CurseForgeFile file, string destination, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(file.DownloadUrl))
             throw new InvalidOperationException("作者未提供第三方下载链接，请从 CurseForge 官网获取该文件。");
